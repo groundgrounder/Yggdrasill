@@ -451,14 +451,8 @@ abstract class AppLocalizations {
   /// No description provided for @libraryEmptyBody.
   ///
   /// In zh, this message translates to:
-  /// **'可新建作品、导入角色卡或世界包，也可装入内置示例《三国演义》。'**
+  /// **'可新建作品，或从角色卡、世界包导入。'**
   String get libraryEmptyBody;
-
-  /// No description provided for @libraryRestoreBundled.
-  ///
-  /// In zh, this message translates to:
-  /// **'装入《三国演义》'**
-  String get libraryRestoreBundled;
 
   /// No description provided for @libraryMenuResetBundled.
   ///
@@ -5380,6 +5374,12 @@ abstract class AppLocalizations {
   /// **'WebDAV 地址'**
   String get webdavEndpoint;
 
+  /// No description provided for @webdavEndpointDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步内容会自动存放在该地址下的 Yggdrasill 文件夹中。'**
+  String get webdavEndpointDesc;
+
   /// No description provided for @webdavUsername.
   ///
   /// In zh, this message translates to:
@@ -5721,6 +5721,17 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'正在同步「{title}」（{done}/{total}）'**
   String webdavStageWorkCount(String title, int done, int total);
+
+  /// No description provided for @webdavStageWorksParallel.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在并行同步「{title}」等 {active} 部作品（{done}/{total}）'**
+  String webdavStageWorksParallel(
+    String title,
+    int active,
+    int done,
+    int total,
+  );
 
   /// No description provided for @ideUnsavedConfirmTitle.
   ///

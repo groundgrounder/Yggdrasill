@@ -120,8 +120,7 @@
   "libraryMenuExportZip": "导出 .zip 世界包",
   "libraryMenuDelete": "删除作品",
   "libraryEmptyTitle": "暂无作品",
-  "libraryEmptyBody": "可新建作品、导入角色卡或世界包，也可装入内置示例《三国演义》。",
-  "libraryRestoreBundled": "装入《三国演义》",
+  "libraryEmptyBody": "可新建作品，或从角色卡、世界包导入。",
   "libraryMenuResetBundled": "重置示例作品",
   "libraryResetBundledTitle": "重置示例作品",
   "libraryResetBundledBody": "将《三国演义》恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。",
@@ -1621,6 +1620,7 @@
   "playOpeningPromptAction": "选择身份",
   "webdavTitle": "云端同步",
   "webdavEndpoint": "WebDAV 地址",
+  "webdavEndpointDesc": "同步内容会自动存放在该地址下的 Yggdrasill 文件夹中。",
   "webdavUsername": "用户名",
   "webdavPassword": "密码",
   "webdavPassphrase": "同步口令",
@@ -1763,6 +1763,23 @@
     }
   },
   "webdavStageWorkCount": "正在同步「{title}」（{done}/{total}）",
+  "@webdavStageWorksParallel": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "active": {
+        "type": "int"
+      },
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "webdavStageWorksParallel": "正在并行同步「{title}」等 {active} 部作品（{done}/{total}）",
   "ideUnsavedConfirmTitle": "保存修改",
   "@ideUnsavedConfirmBody": {
     "placeholders": {

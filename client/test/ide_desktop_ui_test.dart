@@ -970,7 +970,7 @@ void main() {
     expect(find.text('初始故事线'), findsOneWidget);
   });
 
-  testWidgets('桌面欢迎页与移动书架：缺失示例常驻装入入口，内置示例菜单支持确认重置', (
+  testWidgets('桌面欢迎页与移动书架：移除常驻装入示例入口与旧空状态文案，内置示例菜单支持确认重置', (
     WidgetTester tester,
   ) async {
     const userWorld = WorldMeta(
@@ -988,27 +988,52 @@ void main() {
       hasOriginCard: false,
       novelChapterCount: 0,
     );
+    const bundledWorld = WorldMeta(
+      id: 'sanguo-bundled',
+      title: '三国演义',
+      subtitle: '东汉末年',
+      sourceType: 'bundled',
+      createdAt: '2026-12-26T00:00:00Z',
+      updatedAt: '2026-12-26T00:00:00Z',
+      activeSaveId: 'main',
+      currentFloor: 0,
+      currentTime: '中平001年04月02日',
+      currentLocation: '涿县',
+      pendingGrowthCount: 0,
+      hasOriginCard: false,
+      novelChapterCount: 0,
+    );
+    const emptyBody = '可新建作品，或从角色卡、世界包导入。';
+    const legacyEmptyBody = '可新建作品、导入角色卡或世界包，也可装入内置示例《三国演义》。';
 
-    // 1. 桌面欢迎页：仅含非 bundled 作品时，仍显示「装入《三国演义》」，且普通作品菜单无重置项
+    // 1. 桌面欢迎页：仅含普通用户作品时不再出现装入示例入口或字样，普通作品菜单无重置项
     await tester.binding.setSurfaceSize(const Size(1280, 820));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final desktopGw = _InMemoryIdeGateway()..worlds.add(userWorld);
 
     await tester.pumpWidget(
-      YggdrasillApp(
-        gateway: desktopGw,
-        appDataDir: '/tmp/ygg-bundled-desktop-ui',
-        initialSettings: defaultAppSettings(),
-        initialWorlds: const <WorldMeta>[userWorld],
-        forceDesktopShell: true,
+      KeyedSubtree(
+        key: const ValueKey<String>('desktop-user-world'),
+        child: YggdrasillApp(
+          gateway: desktopGw,
+          appDataDir: '/tmp/ygg-bundled-desktop-ui',
+          initialSettings: defaultAppSettings(),
+          initialWorlds: const <WorldMeta>[userWorld],
+          forceDesktopShell: true,
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(
       find.byKey(const Key('ide-welcome-restore-bundled-btn')),
-      findsOneWidget,
+      findsNothing,
     );
+    expect(
+      find.byKey(const Key('library-restore-bundled-button')),
+      findsNothing,
+    );
+    expect(find.text('装入《三国演义》'), findsNothing);
     await tester.tap(
       find.byKey(const Key('ide-welcome-world-menu-sandbox-user-1')),
     );
@@ -1017,21 +1042,50 @@ void main() {
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
 
-    // 点击装入后触发 storageInstallBundledWorld 并刷新显示《三国演义》
-    await tester.tap(find.byKey(const Key('ide-welcome-restore-bundled-btn')));
+    // 2. 桌面欢迎页：作品列表为空时展示精简空状态，同样不再出现装入入口或旧文案
+    final desktopEmptyGw = _InMemoryIdeGateway();
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey<String>('desktop-empty'),
+        child: YggdrasillApp(
+          gateway: desktopEmptyGw,
+          appDataDir: '/tmp/ygg-bundled-desktop-ui',
+          initialSettings: defaultAppSettings(),
+          initialWorlds: const <WorldMeta>[],
+          forceDesktopShell: true,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
-    expect(desktopGw.installBundledCalls, 1);
-    expect(desktopGw.lastInstalledBundledBytes, greaterThan(0));
+
     expect(
       find.byKey(const Key('ide-welcome-restore-bundled-btn')),
       findsNothing,
     );
+    expect(find.text('装入《三国演义》'), findsNothing);
+    expect(find.text(emptyBody), findsOneWidget);
+    expect(find.text(legacyEmptyBody), findsNothing);
+
+    // 3. 桌面欢迎页：初始含内置示例时，示例菜单「重置示例作品」及确认弹窗仍正常
+    final desktopBundledGw = _InMemoryIdeGateway()..worlds.add(bundledWorld);
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey<String>('desktop-bundled'),
+        child: YggdrasillApp(
+          gateway: desktopBundledGw,
+          appDataDir: '/tmp/ygg-bundled-desktop-ui',
+          initialSettings: defaultAppSettings(),
+          initialWorlds: const <WorldMeta>[bundledWorld],
+          forceDesktopShell: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
     expect(
       find.byKey(const Key('ide-welcome-world-sanguo-bundled')),
       findsOneWidget,
     );
-
-    // 2. 桌面欢迎页：打开内置示例菜单点击「重置示例作品」，取消不调用，确认后调用
     await tester.tap(
       find.byKey(const Key('ide-welcome-world-menu-sanguo-bundled')),
     );
@@ -1055,7 +1109,7 @@ void main() {
     );
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(desktopGw.installBundledCalls, 1);
+    expect(desktopBundledGw.installBundledCalls, 0);
 
     await tester.tap(
       find.byKey(const Key('ide-welcome-world-menu-sanguo-bundled')),
@@ -1067,15 +1121,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('reset-bundled-confirm-btn')));
     await tester.pumpAndSettle();
-    expect(desktopGw.installBundledCalls, 2);
+    expect(desktopBundledGw.installBundledCalls, 1);
 
-    // 3. 移动书架：非空但缺失示例时顶部操作区显示装入入口，普通卡无重置项，装入后示例卡支持确认重置
+    // 4. 移动书架：仅含普通用户作品时不显示装入入口或字样，普通卡菜单无重置项
     await tester.binding.setSurfaceSize(const Size(412, 892));
     final mobileGw = _InMemoryIdeGateway()..worlds.add(userWorld);
 
     await tester.pumpWidget(
       KeyedSubtree(
-        key: const ValueKey<String>('mobile-bundled-ui'),
+        key: const ValueKey<String>('mobile-user-world'),
         child: YggdrasillApp(
           gateway: mobileGw,
           appDataDir: '/tmp/ygg-bundled-mobile-ui',
@@ -1089,23 +1143,62 @@ void main() {
 
     expect(
       find.byKey(const Key('library-restore-bundled-button')),
-      findsOneWidget,
+      findsNothing,
     );
+    expect(
+      find.byKey(const Key('ide-welcome-restore-bundled-btn')),
+      findsNothing,
+    );
+    expect(find.text('装入《三国演义》'), findsNothing);
     await tester.tap(find.byKey(const Key('world-card-menu-sandbox-user-1')));
     await tester.pumpAndSettle();
     expect(find.text('重置示例作品'), findsNothing);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('library-restore-bundled-button')));
+    // 5. 移动书架：空状态展示精简文案与新建/导入入口，无旧文案或装入按钮
+    final mobileEmptyGw = _InMemoryIdeGateway();
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey<String>('mobile-empty'),
+        child: YggdrasillApp(
+          gateway: mobileEmptyGw,
+          appDataDir: '/tmp/ygg-bundled-mobile-ui',
+          initialSettings: defaultAppSettings(),
+          initialWorlds: const <WorldMeta>[],
+          forceDesktopShell: false,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
-    expect(mobileGw.installBundledCalls, 1);
+
     expect(
       find.byKey(const Key('library-restore-bundled-button')),
       findsNothing,
     );
-    expect(find.byKey(const Key('world-card-sanguo-bundled')), findsOneWidget);
+    expect(find.text('装入《三国演义》'), findsNothing);
+    expect(find.text(emptyBody), findsOneWidget);
+    expect(find.text(legacyEmptyBody), findsNothing);
+    expect(find.byKey(const Key('library-new-world-button')), findsOneWidget);
+    expect(find.byKey(const Key('library-import-button')), findsOneWidget);
 
+    // 6. 移动书架：初始含内置示例时，示例卡菜单「重置示例作品」及确认弹窗仍正常
+    final mobileBundledGw = _InMemoryIdeGateway()..worlds.add(bundledWorld);
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey<String>('mobile-bundled'),
+        child: YggdrasillApp(
+          gateway: mobileBundledGw,
+          appDataDir: '/tmp/ygg-bundled-mobile-ui',
+          initialSettings: defaultAppSettings(),
+          initialWorlds: const <WorldMeta>[bundledWorld],
+          forceDesktopShell: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('world-card-sanguo-bundled')), findsOneWidget);
     await tester.tap(find.byKey(const Key('world-card-menu-sanguo-bundled')));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -1116,9 +1209,10 @@ void main() {
       find.byKey(const Key('reset-bundled-confirm-dialog')),
       findsOneWidget,
     );
+    expect(find.text('重置示例作品'), findsOneWidget);
     await tester.tap(find.byKey(const Key('reset-bundled-confirm-btn')));
     await tester.pumpAndSettle();
-    expect(mobileGw.installBundledCalls, 2);
+    expect(mobileBundledGw.installBundledCalls, 1);
   });
 
   test('UI 源码（lib/features/**、lib/widgets/**、lib/theme/** 与 lib/app.dart）严格 0 处非注释硬编码中文', () {

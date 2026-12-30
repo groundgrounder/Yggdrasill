@@ -241,8 +241,6 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
   bool _isBundledWorld(WorldMeta world) =>
       world.sourceType == 'bundled' || world.id == 'sanguo-bundled';
 
-  bool get _hasBundledWorld => _worlds.any(_isBundledWorld);
-
   Future<void> _restoreBundledWorld() async {
     final bundled = await _loadBundledSanguoBytes();
     if (bundled == null || bundled.isEmpty || !mounted) return;
@@ -827,20 +825,6 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                 ),
               ),
               const Spacer(),
-              if (!_hasBundledWorld)
-                TextButton.icon(
-                  key: const Key('ide-welcome-restore-bundled-btn'),
-                  onPressed: _restoreBundledWorld,
-                  icon: Icon(
-                    YggIcons.work,
-                    size: 14.5,
-                    color: tokens.inkPrimary,
-                  ),
-                  label: Text(
-                    l10n.libraryRestoreBundled,
-                    style: TextStyle(color: tokens.inkPrimary),
-                  ),
-                ),
             ],
           ),
         ),

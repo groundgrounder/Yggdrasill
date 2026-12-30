@@ -309,6 +309,13 @@ class _WebDavSettingsCardState extends State<WebDavSettingsCard> {
                 );
               },
             ),
+            Padding(
+              padding: const EdgeInsets.only(top: YggSpacing.xs),
+              child: Text(
+                l10n.webdavEndpointDesc,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
             secretField(
               key: const Key('webdav-password'),
               label: l10n.webdavPassword,
@@ -527,6 +534,36 @@ class _SyncProgressView extends StatelessWidget {
           );
         }
         if (title.isNotEmpty) {
+          return l10n.webdavStageWork(title);
+        }
+        return l10n.webdavRunning;
+      case 'works_parallel':
+        final lines = (current.label ?? '').split('\n');
+        final active = lines.isNotEmpty
+            ? int.tryParse(lines.first.trim())
+            : null;
+        final title = lines.length > 1
+            ? lines.sublist(1).join('\n').trim()
+            : '';
+        if (active != null &&
+            active >= 2 &&
+            title.isNotEmpty &&
+            current.total > 0) {
+          return l10n.webdavStageWorksParallel(
+            title,
+            active,
+            current.completed,
+            current.total,
+          );
+        }
+        if (active != null && active <= 1 && title.isNotEmpty) {
+          if (current.total > 0) {
+            return l10n.webdavStageWorkCount(
+              title,
+              current.completed,
+              current.total,
+            );
+          }
           return l10n.webdavStageWork(title);
         }
         return l10n.webdavRunning;

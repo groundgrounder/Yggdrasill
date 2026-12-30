@@ -200,10 +200,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryEmptyTitle => '暂无作品';
 
   @override
-  String get libraryEmptyBody => '可新建作品、导入角色卡或世界包，也可装入内置示例《三国演义》。';
-
-  @override
-  String get libraryRestoreBundled => '装入《三国演义》';
+  String get libraryEmptyBody => '可新建作品，或从角色卡、世界包导入。';
 
   @override
   String get libraryMenuResetBundled => '重置示例作品';
@@ -2850,6 +2847,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get webdavEndpoint => 'WebDAV 地址';
 
   @override
+  String get webdavEndpointDesc => '同步内容会自动存放在该地址下的 Yggdrasill 文件夹中。';
+
+  @override
   String get webdavUsername => '用户名';
 
   @override
@@ -3038,6 +3038,16 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String webdavStageWorkCount(String title, int done, int total) {
     return '正在同步「$title」（$done/$total）';
+  }
+
+  @override
+  String webdavStageWorksParallel(
+    String title,
+    int active,
+    int done,
+    int total,
+  ) {
+    return '正在并行同步「$title」等 $active 部作品（$done/$total）';
   }
 
   @override

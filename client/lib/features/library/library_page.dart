@@ -208,8 +208,6 @@ class _LibraryPageState extends State<LibraryPage> {
   bool _isBundledWorld(WorldMeta world) =>
       world.sourceType == 'bundled' || world.id == 'sanguo-bundled';
 
-  bool get _hasBundledWorld => _worlds.any(_isBundledWorld);
-
   Future<void> _restoreBundledWorld() async {
     final bundled = await _loadBundledSanguoBytes();
     if (bundled == null || bundled.isEmpty || !mounted) return;
@@ -532,13 +530,6 @@ class _LibraryPageState extends State<LibraryPage> {
                               ),
                               label: Text(l10n.libraryActionImport),
                             ),
-                            if (_worlds.isNotEmpty && !_hasBundledWorld)
-                              OutlinedButton.icon(
-                                key: const Key('library-restore-bundled-button'),
-                                onPressed: _restoreBundledWorld,
-                                icon: const Icon(YggIcons.work, size: 16),
-                                label: Text(l10n.libraryRestoreBundled),
-                              ),
                           ],
                         ),
                       ),
@@ -571,13 +562,6 @@ class _LibraryPageState extends State<LibraryPage> {
                                 l10n.libraryEmptyBody,
                                 textAlign: TextAlign.center,
                                 style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              const SizedBox(height: YggSpacing.lg),
-                              OutlinedButton.icon(
-                                key: const Key('library-restore-bundled-button'),
-                                onPressed: _restoreBundledWorld,
-                                icon: const Icon(YggIcons.work, size: 16),
-                                label: Text(l10n.libraryRestoreBundled),
                               ),
                             ],
                           ),

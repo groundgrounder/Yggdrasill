@@ -230,6 +230,13 @@ void main() {
         findsNWidgets(2),
       );
       expect(
+        find.descendant(
+          of: card,
+          matching: find.text('同步内容会自动存放在该地址下的 Yggdrasill 文件夹中。'),
+        ),
+        findsOneWidget,
+      );
+      expect(
         tester
             .widget<SwitchListTile>(find.byKey(const Key('webdav-startup')))
             .value,
@@ -448,6 +455,25 @@ void main() {
         ),
       );
       expect(determinateBar.value, closeTo(0.3, 0.001));
+
+      gateway.lastOnProgress!(
+        const SyncProgress(
+          phase: 'works_parallel',
+          label: '4\n星海回廊',
+          completed: 6,
+          total: 16,
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('正在并行同步「星海回廊」等 4 部作品（6/16）'), findsOneWidget);
+      final parallelBar = tester.widget<LinearProgressIndicator>(
+        find.descendant(
+          of: progressFinder,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+      );
+      expect(parallelBar.value, closeTo(0.375, 0.001));
 
       await tester.ensureVisible(cancelBtn);
       await tester.tap(cancelBtn);
