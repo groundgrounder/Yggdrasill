@@ -1554,18 +1554,25 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
         let Some(text) = val.as_str() else {
             continue;
         };
-        let norm_rel = if raw_rel == "卡面.yaml"
-            || raw_rel == "yggdrasill.yaml"
-            || raw_rel.starts_with("世界书/")
-            || raw_rel.starts_with("外观/")
-            || raw_rel.starts_with("小说/")
-            || raw_rel.starts_with("规范/")
+        let checked_raw = validate_rel_path(raw_rel)?;
+        let norm_rel = if checked_raw == "卡面.yaml"
+            || checked_raw == "yggdrasill.yaml"
+            || checked_raw.starts_with("世界书/")
+            || checked_raw.starts_with("外观/")
+            || checked_raw.starts_with("小说/")
+            || checked_raw.starts_with("规范/")
+            || checked_raw.starts_with("地图/")
+            || checked_raw.starts_with("来源资料/")
         {
-            raw_rel.clone()
+            checked_raw
         } else {
-            format!("世界书/{raw_rel}")
+            format!("世界书/{checked_raw}")
         };
-        atomic_write_bytes(&canonical_root, &norm_rel, text.as_bytes())?;
+        if norm_rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+            atomic_write_contained(&canonical_root, &norm_rel, text.as_bytes())?;
+        } else {
+            atomic_write_bytes(&canonical_root, &norm_rel, text.as_bytes())?;
+        }
         written_count += 1;
     }
 

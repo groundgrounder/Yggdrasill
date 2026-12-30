@@ -360,6 +360,8 @@ pub fn import_world_zip_bytes(
             || rel.starts_with("小说/")
             || rel.starts_with("地图/")
             || rel.starts_with("规范/")
+            || rel.starts_with("来源资料/")
+            || rel.starts_with("作者资料/")
             || rel == "卡面.yaml"
             || rel == "yggdrasill.yaml"
             || rel == "AGENTS.md"
@@ -752,6 +754,43 @@ pub fn generate_default_cover_png(width: u32, height: u32) -> Vec<u8> {
     png
 }
 
+fn clean_card_subtitle(raw: &str) -> String {
+    let mut stripped = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '<' {
+            let mut lookahead = chars.clone();
+            let mut found_close = false;
+            let mut consumed = 0usize;
+            for next_ch in &mut lookahead {
+                consumed += 1;
+                if next_ch == '\n' || next_ch == '\r' || next_ch == '<' {
+                    break;
+                }
+                if next_ch == '>' {
+                    found_close = true;
+                    break;
+                }
+            }
+            if found_close {
+                for _ in 0..consumed {
+                    chars.next();
+                }
+                stripped.push(' ');
+                continue;
+            }
+        }
+        stripped.push(ch);
+    }
+    let collapsed: String = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = collapsed.trim();
+    if trimmed.is_empty() {
+        "导入角色卡世界".to_string()
+    } else {
+        trimmed.chars().take(72).collect()
+    }
+}
+
 pub fn import_card_file(app_data_dir: &str, file_path: &str) -> Result<WorldMeta, String> {
     let bytes = fs::read(file_path).map_err(|e| format!("读取角色卡文件失败：{e}"))?;
     let name = Path::new(file_path)
@@ -847,11 +886,7 @@ pub fn import_card_bytes(
     let mut meta = WorldMeta {
         id: world_id,
         title,
-        subtitle: if description.trim().is_empty() {
-            "导入角色卡世界".to_string()
-        } else {
-            description.trim().chars().take(72).collect()
-        },
+        subtitle: clean_card_subtitle(&description),
         source_type: "imported_card".to_string(),
         cover_path,
         created_at: now.clone(),
