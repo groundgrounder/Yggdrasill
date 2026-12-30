@@ -114,10 +114,11 @@ impl MockDav {
     }
 
     fn put_raw(&self, rel: &str, bytes: Vec<u8>) {
-        let full = format!("/dav/root/{}", rel.trim_start_matches('/'));
+        let full = format!("/dav/root/Yggdrasill/{}", rel.trim_start_matches('/'));
         let mut st = self.state.lock().unwrap();
         let mut cur = "/dav/root".to_string();
-        let parts: Vec<&str> = rel.trim_start_matches('/').split('/').collect();
+        let scoped = format!("Yggdrasill/{}", rel.trim_start_matches('/'));
+        let parts: Vec<&str> = scoped.split('/').collect();
         for seg in &parts[..parts.len().saturating_sub(1)] {
             cur.push('/');
             cur.push_str(seg);
@@ -127,12 +128,18 @@ impl MockDav {
     }
 
     fn mkdir_raw(&self, rel: &str) {
-        let full = format!("/dav/root/{}", rel.trim_start_matches('/'));
-        self.state.lock().unwrap().dirs.insert(full);
+        let mut st = self.state.lock().unwrap();
+        let mut cur = "/dav/root".to_string();
+        let scoped = format!("Yggdrasill/{}", rel.trim_start_matches('/'));
+        for seg in scoped.split('/').filter(|s| !s.is_empty()) {
+            cur.push('/');
+            cur.push_str(seg);
+            st.dirs.insert(cur.clone());
+        }
     }
 
     fn get_raw(&self, rel: &str) -> Option<Vec<u8>> {
-        let full = format!("/dav/root/{}", rel.trim_start_matches('/'));
+        let full = format!("/dav/root/Yggdrasill/{}", rel.trim_start_matches('/'));
         self.state.lock().unwrap().files.get(&full).cloned()
     }
 

@@ -103,7 +103,7 @@ impl MockDav {
     }
 
     fn get(&self, path: &str) -> Vec<u8> {
-        self.state.lock().unwrap().files[&format!("/dav/%E4%BA%91/{path}")].clone()
+        self.state.lock().unwrap().files[&format!("/dav/%E4%BA%91/Yggdrasill/{path}")].clone()
     }
 
     fn clear_requests(&self) {
@@ -450,7 +450,7 @@ async fn settings_authentication_and_local_credential_isolation() {
     let mut broken = parsed;
     broken["envelope"]["ciphertext"] = json!("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
     dav.state.lock().unwrap().files.insert(
-        "/dav/%E4%BA%91/settings.enc.json".into(),
+        "/dav/%E4%BA%91/Yggdrasill/settings.enc.json".into(),
         serde_json::to_vec(&broken).unwrap(),
     );
     assert_eq!(
@@ -487,12 +487,9 @@ async fn increments_both_ways_and_percent_encodes_each_segment() {
         serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
     let new_pack = new_manifest[CHAPTER]["pack"].as_str().unwrap().to_string();
     assert_ne!(new_pack, old_pack);
-    assert!(!dav
-        .state
-        .lock()
-        .unwrap()
-        .files
-        .contains_key(&format!("/dav/%E4%BA%91/works/{work}/{old_pack}")));
+    assert!(!dav.state.lock().unwrap().files.contains_key(&format!(
+        "/dav/%E4%BA%91/Yggdrasill/works/{work}/{old_pack}"
+    )));
     let pack_bytes = dav.get(&format!("works/{work}/{new_pack}"));
     assert_eq!(&pack_bytes[..8], pack::PACK_MAGIC);
     assert_eq!(pack_bytes[8], PackCodec::Deflate as u8);
@@ -542,12 +539,9 @@ async fn works_encryption_roundtrip_and_explicit_rewrite() {
         serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
     let enc_pack = enc_manifest[CHAPTER]["pack"].as_str().unwrap().to_string();
     assert_ne!(enc_pack, plain_pack);
-    assert!(!dav
-        .state
-        .lock()
-        .unwrap()
-        .files
-        .contains_key(&format!("/dav/%E4%BA%91/works/{work}/{plain_pack}")));
+    assert!(!dav.state.lock().unwrap().files.contains_key(&format!(
+        "/dav/%E4%BA%91/Yggdrasill/works/{work}/{plain_pack}"
+    )));
     let encrypted = dav.get(&format!("works/{work}/{enc_pack}"));
     let enc_json: Value = serde_json::from_slice(&encrypted).unwrap();
     assert_eq!(enc_json["format"], "ygg-enc-v1");
@@ -568,12 +562,9 @@ async fn works_encryption_roundtrip_and_explicit_rewrite() {
         .unwrap()
         .to_string();
     assert_eq!(restored_pack, plain_pack);
-    assert!(!dav
-        .state
-        .lock()
-        .unwrap()
-        .files
-        .contains_key(&format!("/dav/%E4%BA%91/works/{work}/{enc_pack}")));
+    assert!(!dav.state.lock().unwrap().files.contains_key(&format!(
+        "/dav/%E4%BA%91/Yggdrasill/works/{work}/{enc_pack}"
+    )));
     assert_eq!(
         pack::decode_pack(&dav.get(&format!("works/{work}/{restored_pack}")), |_| Ok(
             ()
@@ -863,12 +854,9 @@ async fn agent_extensions_and_project_agents_md_sync_plaintext_encrypted_and_del
         .unwrap()
         .to_string();
     assert_ne!(enc_agent_pack, plain_agent_pack);
-    assert!(!dav
-        .state
-        .lock()
-        .unwrap()
-        .files
-        .contains_key(&format!("/dav/%E4%BA%91/agent/{plain_agent_pack}")));
+    assert!(!dav.state.lock().unwrap().files.contains_key(&format!(
+        "/dav/%E4%BA%91/Yggdrasill/agent/{plain_agent_pack}"
+    )));
     let enc_pack_bytes = dav.get(&format!("agent/{enc_agent_pack}"));
     let enc_text = String::from_utf8_lossy(&enc_pack_bytes);
     assert!(!enc_text.contains("叙事保持克制"));
@@ -946,7 +934,7 @@ async fn agent_extensions_conflicts_and_legacy_settings_cloud_compat() {
         "envelope": envelope,
     });
     dav.state.lock().unwrap().files.insert(
-        "/dav/%E4%BA%91/settings.enc.json".into(),
+        "/dav/%E4%BA%91/Yggdrasill/settings.enc.json".into(),
         serde_json::to_vec(&cloud_settings).unwrap(),
     );
     b.sync().await;
@@ -989,7 +977,7 @@ async fn agent_extensions_conflicts_and_legacy_settings_cloud_compat() {
     let unknown_env =
         crypto::encrypt("fixture-passphrase", crypto::SETTINGS, &unknown_bytes).unwrap();
     dav.state.lock().unwrap().files.insert(
-        "/dav/%E4%BA%91/settings.enc.json".into(),
+        "/dav/%E4%BA%91/Yggdrasill/settings.enc.json".into(),
         serde_json::to_vec(&json!({
             "updated_at": "2026-12-26T00:00:00Z",
             "plain_sha256": unknown_sha,
@@ -1306,7 +1294,7 @@ async fn bundled_sanguo_skips_empty_heals_partial_uploads_on_edit_and_writes_tom
         .lock()
         .unwrap()
         .files
-        .contains_key("/dav/%E4%BA%91/index.json"));
+        .contains_key("/dav/%E4%BA%91/Yggdrasill/index.json"));
 
     dav.clear_requests();
     let second = a.sync().await;
@@ -1331,10 +1319,13 @@ async fn bundled_sanguo_skips_empty_heals_partial_uploads_on_edit_and_writes_tom
     }
     {
         let mut st = dav.state.lock().unwrap();
+        st.dirs.insert("/dav/%E4%BA%91/Yggdrasill".to_string());
         st.dirs
-            .insert("/dav/%E4%BA%91/works/sanguo-bundled".to_string());
+            .insert("/dav/%E4%BA%91/Yggdrasill/works".to_string());
+        st.dirs
+            .insert("/dav/%E4%BA%91/Yggdrasill/works/sanguo-bundled".to_string());
         st.files.insert(
-            "/dav/%E4%BA%91/index.json".to_string(),
+            "/dav/%E4%BA%91/Yggdrasill/index.json".to_string(),
             serde_json::to_vec(&json!({
                 "sanguo-bundled": {
                     "title": "三国演义",
@@ -1345,7 +1336,7 @@ async fn bundled_sanguo_skips_empty_heals_partial_uploads_on_edit_and_writes_tom
             .unwrap(),
         );
         st.files.insert(
-            "/dav/%E4%BA%91/works/sanguo-bundled/pending.json".to_string(),
+            "/dav/%E4%BA%91/Yggdrasill/works/sanguo-bundled/pending.json".to_string(),
             serde_json::to_vec(&json!({ "entries": fake_pending })).unwrap(),
         );
     }
@@ -1370,7 +1361,7 @@ async fn bundled_sanguo_skips_empty_heals_partial_uploads_on_edit_and_writes_tom
         .lock()
         .unwrap()
         .files
-        .contains_key("/dav/%E4%BA%91/works/sanguo-bundled/pending.json"));
+        .contains_key("/dav/%E4%BA%91/Yggdrasill/works/sanguo-bundled/pending.json"));
     assert!(a
         .0
         .join("worlds")
@@ -1513,12 +1504,9 @@ async fn concurrent_subdirs_transient_drop_retry_and_checkpoint_recovery() {
         "recover_pending 应按包去重校验，仅 GET {} 次",
         pending_packs.len()
     );
-    assert!(!dav
-        .state
-        .lock()
-        .unwrap()
-        .files
-        .contains_key(&format!("/dav/%E4%BA%91/works/{work}/pending.json")));
+    assert!(!dav.state.lock().unwrap().files.contains_key(&format!(
+        "/dav/%E4%BA%91/Yggdrasill/works/{work}/pending.json"
+    )));
 
     // 下载侧同样注入一次传输层断连，验证自动重试并完整拉取全部 70 项
     dav.state
@@ -1576,7 +1564,7 @@ async fn active_cancel_aborts_immediately_releases_lock_and_preserves_last_sync(
             .lock()
             .unwrap()
             .dirs
-            .contains("/dav/%E4%BA%91/ygg-sync-lock"),
+            .contains("/dav/%E4%BA%91/Yggdrasill/ygg-sync-lock"),
         "取消后必须干净释放远端 ygg-sync-lock"
     );
 
@@ -1640,7 +1628,7 @@ async fn legacy_partial_upload_with_zero_byte_shards_purges_and_skips_quietly() 
     let a = dav.device();
     let work_id = "legacy-partial-work";
     let title = "星海回廊";
-    let prefix = format!("/dav/%E4%BA%91/works/{work_id}");
+    let prefix = format!("/dav/%E4%BA%91/Yggdrasill/works/{work_id}");
     let stamp = "2026-12-29T00:00:00Z";
     let fake_hash = "1111111111111111111111111111111111111111111111111111111111111111";
 
@@ -1714,11 +1702,12 @@ async fn legacy_partial_upload_with_zero_byte_shards_purges_and_skips_quietly() 
 
     {
         let mut st = dav.state.lock().unwrap();
-        st.dirs.insert("/dav/%E4%BA%91/works".into());
+        st.dirs.insert("/dav/%E4%BA%91/Yggdrasill".into());
+        st.dirs.insert("/dav/%E4%BA%91/Yggdrasill/works".into());
         st.dirs.insert(prefix.clone());
         st.dirs.insert(format!("{prefix}/files"));
         st.files.insert(
-            "/dav/%E4%BA%91/index.json".into(),
+            "/dav/%E4%BA%91/Yggdrasill/index.json".into(),
             serde_json::to_vec(&json!({
                 work_id: {
                     "title": title,
@@ -1889,8 +1878,8 @@ async fn local_delete_without_baseline_records_tombstone_and_purges_remote() {
     assert_eq!(tomb_manifest.as_object().unwrap().len(), 1);
     assert_eq!(tomb_manifest["meta.json"]["deleted"], json!(true));
     assert!(dav.state.lock().unwrap().files.keys().all(|k| {
-        !k.starts_with(&format!("/dav/%E4%BA%91/works/{work_id}/files/"))
-            && !k.starts_with(&format!("/dav/%E4%BA%91/works/{work_id}/packs/"))
+        !k.starts_with(&format!("/dav/%E4%BA%91/Yggdrasill/works/{work_id}/files/"))
+            && !k.starts_with(&format!("/dav/%E4%BA%91/Yggdrasill/works/{work_id}/packs/"))
     }));
 
     // 另一设备同步不会复活该作品
@@ -1921,7 +1910,7 @@ async fn active_work_recovery_heals_zero_byte_and_truncated_shards_with_progress
     )
     .unwrap();
     let work_id = meta.id;
-    let prefix = format!("/dav/%E4%BA%91/works/{work_id}");
+    let prefix = format!("/dav/%E4%BA%91/Yggdrasill/works/{work_id}");
     let stamp = "2026-12-30T01:00:00Z";
 
     let ok_ckpt = "files/世界书/设定/已确认.txt";
@@ -2245,8 +2234,9 @@ async fn legacy_v1_loose_files_migrate_to_compressed_packs_and_clean_up() {
     };
 
     let seed_v1_work = |st: &mut ServerState, id: &str, title: &str, encrypted: bool| {
-        let prefix = format!("/dav/%E4%BA%91/works/{id}");
-        st.dirs.insert("/dav/%E4%BA%91/works".into());
+        let prefix = format!("/dav/%E4%BA%91/Yggdrasill/works/{id}");
+        st.dirs.insert("/dav/%E4%BA%91/Yggdrasill".into());
+        st.dirs.insert("/dav/%E4%BA%91/Yggdrasill/works".into());
         st.dirs.insert(prefix.clone());
         st.dirs.insert(format!("{prefix}/files"));
         let files = vec![
@@ -2291,7 +2281,7 @@ async fn legacy_v1_loose_files_migrate_to_compressed_packs_and_clean_up() {
         seed_v1_work(&mut st, plain_work, "明文旧作", false);
         seed_v1_work(&mut st, enc_work, "密文旧作", true);
         st.files.insert(
-            "/dav/%E4%BA%91/index.json".into(),
+            "/dav/%E4%BA%91/Yggdrasill/index.json".into(),
             serde_json::to_vec(&json!({
                 plain_work: { "title": "明文旧作", "updated_at": stamp, "deleted": false },
                 enc_work: { "title": "密文旧作", "updated_at": stamp, "deleted": false },
@@ -2299,15 +2289,19 @@ async fn legacy_v1_loose_files_migrate_to_compressed_packs_and_clean_up() {
             .unwrap(),
         );
 
-        st.dirs.insert("/dav/%E4%BA%91/agent".into());
-        st.dirs.insert("/dav/%E4%BA%91/agent/files".into());
+        st.dirs.insert("/dav/%E4%BA%91/Yggdrasill/agent".into());
+        st.dirs
+            .insert("/dav/%E4%BA%91/Yggdrasill/agent/files".into());
         let mut agent_manifest = serde_json::Map::new();
         for (rel, plain) in [
             ("AGENTS.md", agent_doc.clone()),
             ("skills/my-skill/SKILL.md", agent_skill.clone()),
         ] {
             st.files.insert(
-                format!("/dav/%E4%BA%91/agent/files/{}", pct_encode_rel_path(rel)),
+                format!(
+                    "/dav/%E4%BA%91/Yggdrasill/agent/files/{}",
+                    pct_encode_rel_path(rel)
+                ),
                 plain.clone(),
             );
             agent_manifest.insert(
@@ -2321,12 +2315,13 @@ async fn legacy_v1_loose_files_migrate_to_compressed_packs_and_clean_up() {
             );
         }
         st.files.insert(
-            "/dav/%E4%BA%91/agent/manifest.json".into(),
+            "/dav/%E4%BA%91/Yggdrasill/agent/manifest.json".into(),
             serde_json::to_vec(&Value::Object(agent_manifest)).unwrap(),
         );
 
-        st.dirs.insert("/dav/%E4%BA%91/norms".into());
-        st.dirs.insert("/dav/%E4%BA%91/norms/files".into());
+        st.dirs.insert("/dav/%E4%BA%91/Yggdrasill/norms".into());
+        st.dirs
+            .insert("/dav/%E4%BA%91/Yggdrasill/norms/files".into());
         let norm_rel = "文风/素笔.md";
         let norm_aad = format!("{}:{norm_rel}", crypto::NORMS_FILE);
         let enc_norm = serde_json::to_vec(
@@ -2335,13 +2330,13 @@ async fn legacy_v1_loose_files_migrate_to_compressed_packs_and_clean_up() {
         .unwrap();
         st.files.insert(
             format!(
-                "/dav/%E4%BA%91/norms/files/{}",
+                "/dav/%E4%BA%91/Yggdrasill/norms/files/{}",
                 pct_encode_rel_path(norm_rel)
             ),
             enc_norm,
         );
         st.files.insert(
-            "/dav/%E4%BA%91/norms/manifest.json".into(),
+            "/dav/%E4%BA%91/Yggdrasill/norms/manifest.json".into(),
             serde_json::to_vec(&json!({
                 norm_rel: {
                     "plain_sha256": sha256_hex(&norm_doc),
@@ -2429,7 +2424,7 @@ async fn legacy_v1_loose_files_migrate_to_compressed_packs_and_clean_up() {
         serde_json::from_slice(&dav2.get(&format!("works/{local_work}/manifest.json"))).unwrap();
     {
         let mut st = dav2.state.lock().unwrap();
-        let prefix = format!("/dav/%E4%BA%91/works/{local_work}");
+        let prefix = format!("/dav/%E4%BA%91/Yggdrasill/works/{local_work}");
         st.files
             .retain(|k, _| !k.starts_with(&format!("{prefix}/packs/")));
         st.dirs.insert(format!("{prefix}/files"));
@@ -2621,8 +2616,12 @@ async fn large_worldbook_2000_files_packs_compactly_and_isolates_save_and_cover_
         content_pack_v1
     );
     let server_files = dav.state.lock().unwrap().files.clone();
-    assert!(!server_files.contains_key(&format!("/dav/%E4%BA%91/works/{work}/{save_pack_v1}")));
-    assert!(!server_files.contains_key(&format!("/dav/%E4%BA%91/works/{work}/{meta_pack_v1}")));
+    assert!(!server_files.contains_key(&format!(
+        "/dav/%E4%BA%91/Yggdrasill/works/{work}/{save_pack_v1}"
+    )));
+    assert!(!server_files.contains_key(&format!(
+        "/dav/%E4%BA%91/Yggdrasill/works/{work}/{meta_pack_v1}"
+    )));
 
     // 3. 整作删除：DELETE 请求 <= 8 即清空远端全部 .pack 并落盘单条 meta.json 墓碑
     storage::delete_world(a.path(), &work).unwrap();
@@ -2643,10 +2642,476 @@ async fn large_worldbook_2000_files_packs_compactly_and_isolates_save_and_cover_
         .unwrap()
         .files
         .keys()
-        .all(|k| !k.starts_with(&format!("/dav/%E4%BA%91/works/{work}/packs/"))));
+        .all(|k| !k.starts_with(&format!("/dav/%E4%BA%91/Yggdrasill/works/{work}/packs/"))));
     let tomb: Value =
         serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
     assert_eq!(tomb.as_object().unwrap().len(), 1);
     assert_eq!(tomb["meta.json"]["deleted"], json!(true));
     assert!(tomb["meta.json"].get("pack").is_none());
+}
+
+#[tokio::test]
+async fn endpoint_auto_scopes_to_yggdrasill_subdir_idempotently() {
+    let dav = MockDav::start().await;
+    let dev_root = dav.device();
+    let dev_upper = dav.device();
+    let dev_lower = dav.device();
+
+    dev_upper.update_config(|cfg| {
+        cfg.endpoint_url = format!("{}/Yggdrasill", dav.endpoint);
+    });
+    dev_lower.update_config(|cfg| {
+        cfg.endpoint_url = format!("{}/yggdrasill/", dav.endpoint);
+    });
+
+    let work = dev_root.work();
+    dev_root.sync().await;
+
+    // 1. 三台设备分别配置父路径、/Yggdrasill、/yggdrasill/，均严格共享同一 /dav/%E4%BA%91/Yggdrasill/ 且无双重嵌套
+    let all_keys: Vec<String> = {
+        let st = dav.state.lock().unwrap();
+        st.files.keys().chain(st.dirs.iter()).cloned().collect()
+    };
+    assert!(all_keys
+        .iter()
+        .all(|k| !k.contains("Yggdrasill/Yggdrasill")));
+    assert!(all_keys.iter().all(|k| !k.contains("yggdrasill")));
+    assert!(dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .contains_key("/dav/%E4%BA%91/Yggdrasill/index.json"));
+
+    dev_upper.sync().await;
+    assert_eq!(dev_upper.read(&work.id, CHAPTER), b"first draft");
+
+    dev_lower.sync().await;
+    assert_eq!(dev_lower.read(&work.id, CHAPTER), b"first draft");
+    dev_lower.write(&work.id, CHAPTER, b"from-lower-endpoint");
+    dev_lower.sync().await;
+
+    dev_upper.sync().await;
+    assert_eq!(dev_upper.read(&work.id, CHAPTER), b"from-lower-endpoint");
+
+    // 2. 模拟旧版 raw_scope 的本地 webdav_sync_state.json：升级后匹配 raw_scope 并零假冲突平滑迁移至 canonical_scope
+    let state_path = dev_root.0.join("webdav_sync_state.json");
+    let mut state: Value = serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
+    let raw_scope = sha256_hex(format!("{}\nfixture-user", dav.endpoint).as_bytes());
+    let canonical_scope =
+        sha256_hex(format!("{}/Yggdrasill\nfixture-user", dav.endpoint).as_bytes());
+    state["scope"] = json!(raw_scope);
+    state.as_object_mut().unwrap().remove("legacy_root_cleaned");
+    fs::write(&state_path, serde_json::to_vec(&state).unwrap()).unwrap();
+
+    let report = dev_root.sync().await;
+    assert!(
+        report.conflicts.is_empty(),
+        "旧 raw_scope 平滑升级不得产生假冲突：{:?}",
+        report.conflicts
+    );
+    assert_eq!(dev_root.read(&work.id, CHAPTER), b"from-lower-endpoint");
+
+    let upgraded: Value = serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
+    assert_eq!(upgraded["scope"], json!(canonical_scope));
+    assert_eq!(upgraded["legacy_root_cleaned"], json!(true));
+
+    let st = dav.state.lock().unwrap();
+    assert!(st
+        .files
+        .keys()
+        .chain(st.dirs.iter())
+        .all(|k| !k.contains("Yggdrasill/Yggdrasill") && !k.contains("yggdrasill")));
+}
+
+#[tokio::test]
+async fn legacy_root_spilled_artifacts_migrate_to_yggdrasill_subdir_preserving_user_files() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let stamp = "2026-12-28T09:00:00Z";
+
+    // 本地已有作品（将在迁移后直接由并行 WorkSync 从本机打包上传至 /Yggdrasill/）
+    let local_work = storage::create_sandbox_world(
+        a.path(),
+        "本地书目".into(),
+        String::new(),
+        String::new(),
+        String::new(),
+    )
+    .unwrap();
+    let local_chapter = "files/小说/本地章节.md";
+    a.write(&local_work.id, local_chapter, b"local-canonical-text");
+
+    // 远端独有旧作（v1 散文件布局，只存在于旧父根目录）
+    let remote_only_id = "remote-only-legacy";
+    let remote_chapter = "files/小说/远端独有.md";
+    let remote_chapter_bytes = b"remote-only-chapter-body".to_vec();
+    let remote_meta_bytes = serde_json::to_vec_pretty(&WorldMeta {
+        id: remote_only_id.into(),
+        title: "远端旧书".into(),
+        subtitle: String::new(),
+        source_type: "sandbox".into(),
+        cover_path: None,
+        created_at: stamp.into(),
+        updated_at: stamp.into(),
+        active_save_id: "main".into(),
+        current_floor: 0,
+        current_time: String::new(),
+        current_location: String::new(),
+        worldline: None,
+        pending_growth_count: 0,
+        has_origin_card: false,
+        novel_chapter_count: 1,
+    })
+    .unwrap();
+    let remote_save_bytes = serde_json::to_vec_pretty(&storage::SaveData {
+        save_id: "main".into(),
+        name: "主存档".into(),
+        session: json!({ "saveId": "main" }),
+        state: json!({}),
+        floors: Vec::new(),
+        chat_lines: Vec::new(),
+        growth_inbox: Vec::new(),
+        updated_at: stamp.into(),
+    })
+    .unwrap();
+
+    // 旧 settings.enc.json（仅包含暗色主题与密钥）
+    let mut legacy_settings = AppSettings {
+        theme_mode: "dark".into(),
+        ..AppSettings::default()
+    };
+    legacy_settings.primary_model.api_key = "legacy-api-key".into();
+    let mut legacy_portable = serde_json::to_value(&legacy_settings).unwrap();
+    legacy_portable
+        .as_object_mut()
+        .unwrap()
+        .remove("recent_local_projects");
+    let legacy_settings_plain = serde_json::to_vec(&legacy_portable).unwrap();
+    let legacy_settings_doc = serde_json::to_vec(&json!({
+        "updated_at": stamp,
+        "plain_sha256": sha256_hex(&legacy_settings_plain),
+        "envelope": crypto::encrypt("fixture-passphrase", crypto::SETTINGS, &legacy_settings_plain).unwrap(),
+    }))
+    .unwrap();
+
+    let agent_doc = b"# legacy global rule\n".to_vec();
+    let norm_doc = "---\n标题: 古风\n---\n\n素雅。\n".as_bytes().to_vec();
+    let backup_zip = b"PK\x03\x04legacy-backup-zip-payload".to_vec();
+    let user_note = b"# My personal notes\nDo not touch.\n".to_vec();
+    let user_photo = b"\xFF\xD8\xFF\xE0personal-photo-bytes".to_vec();
+
+    {
+        let mut st = dav.state.lock().unwrap();
+        let root = "/dav/%E4%BA%91";
+        st.dirs.insert(format!("{root}/works"));
+        st.dirs.insert(format!("{root}/works/{remote_only_id}"));
+        st.dirs
+            .insert(format!("{root}/works/{remote_only_id}/files"));
+        st.dirs.insert(format!(
+            "{root}/works/{remote_only_id}/files/%E5%B0%8F%E8%AF%B4"
+        ));
+        st.dirs.insert(format!("{root}/works/{}", local_work.id));
+        st.dirs
+            .insert(format!("{root}/works/{}/files", local_work.id));
+        st.dirs.insert(format!("{root}/agent"));
+        st.dirs.insert(format!("{root}/agent/files"));
+        st.dirs.insert(format!("{root}/norms"));
+        st.dirs.insert(format!("{root}/norms/files"));
+        st.dirs
+            .insert(format!("{root}/norms/files/%E6%96%87%E9%A3%8E"));
+        st.dirs.insert(format!("{root}/backups"));
+        st.dirs.insert(format!("{root}/ygg-sync-lock"));
+        // 非 Yggdrasill 个人文件与目录
+        st.dirs.insert(format!("{root}/Documents"));
+        st.files
+            .insert(format!("{root}/Documents/notes.md"), user_note.clone());
+        st.files
+            .insert(format!("{root}/photo.jpg"), user_photo.clone());
+
+        st.files
+            .insert(format!("{root}/settings.enc.json"), legacy_settings_doc);
+        st.files
+            .insert(format!("{root}/backups/archive.zip"), backup_zip.clone());
+        st.files.insert(
+            format!("{root}/ygg-sync-lock/lock.json"),
+            serde_json::to_vec(&json!({
+                "owner": "stale-owner",
+                "acquired_at_ms": 1,
+                "ttl_secs": 600
+            }))
+            .unwrap(),
+        );
+
+        let mut remote_manifest = serde_json::Map::new();
+        for (rel, bytes) in [
+            ("meta.json", remote_meta_bytes),
+            ("saves/main.json", remote_save_bytes),
+            (remote_chapter, remote_chapter_bytes.clone()),
+        ] {
+            st.files.insert(
+                format!(
+                    "{root}/works/{remote_only_id}/files/{}",
+                    pct_encode_rel_path(rel)
+                ),
+                bytes.clone(),
+            );
+            remote_manifest.insert(
+                rel.into(),
+                json!({
+                    "plain_sha256": sha256_hex(&bytes),
+                    "encrypted": false,
+                    "updated_at": stamp,
+                    "deleted": false,
+                }),
+            );
+        }
+        st.files.insert(
+            format!("{root}/works/{remote_only_id}/manifest.json"),
+            serde_json::to_vec(&Value::Object(remote_manifest)).unwrap(),
+        );
+
+        // 本地已有作品在父根目录留有旧散文件（迁移阶段不复制旧文件，清理阶段精准移除）
+        let old_local_blob = b"stale-parent-copy".to_vec();
+        st.files.insert(
+            format!(
+                "{root}/works/{}/files/{}",
+                local_work.id,
+                pct_encode_rel_path(local_chapter)
+            ),
+            old_local_blob.clone(),
+        );
+        st.files.insert(
+            format!("{root}/works/{}/manifest.json", local_work.id),
+            serde_json::to_vec(&json!({
+                local_chapter: {
+                    "plain_sha256": sha256_hex(&old_local_blob),
+                    "encrypted": false,
+                    "updated_at": stamp,
+                    "deleted": false,
+                }
+            }))
+            .unwrap(),
+        );
+
+        st.files.insert(
+            format!("{root}/index.json"),
+            serde_json::to_vec(&json!({
+                remote_only_id: { "title": "远端旧书", "updated_at": stamp, "deleted": false },
+                local_work.id.clone(): { "title": "本地书目", "updated_at": stamp, "deleted": false },
+            }))
+            .unwrap(),
+        );
+
+        st.files
+            .insert(format!("{root}/agent/files/AGENTS.md"), agent_doc.clone());
+        st.files.insert(
+            format!("{root}/agent/manifest.json"),
+            serde_json::to_vec(&json!({
+                "AGENTS.md": {
+                    "plain_sha256": sha256_hex(&agent_doc),
+                    "encrypted": false,
+                    "updated_at": stamp,
+                    "deleted": false,
+                }
+            }))
+            .unwrap(),
+        );
+
+        let norm_rel = "文风/素笔.md";
+        st.files.insert(
+            format!("{root}/norms/files/{}", pct_encode_rel_path(norm_rel)),
+            norm_doc.clone(),
+        );
+        st.files.insert(
+            format!("{root}/norms/manifest.json"),
+            serde_json::to_vec(&json!({
+                norm_rel: {
+                    "plain_sha256": sha256_hex(&norm_doc),
+                    "encrypted": false,
+                    "updated_at": stamp,
+                    "deleted": false,
+                }
+            }))
+            .unwrap(),
+        );
+    }
+
+    // 首次同步前 list_backups 应透明回退看到旧根目录备份
+    let pre_backups = sync::list_backups(a.path()).await.unwrap();
+    assert_eq!(pre_backups.len(), 1);
+    assert_eq!(pre_backups[0].name, "archive.zip");
+
+    // 首次同步：完成迁移、并行上传本地作品、并精确清理父根目录旧 Yggdrasill 残留
+    a.sync().await;
+
+    assert_eq!(a.read(remote_only_id, remote_chapter), remote_chapter_bytes);
+    assert_eq!(
+        a.read(&local_work.id, local_chapter),
+        b"local-canonical-text"
+    );
+    assert_eq!(fs::read(a.0.join("agent/AGENTS.md")).unwrap(), agent_doc);
+    assert_eq!(fs::read(a.0.join("norms/文风/素笔.md")).unwrap(), norm_doc);
+    let merged_settings = storage::load_settings(a.path()).unwrap();
+    assert_eq!(merged_settings.theme_mode, "dark");
+    assert_eq!(merged_settings.primary_model.api_key, "legacy-api-key");
+
+    // 验证全部迁移至 /dav/%E4%BA%91/Yggdrasill/ 且父目录只剩两份个人文件
+    {
+        let st = dav.state.lock().unwrap();
+        assert_eq!(st.files["/dav/%E4%BA%91/Documents/notes.md"], user_note);
+        assert_eq!(st.files["/dav/%E4%BA%91/photo.jpg"], user_photo);
+        assert_eq!(
+            st.files["/dav/%E4%BA%91/Yggdrasill/backups/archive.zip"],
+            backup_zip
+        );
+        assert!(st
+            .files
+            .contains_key("/dav/%E4%BA%91/Yggdrasill/settings.enc.json"));
+        assert!(st
+            .files
+            .contains_key("/dav/%E4%BA%91/Yggdrasill/index.json"));
+        assert!(st.files.contains_key(&format!(
+            "/dav/%E4%BA%91/Yggdrasill/works/{remote_only_id}/manifest.json"
+        )));
+        assert!(st.files.contains_key(&format!(
+            "/dav/%E4%BA%91/Yggdrasill/works/{}/manifest.json",
+            local_work.id
+        )));
+        assert!(st
+            .files
+            .contains_key("/dav/%E4%BA%91/Yggdrasill/agent/manifest.json"));
+        assert!(st
+            .files
+            .contains_key("/dav/%E4%BA%91/Yggdrasill/norms/manifest.json"));
+
+        let outside_files: BTreeSet<String> = st
+            .files
+            .keys()
+            .filter(|k| !k.starts_with("/dav/%E4%BA%91/Yggdrasill/"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            outside_files,
+            BTreeSet::from([
+                "/dav/%E4%BA%91/Documents/notes.md".to_string(),
+                "/dav/%E4%BA%91/photo.jpg".to_string(),
+            ]),
+            "父根目录除个人文件外不得残留任何 Yggdrasill 文件：{outside_files:?}"
+        );
+        assert!(!st.dirs.contains("/dav/%E4%BA%91/works"));
+        assert!(!st.dirs.contains("/dav/%E4%BA%91/agent"));
+        assert!(!st.dirs.contains("/dav/%E4%BA%91/norms"));
+        assert!(!st.dirs.contains("/dav/%E4%BA%91/backups"));
+        assert!(!st.dirs.contains("/dav/%E4%BA%91/ygg-sync-lock"));
+    }
+
+    // 第二次同步对 /dav/%E4%BA%91/Yggdrasill 之外发起 0 次 HTTP 请求
+    dav.clear_requests();
+    a.sync().await;
+    let outside_reqs: Vec<_> = dav
+        .requests()
+        .into_iter()
+        .filter(|(_, p, _)| !p.starts_with("/dav/%E4%BA%91/Yggdrasill"))
+        .collect();
+    assert!(
+        outside_reqs.is_empty(),
+        "清理完成后二次同步不得再请求父根目录：{outside_reqs:?}"
+    );
+}
+
+#[tokio::test]
+async fn multiple_works_sync_in_parallel_with_batched_index_and_monotonic_progress() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let b = dav.device();
+
+    let mut work_ids = Vec::new();
+    for i in 0..8 {
+        let meta = storage::create_sandbox_world(
+            a.path(),
+            format!("并行书目-{i}"),
+            String::new(),
+            String::new(),
+            String::new(),
+        )
+        .unwrap();
+        a.write(
+            &meta.id,
+            &format!("files/小说/ch-{i}.md"),
+            format!("content-{i}").as_bytes(),
+        );
+        work_ids.push(meta.id);
+    }
+
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.delay_files_ms = 35;
+        st.max_inflight = 0;
+        st.inflight = 0;
+    }
+    dav.clear_requests();
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    sync::run_with_progress(a.path(), false, move |p| {
+        sink.lock().unwrap().push(p);
+    })
+    .await
+    .unwrap();
+
+    let max_inflight = dav.state.lock().unwrap().max_inflight;
+    assert!(
+        max_inflight >= 3,
+        "8 部作品并行同步并发度应 >= 3，实际 max_inflight={max_inflight}"
+    );
+
+    let index_puts = dav
+        .requests()
+        .into_iter()
+        .filter(|(m, p, _)| m == "PUT" && p == "/dav/%E4%BA%91/Yggdrasill/index.json")
+        .count();
+    assert!(
+        index_puts <= 2,
+        "批量合并后 PUT index.json 次数应 <= 2，实际 {index_puts}"
+    );
+
+    let recorded = events.lock().unwrap().clone();
+    let work_events: Vec<_> = recorded
+        .iter()
+        .filter(|p| (p.phase == "work" || p.phase == "works_parallel") && p.total == 8)
+        .cloned()
+        .collect();
+    assert!(!work_events.is_empty(), "应回调 total == 8 的并行作品进度");
+    let mut prev_completed = 0u32;
+    for ev in &work_events {
+        assert!(
+            ev.completed >= prev_completed,
+            "并行进度 completed 不得回跳：{prev_completed} -> {}",
+            ev.completed
+        );
+        prev_completed = ev.completed;
+    }
+    assert_eq!(prev_completed, 8);
+    assert!(
+        work_events.iter().any(|ev| {
+            ev.phase == "works_parallel"
+                && ev
+                    .label
+                    .as_deref()
+                    .and_then(|s| s.lines().next())
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .is_some_and(|n| n >= 2)
+        }),
+        "应至少观测到一次 phase == works_parallel 且在途数 >= 2 的事件：{work_events:?}"
+    );
+
+    // 第二台设备并行拉取后 8 部作品全部一致
+    b.sync().await;
+    for (i, id) in work_ids.iter().enumerate() {
+        assert_eq!(
+            b.read(id, &format!("files/小说/ch-{i}.md")),
+            format!("content-{i}").as_bytes()
+        );
+    }
 }
