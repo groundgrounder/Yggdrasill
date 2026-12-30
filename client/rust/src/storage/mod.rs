@@ -576,7 +576,7 @@ pub fn engine_files_subset(all_files: &BTreeMap<String, String>) -> BTreeMap<Str
         .collect()
 }
 
-fn ensure_worldbook_fixed_roots(files_root: &Path) -> Result<(), String> {
+pub(crate) fn ensure_worldbook_fixed_roots(files_root: &Path) -> Result<(), String> {
     let worldbook_root = files_root.join("世界书");
     for root in WORLD_BOOK_FIXED_ROOTS {
         fs::create_dir_all(worldbook_root.join(root))

@@ -1,10 +1,11 @@
 // 零 node:* 纯 JS 普通 SillyTavern 角色卡（v1 / v2 / v3）智能分流转换内核。
+import {createMemFs, memPath} from '../adapter/memfs.mjs';
 import {checkWorldbookCore} from '../checker/core.mjs';
-import {FORBIDDEN_TERMS, RESERVED_IDS} from './contract.mjs';
+import {FIXED_ROOTS, FORBIDDEN_TERMS, RESERVED_IDS} from './contract.mjs';
 import {formatAsYaml} from './format-text.mjs';
 import {isValidId} from './ids.mjs';
 import {stringifyNormPreset, stringifyNormsConfig} from './norms.mjs';
-import {mountFiles, WORLDBOOK_ROOT} from './play/helpers.mjs';
+import {WORLDBOOK_ROOT} from './play/helpers.mjs';
 import {initSandboxSession} from './play/session.mjs';
 import {purifyStPresetBody} from './st-preset.mjs';
 import {codepointCompare, isMap} from './utils.mjs';
@@ -90,6 +91,8 @@ const ROLE_SUBKEY_NAMES = new Set([
   'personality', 'background', 'occupation', 'role', 'speech',
 ]);
 const UI_STUB_WORD_RE = /^(?:主页|首页|菜单|选角|捏人|开场页|选角开场页|标题页|开始界面|欢迎页|loading|start|home|menu|opening|index)$/iu;
+const OFFWORLD_RULE_RE = /(?:<故事约束>|故事约束|扮演\s*gm|本规则|叙事规则|写作约束|AI\s*只负责|禁止代写|\bOOC\b)/iu;
+const MARKDOWN_BLOCK_RE = /(?:^|\n)\s*(?:#{1,6}\s|[-*+]\s+\*\*)/u;
 
 function utf8ByteLength(text) {
   const s = String(text ?? '');
@@ -689,6 +692,7 @@ function tryParseStructuredBlock(rawText) {
       if (parsed && typeof parsed === 'object') return parsed;
     } catch { /* 非纯 JSON */ }
   }
+  if (MARKDOWN_BLOCK_RE.test(unwrapped)) return null;
   const yamlLines = unwrapped.split('\n').filter(l => /^[^\s#:：-][^:：]*:\s*(?:.+)?$/u.test(l.trim())).length;
   if (yamlLines >= 2) {
     try {
@@ -1076,6 +1080,21 @@ function summarizeGreetingForPlan(greetingText, charLabel) {
   return clipSentence(summary, 96) || '预设开局场景。';
 }
 
+function summarizeDefaultPlan(greetingText, charLabel, fallbackText) {
+  const context = singleLine(sanitizeForWorldbookText(fallbackText || '', {charLabel}));
+  let summary = summarizeGreetingForPlan(greetingText, charLabel);
+  const pad = '故事由此展开，新的篇章正等待开启。';
+  const append = (base, addition) => {
+    if (!addition || base.includes(addition)) return base;
+    const joiner = /[。！？…]$/u.test(base) ? '' : '。';
+    return singleLine(`${base}${joiner}${addition}`);
+  };
+  if ([...summary].length < 40 && context) summary = append(summary, context);
+  for (let i = 0; i < 3 && [...summary].length < 40; i += 1) summary = append(summary, pad);
+  const clipped = clipSentence(summary, 100);
+  return [...clipped].length > 100 ? clipChars(clipped, 100) : clipped;
+}
+
 function derivePlanId(greetingText, idx, usedPlanIds) {
   const firstLine = greetingText.split('\n').map(l => l.trim()).find(Boolean) ?? '';
   const headingMatch = firstLine.match(/^(?:#{1,4}\s*|【|\[|「|『)([^】\]」』\n]{2,10})/u);
@@ -1106,7 +1125,36 @@ function classifyLoreTheme(title, content) {
 function cleanNormBody(rawText) {
   const stripped = stripMvuPrefixes(rawText).replace(STATUS_PLACEHOLDER_RE, '').replace(COMMAND_TAG_RE, '');
   const purified = purifyStPresetBody(stripped);
-  return stripStandaloneTagLines(purified).replace(/\n{3,}/gu, '\n\n').trim();
+  return stripStandaloneTagLines(purified).replace(/<\/?故事约束>/giu, '').replace(/\n{3,}/gu, '\n\n').trim();
+}
+
+function normBodyKey(text) {
+  return singleLine(text);
+}
+
+function mergeNormBody(existing, incoming) {
+  const left = String(existing ?? '').trim();
+  const right = String(incoming ?? '').trim();
+  if (!left) return right;
+  if (!right || normBodyKey(left).includes(normBodyKey(right)) || normBodyKey(right).includes(normBodyKey(left))) {
+    return [...left].length >= [...right].length ? left : right;
+  }
+  return `${left}\n\n${right}`;
+}
+
+function bindPrimaryTextNorm(textNormPresets, {baseName, body, usedNormNames}) {
+  const key = normBodyKey(body);
+  if (!key) return;
+  const existingIndex = textNormPresets.findIndex(preset => preset.name === baseName || preset.title === baseName
+    || ['故事约束', '主持约束'].includes(preset.name) || normBodyKey(preset.body) === key);
+  if (existingIndex >= 0) {
+    const [existing] = textNormPresets.splice(existingIndex, 1);
+    existing.body = mergeNormBody(existing.body, body);
+    textNormPresets.unshift(existing);
+    return;
+  }
+  const name = sanitizePresetFilename(baseName, '故事约束', usedNormNames);
+  textNormPresets.unshift({name, body, title: name});
 }
 
 /**
@@ -1228,15 +1276,17 @@ export async function convertStCardToWorldbook(rawCard, {defaults = {}, nowIso} 
   const wbOpts = {charLabel};
 
   // 3. 群像/世界卡若 description / system_prompt 含主持规则，也提炼进 规范/文本规范/
+  const descriptionIsOffworldRule = isMultiOrWorld && OFFWORLD_RULE_RE.test(card.description);
+  const scenarioIsOffworldRule = isMultiOrWorld && OFFWORLD_RULE_RE.test(card.scenario);
   if (isMultiOrWorld) {
-    const rulePieces = [card.description, card.system_prompt]
-      .filter(s => s && /(?:故事约束|扮演\s*gm|主持|叙事|禁止|准则|规则)/iu.test(s))
-      .map(s => cleanNormBody(s))
-      .filter(Boolean);
-    if (rulePieces.length > 0 && textNormPresets.length === 0) {
-      const name = sanitizePresetFilename(`${title}主持约束`, '故事约束', usedNormNames);
-      textNormPresets.push({name, body: rulePieces.join('\n\n'), title: name});
+    const rulePieces = [];
+    if (descriptionIsOffworldRule) rulePieces.push(cleanNormBody(card.description));
+    if (card.system_prompt && (descriptionIsOffworldRule || OFFWORLD_RULE_RE.test(card.system_prompt)
+      || /(?:主持|叙事|禁止|准则|规则)/iu.test(card.system_prompt))) {
+      rulePieces.push(cleanNormBody(card.system_prompt));
     }
+    const ruleBody = [...new Set(rulePieces.filter(Boolean))].join('\n\n');
+    if (ruleBody) bindPrimaryTextNorm(textNormPresets, {baseName: `${title}主持约束`, body: ruleBody, usedNormNames});
   }
 
   // 4. 构建合规地点与势力列表（去重）
@@ -1365,8 +1415,8 @@ export async function convertStCardToWorldbook(rawCard, {defaults = {}, nowIso} 
 
   const scenarioClean = sanitizeForWorldbookText(card.scenario, wbOpts);
   const descClean = sanitizeForWorldbookText(card.description, wbOpts);
-  if (scenarioClean) addToBucket('世界背景.txt', '场景背景', scenarioClean);
-  if (descClean) addToBucket('世界背景.txt', isMultiOrWorld ? '核心设定' : '角色背景', descClean);
+  if (scenarioClean && !scenarioIsOffworldRule) addToBucket('世界背景.txt', '场景背景', scenarioClean);
+  if (descClean && !descriptionIsOffworldRule) addToBucket('世界背景.txt', isMultiOrWorld ? '核心设定' : '角色背景', descClean);
 
   for (const item of remainingLore) {
     const rendered = item.parsed ? renderStructuredValue(item.parsed) : item.content;
@@ -1379,7 +1429,7 @@ export async function convertStCardToWorldbook(rawCard, {defaults = {}, nowIso} 
     addToBucket('群像与名录.txt', r.baseName || item.mergeKey, summary);
   }
   if (Object.keys(themeBuckets['世界背景.txt']).length === 0) {
-    addToBucket('世界背景.txt', '背景概况', `${title}的故事世界。`);
+    addToBucket('世界背景.txt', '背景概况', `${title}。`);
   }
 
   // 7. 扮演准则
@@ -1403,7 +1453,9 @@ export async function convertStCardToWorldbook(rawCard, {defaults = {}, nowIso} 
     if (validGreetings.length >= MAX_OPENING_PLANS) break;
   }
 
-  const overviewPreview = Object.values(themeBuckets['世界背景.txt'])[0] ?? `${title}的故事世界。`;
+  const overviewPreview = (scenarioClean && !scenarioIsOffworldRule
+    ? scenarioClean
+    : Object.values(themeBuckets['世界背景.txt'])[0]) || `${title}。`;
   const defaultGreeting = validGreetings.length > 0
     ? validGreetings[0]
     : synthesizeFallbackGreeting({title, locations, roles: initialRoles, overviewText: overviewPreview});
@@ -1435,7 +1487,7 @@ export async function convertStCardToWorldbook(rawCard, {defaults = {}, nowIso} 
     }
   }
 
-  // 多条有效开场白 -> 开局方案 + 卡面.yaml 按方案
+  // 多条有效开场白 -> 开局方案 + 卡面.yaml 按方案；零/单开场白 -> 默认开局方案
   const usedPlanIds = new Set();
   const planOpenings = {};
   let defaultPlanId = null;
@@ -1453,14 +1505,34 @@ export async function convertStCardToWorldbook(rawCard, {defaults = {}, nowIso} 
       files[`世界书/历史/开局方案/${planId}.yaml`] = formatAsYaml(planObj, {kind: {种类: '开局方案'}});
       planOpenings[planId] = {开场白: greetingText};
     });
+  } else {
+    defaultPlanId = '默认开局';
+    const matchedLoc = locations.find(loc => defaultGreeting.includes(loc.名称 || loc.id) || defaultGreeting.includes(loc.id));
+    const planObj = {
+      概述: summarizeDefaultPlan(defaultGreeting, charLabel, overviewPreview),
+      开局时间: DEFAULT_START_TIME,
+      ...(matchedLoc ? {开局地点: matchedLoc.id} : {}),
+    };
+    files[`世界书/历史/开局方案/${defaultPlanId}.yaml`] = formatAsYaml(planObj, {kind: {种类: '开局方案'}});
+  }
+  if (defaultPlanId) {
     if (sandbox.state?.开局) sandbox.state.开局.方案 = defaultPlanId;
     if (sandbox.summary) sandbox.summary.方案 = defaultPlanId;
   }
 
-  // 10. 最终对全部 世界书/** 实跑 checkWorldbookCore（errors 须严格为 0）
-  const checkRes = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(files), sampling: true, checkBasemapFiles: false});
-  if (checkRes.errors.length > 0) {
-    throw new Error(`角色卡转换为世界书后未通过静态检查：${formatYggIssues(checkRes.errors)}`);
+  // 10. 最终对全部 世界书/** 实跑 checkWorldbookCore（真实内存路径集，不注入虚拟固定根）
+  const memFs = createMemFs(Object.fromEntries(Object.entries(files).map(([key, value]) => [`/项目/${key}`, value])));
+  const checkRes = await checkWorldbookCore(WORLDBOOK_ROOT, {fs: memFs, path: memPath, sampling: true, checkBasemapFiles: false});
+  const hasRoleFiles = Object.keys(files).some(key => key.startsWith('世界书/角色/'));
+  const checkErrors = checkRes.errors.filter(error => !(
+    error.规则 === '目录.缺少固定根' && !hasRoleFiles && String(error.说明 ?? '').includes('“角色”')
+  ));
+  const missingRoots = FIXED_ROOTS.filter(root => !Object.keys(files).some(key => key.startsWith(`世界书/${root}/`)));
+  if (missingRoots.some(root => root !== '角色' || hasRoleFiles)) {
+    throw new Error(`角色卡转换缺少世界书固定根：${missingRoots.join('、')}`);
+  }
+  if (checkErrors.length > 0) {
+    throw new Error(`角色卡转换为世界书后未通过静态检查：${formatYggIssues(checkErrors)}`);
   }
 
   // 11. 写入 规范/（文风 / 文本规范 / 配置.yaml）
@@ -1481,8 +1553,7 @@ export async function convertStCardToWorldbook(rawCard, {defaults = {}, nowIso} 
 
   // 12. 写入 卡面.yaml 与 来源资料/原卡拆包/
   const cardIdToken = makeSafeYggEntityId(primarySingleRoleId ?? title, new Set(), {fallbackPrefix: '导入', maxLen: 12});
-  const rawFaceDesc = singleLine(stripStandaloneTagLines(stripMvuPrefixes(card.description).replace(HTML_COMMENT_RE, '')))
-    || `${title}（由普通酒馆角色卡静态导入）。`;
+  const rawFaceDesc = singleLine(overviewPreview) || `${title}。`;
   const faceObj = {
     卡ID: `yggdrasill.st.${cardIdToken}`,
     卡版本: String(card.character_version || '1.0.0'),
@@ -1520,7 +1591,7 @@ export async function convertStCardToWorldbook(rawCard, {defaults = {}, nowIso} 
       overflowRoleCount: overflowRoleEntries.length,
       stylePresetCount: stylePresets.length,
       textNormPresetCount: textNormPresets.length,
-      openingPlanCount: Object.keys(planOpenings).length,
+      openingPlanCount: validGreetings.length >= 2 ? Object.keys(planOpenings).length : 1,
       validGreetingCount: validGreetings.length,
     },
   };

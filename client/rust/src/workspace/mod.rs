@@ -1550,6 +1550,7 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
         fs::canonicalize(target).map_err(|e| format!("规范化目标项目目录失败：{e}"))?;
 
     let mut written_count = 0usize;
+    let mut has_worldbook_files = false;
     for (raw_rel, val) in files_obj {
         let Some(text) = val.as_str() else {
             continue;
@@ -1573,7 +1574,13 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
         } else {
             atomic_write_bytes(&canonical_root, &norm_rel, text.as_bytes())?;
         }
+        if norm_rel.starts_with("世界书/") {
+            has_worldbook_files = true;
+        }
         written_count += 1;
+    }
+    if has_worldbook_files {
+        storage::ensure_worldbook_fixed_roots(&canonical_root)?;
     }
 
     let title = unpacked

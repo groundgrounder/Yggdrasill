@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use serde_json::{json, Value};
 use ygg_rust_core::{engine, package, storage, workspace};
@@ -26,6 +27,31 @@ fn make_temp_dir(label: &str) -> PathBuf {
     ));
     fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+fn assert_cli_worldbook_is_clean(worldbook: &Path) {
+    let client_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("无法定位 client 目录");
+    let repo_root = client_dir.parent().expect("无法定位仓库根目录");
+    assert!(
+        repo_root.join("node_modules").is_dir(),
+        "真实 CLI 交叉断言需要先在仓库根目录执行 npm ci"
+    );
+    let output = Command::new("node")
+        .current_dir(repo_root)
+        .args(["cli/ygg.mjs", "check"])
+        .arg(worldbook)
+        .arg("--json")
+        .output()
+        .expect("启动真实 ygg check CLI 失败");
+    assert!(
+        output.status.success(),
+        "真实 ygg check 应退出 0：{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let result: Value = serde_json::from_slice(&output.stdout).expect("解析 ygg check JSON 失败");
+    assert_eq!(result["errors"], json!([]), "真实 ygg check 不应有错误");
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) {
@@ -844,6 +870,46 @@ fn source_materials_and_author_notes_scan_preview_permissions_and_export_isolati
     let sb_nodes = sb_opened["nodes"].as_array().unwrap();
     assert!(sb_nodes.iter().any(|n| n["path"] == "来源资料/原稿.txt"));
     assert!(sb_nodes.iter().any(|n| n["path"] == "作者资料/笔记.md"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn workspace_import_zero_greeting_world_card_creates_fixed_roots_and_checks_clean() {
+    let tmp = make_temp_dir("import_zero_greeting");
+    let card_path = tmp.join("tidal_ensemble.json");
+    let target_dir = tmp.join("tidal_workspace");
+    let card = json!({
+        "spec": "chara_card_v3",
+        "spec_version": "3.0",
+        "data": {
+            "name": "星塔群像模拟",
+            "description": "群像多角色模拟，你扮演gm主持这场沙盒世界。",
+            "first_mes": "<cast_opening />",
+            "alternate_greetings": ["【主页】"],
+            "character_book": {"entries": []}
+        }
+    });
+    fs::write(&card_path, serde_json::to_vec_pretty(&card).unwrap()).unwrap();
+
+    let raw = workspace::workspace_import_card_into_dir(
+        card_path.to_str().unwrap(),
+        target_dir.to_str().unwrap(),
+    )
+    .expect("本地目录导入零有效开场白世界卡失败");
+    let imported: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(imported["ok"], Value::Bool(true));
+
+    for root in ["世界书/历史", "世界书/角色", "世界书/设定"] {
+        assert!(target_dir.join(root).is_dir(), "{root} 固定根目录应存在");
+    }
+    assert!(
+        target_dir
+            .join("世界书/历史/开局方案/默认开局.yaml")
+            .is_file(),
+        "零有效开场白卡应落盘默认开局方案"
+    );
+    assert_cli_worldbook_is_clean(&target_dir.join("世界书"));
 
     let _ = fs::remove_dir_all(&tmp);
 }

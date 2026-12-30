@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createMemFs, memPath} from '../adapter/memfs.mjs';
 import {checkWorldbookCore} from '../checker/core.mjs';
-import {FIXED_ROOTS, FORBIDDEN_TERMS, OPENING_PLAN_FIELDS, RESERVED_IDS} from '../core/contract.mjs';
+import {FORBIDDEN_TERMS, OPENING_PLAN_FIELDS, RESERVED_IDS} from '../core/contract.mjs';
 import {
   cleanAndClassifyGreeting,
   convertStCardToWorldbook,
@@ -12,34 +12,9 @@ import {
 } from '../core/pure.mjs';
 import {parseYaml} from '../core/yaml.mjs';
 
-function mountWorldbook(files) {
-  const store = Object.fromEntries(Object.entries(files).map(([k, v]) => [`/项目/${k}`, v]));
-  const fs = createMemFs(store);
-  async function readdir(dir) {
-    let entries;
-    try {
-      entries = await fs.readdir(dir);
-    } catch (error) {
-      if (error.code === 'ENOENT' && ['/项目/世界书', ...FIXED_ROOTS.map(name => `/项目/世界书/${name}`)].includes(dir)) {
-        entries = [];
-      } else {
-        throw error;
-      }
-    }
-    if (dir === '/项目/世界书') {
-      for (const name of FIXED_ROOTS) {
-        if (!entries.some(entry => entry.name === name)) {
-          entries.push({name, isFile: () => false, isDirectory: () => true});
-        }
-      }
-    }
-    return entries;
-  }
-  return {fs: {...fs, readdir}, path: memPath};
-}
-
 async function assertWorldbookClean(files) {
-  const res = await checkWorldbookCore('/项目/世界书', {...mountWorldbook(files), sampling: true, checkBasemapFiles: false});
+  const store = Object.fromEntries(Object.entries(files).map(([k, v]) => [`/项目/${k}`, v]));
+  const res = await checkWorldbookCore('/项目/世界书', {fs: createMemFs(store), path: memPath, sampling: true, checkBasemapFiles: false});
   assert.deepEqual(res.errors, [], `世界书静态检查应为 0 错误：${formatYggIssues(res.errors)}`);
   for (const [rel, content] of Object.entries(files)) {
     if (!rel.startsWith('世界书/')) continue;
@@ -48,6 +23,21 @@ async function assertWorldbookClean(files) {
     }
     assert.doesNotMatch(content, /[\u2014\u2015]/u, `${rel} 不得包含破折号`);
   }
+}
+
+function assertDefaultOpeningPlan(result) {
+  const file = result.files['世界书/历史/开局方案/默认开局.yaml'];
+  assert.ok(file, '零/单有效开场白应生成 默认开局.yaml');
+  const plan = parseYaml(file);
+  for (const key of Object.keys(plan)) {
+    assert.ok(OPENING_PLAN_FIELDS.includes(key), `默认开局方案含非法键：${key}`);
+  }
+  assert.ok([...plan.概述].length >= 40 && [...plan.概述].length <= 100, `概述须为 40-100 字：${plan.概述}`);
+  assert.equal(plan.开局时间, '纪元0001年01月01日');
+  assert.equal(result.files['卡面.yaml'].includes('方案: 默认开局'), true);
+  assert.equal(result.sandboxInit.state.开局.方案, '默认开局');
+  assert.equal(result.sandboxInit.summary.方案, '默认开局');
+  assert.equal(Object.keys(parseYaml(result.files['卡面.yaml']).按方案 ?? {}).length, 0);
 }
 
 test('sanitizeForWorldbookText 净化全部 25 禁用词、单行标签、破折号与角色宏', () => {
@@ -141,6 +131,7 @@ test('传统单人卡保持主角建档与开场白，并生成来源资料底�
   assert.equal(manifest.counts.lorebook_enabled, 1);
   assert.equal(manifest.counts.lorebook_disabled, 1);
   assert.ok(Object.keys(result.files).some(k => k.startsWith('来源资料/原卡拆包/lorebook/entries/') && k.includes('旧船坞传闻')));
+  assertDefaultOpeningPlan(result);
   await assertWorldbookClean(result.files);
 });
 
@@ -254,7 +245,8 @@ test('群像校园模拟卡智能分流：隔离外壳、合并角色、拆解�
   }
 
   assert.doesNotMatch(result.openingGreeting, /<cast_opening|【主页】|<[^>]+>/u);
-  assert.doesNotMatch(result.description, /<故事约束>/u);
+  assert.doesNotMatch(result.description, /<故事约束>|本规则|AI只负责/u);
+  assertDefaultOpeningPlan(result);
 
   const summaryRaw = result.files['来源资料/原卡拆包/scripts/summary.json'];
   assert.ok(summaryRaw);
@@ -337,5 +329,67 @@ test('跑团 GM 大世界卡：提取设施、势力、未启用角色档案并�
   assert.ok(face.开局?.方案);
   assert.equal(Object.keys(face.按方案 ?? {}).length, 3);
   assert.match(face.按方案[face.开局.方案].开场白, /潮汐码头/u);
+  assert.equal(result.files['世界书/历史/开局方案/默认开局.yaml'], undefined, '多开场白不应生成 默认开局.yaml');
+  await assertWorldbookClean(result.files);
+});
+
+test('群像卡场外元规则与世界背景隔离、粗体列表零 YAML 告警', async () => {
+  const card = {
+    spec: 'chara_card_v3',
+    spec_version: '3.0',
+    data: {
+      name: '潮汐齿轮城',
+      description: '<故事约束>\n本规则维系故事的合理性与情感逻辑，每个角色按自己的设定行动。\nAI只负责让齿轮咬合得真，禁止代写玩家决定。\n</故事约束>',
+      first_mes: '<cast_opening />',
+      alternate_greetings: ['【主页】'],
+      character_book: {
+        entries: [
+          {uid: 1, comment: '林知夏', content: '林知夏:\n  性别: 女\n  核心身份: [档案员]\n  性格: 常驻潮汐钟楼，做事条理清晰。', enabled: true},
+          {uid: 2, comment: '周砚舟', content: '周砚舟:\n  性别: 男\n  核心身份: [齿轮匠]\n  性格: 常驻潮汐广场，擅长修补旧机件。', enabled: true},
+          {uid: 3, comment: '叙事规范', content: '保持克制白描，避免堆砌空泛形容词。', enabled: true},
+          {uid: 4, comment: '潮汐城', content: '潮汐城依海而建，街区以潮汐钟楼为中心向外铺开。', enabled: true},
+          {
+            uid: 5,
+            comment: '世界规则',
+            content: '规则:\n  标题: 世界规则\n  - **没有超自然**: 所有现象都必须有可解释的机械成因。\n  - **潮汐齿轮**: 城市依靠潮汐齿轮维持运转。',
+            enabled: true,
+          },
+        ],
+      },
+    },
+  };
+
+  let warningCount = 0;
+  const onWarning = () => { warningCount += 1; };
+  process.on('warning', onWarning);
+  let result;
+  try {
+    result = await convertStCardToWorldbook(card);
+    await new Promise(resolve => setImmediate(resolve));
+  } finally {
+    process.off('warning', onWarning);
+  }
+
+  assert.equal(warningCount, 0, '转换全程不得产生 process warning');
+  assert.equal(result.ok, true);
+  assert.equal(result.cardForm, 'multi_or_world');
+  const normsCfg = parseYaml(result.files['规范/配置.yaml']);
+  assert.notEqual(normsCfg.文本规范, '关闭');
+  const primaryNorm = result.files[`规范/文本规范/${normsCfg.文本规范}.md`];
+  assert.ok(primaryNorm, '默认文本规范应指向故事约束文件');
+  assert.match(primaryNorm, /本规则维系故事的合理性与情感逻辑/u);
+  assert.match(primaryNorm, /AI只负责让齿轮咬合得真/u);
+  assert.doesNotMatch(primaryNorm, /<故事约束>/u);
+  assert.ok(result.files['规范/文本规范/叙事规范.md'], '已有叙事规范应保留');
+
+  const worldBackground = result.files['世界书/世界概况/世界背景.txt'];
+  assert.ok(worldBackground);
+  assert.match(worldBackground, /潮汐城依海而建/u);
+  for (const field of [result.openingGreeting, result.description, worldBackground]) {
+    assert.doesNotMatch(field, /本规则|AI只负责|禁止代写/u);
+  }
+  const face = parseYaml(result.files['卡面.yaml']);
+  assert.doesNotMatch(face.描述, /本规则|AI只负责|禁止代写/u);
+  assertDefaultOpeningPlan(result);
   await assertWorldbookClean(result.files);
 });
