@@ -46,7 +46,7 @@ const PSEUDO_TAG_NAMES = 'settings|role_user|info|character|history|order|rule|r
 const PSEUDO_CONTAINER_TAG_RE = new RegExp(`</?(?:${PSEUDO_TAG_NAMES})(?:\\s+[^<>]*)?/?>`, 'giu');
 const EMPTY_TAG_SENTENCE_RE = new RegExp(`(^|[。\\n])[ \\t]*(?:请)?(?:严格)?(?:使用|遵循|参考|按照|根据|采用)[ \\t]*(?:<(${PSEUDO_TAG_NAMES})>[ \\t]*(?:</\\2>)?|<(${PSEUDO_TAG_NAMES})[ \\t]*/>)[ \\t]*(?:所?要求的?|中的|里的|提供的|指定的)?(?:文字风格|文风|规则|要求|设定|格式|内容|说明|限制|指南)?[。；，]?[ \\t]*(?=\\n|$)`, 'giu');
 const ORPHAN_PUNCT_LINE_RE = /^[。，；：！？、.,;:!?'"“”‘’`{}()（）[\]【】]+$/u;
-const LEADING_DECOR_RE = /^[\s▪▫◆◇★☆■□▲△▼▽●○•·✮⚜─━═—–\-_*=~+#|><\uFE0E\uFE0F\u200B\u200D\u2600-\u27BF\u{1F300}-\u{1FAFF}]+/gu;
+const LEADING_DECOR_RE = /^[\s▪▫◆◇★☆■□▲△▼▽●○•·✮⚜─━═—–\-_*=~+#|><\uFE0E\uFE0F\u200B\u200D\u2190-\u21FF\u2300-\u23FF\u2600-\u27BF\u{1F300}-\u{1FAFF}]+/gu;
 const TRAILING_DECOR_RE = /[\s\uFE0E\uFE0F\u200B\u200D]+$/gu;
 const BRACKET_PAIRS = [['(', ')'], ['（', '）'], ['[', ']'], ['【', '】'], ['「', '」'], ['『', '』']];
 const DECORATIVE_LINE_RE = /^[\s─━═—–\-_*=~·•▪▫◆◇★☆■□▲△▼▽●○+#/|\\[\](){}「」『』【】<>《》]+$/u;
@@ -304,14 +304,17 @@ function inferSwitchGroup(name, cleaned, categoryHint, noiseReason, extractedMet
   const strippedNegations = combined.replace(AGENCY_NEGATION_STRIP_RE, '');
   if (AGENCY_IMPERSONATE_RE.test(strippedNegations)) return 'agency_impersonate';
   const charLen = [...String(cleaned ?? '')].length;
-  const hasStyleCoreName = /文风|句式|描写|对白|白描|古风|轻小说|写实|语风|笔风|风格/u.test(name);
-  if (extractedMeta.pov && (POV_NAME_RE.test(name) || (charLen <= 160 && !hasStyleCoreName && POV_NAME_RE.test(cleaned)))) {
-    return 'pov';
+  const hasStyleCoreName = /文风|句式|描写|对白|白描|古风|轻小说|写实|语风|笔风|画风|风格/u.test(name);
+  const isStyleVariantName = hasStyleCoreName || STYLE_VARIANT_NAME_RE.test(name);
+  if (!isStyleVariantName) {
+    if (extractedMeta.pov && (POV_NAME_RE.test(name) || (charLen <= 160 && POV_NAME_RE.test(cleaned)))) {
+      return 'pov';
+    }
+    if (extractedMeta.length && (LENGTH_NAME_RE.test(name) || (charLen <= 160 && !POV_NAME_RE.test(name) && LENGTH_NAME_RE.test(cleaned)))) {
+      return 'length';
+    }
   }
-  if (extractedMeta.length && (LENGTH_NAME_RE.test(name) || (charLen <= 160 && !hasStyleCoreName && !POV_NAME_RE.test(name) && LENGTH_NAME_RE.test(cleaned)))) {
-    return 'length';
-  }
-  if (categoryHint === '文风' || STYLE_VARIANT_NAME_RE.test(name)) return 'style';
+  if (categoryHint === '文风' || isStyleVariantName) return 'style';
   return null;
 }
 

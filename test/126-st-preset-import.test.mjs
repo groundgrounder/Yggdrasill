@@ -832,3 +832,66 @@ test('detectStPresetConflicts 与离线多预设分拆及 CLI --save --split', a
     'import-st', projectDir, '--file', presetFile, '--save', '--split', '--name', '底座规范', '--force', '--json',
   ], {cwd: tmp, ...ioForce.io}), 0, ioForce.err());
 });
+
+test('带人称/字数词的文风变体判为 style 且独立分拆，纯专职开关仍归 pov/length，前导箭头装饰符剥除', () => {
+  const order = [];
+  const prompts = [];
+  const addPrompt = (identifier, name, content, enabled = true) => {
+    prompts.push({identifier, name, role: 'system', content});
+    order.push({identifier, enabled});
+  };
+  addPrompt('style-pov-1', '第一人称文风', '以克制笔触描写场景。');
+  addPrompt('style-pov-3', '第三人称叙事文风', '以古典笔触描写场景。');
+  addPrompt('style-len-approx', '文风：约 1500 字', '以清雅笔触描写场景。');
+  addPrompt('style-len-plain', '文风：长篇 1500 字', '以冷峻笔触描写场景。');
+  addPrompt('pure-pov-2', '👤第二人称视角', '全程采用第二人称叙述。');
+  addPrompt('pure-len-loose', '▪字数-宽松', '每轮字数控制在 600-900 字。');
+  addPrompt('decor-arrow', '↪️ 古典文风', '以清雅笔触描写场景。', false);
+  addPrompt('decor-arrow-2', '➡️ 抢话', '允许抢话并充分扩写玩家输入。', false);
+
+  const parsed = parseSillyTavernPreset({
+    name: '文风变体回归预设',
+    prompts,
+    prompt_order: [{character_id: 100001, order}],
+  });
+  const enabled = id => parsed.enabledEntries.find(e => e.id === id);
+
+  for (const id of ['style-pov-1', 'style-pov-3', 'style-len-approx', 'style-len-plain']) {
+    assert.equal(enabled(id).switchGroup, 'style', `expected style for ${id}`);
+  }
+  assert.equal(enabled('style-pov-1').extractedMeta.pov, '第一人称');
+  assert.equal(enabled('style-pov-3').extractedMeta.pov, '第三人称');
+  assert.equal(enabled('style-len-approx').extractedMeta.length, '约 1500 字');
+
+  assert.equal(enabled('pure-pov-2').switchGroup, 'pov');
+  assert.equal(enabled('pure-pov-2').extractedMeta.pov, '第二人称');
+  assert.equal(enabled('pure-len-loose').switchGroup, 'length');
+  assert.equal(enabled('pure-len-loose').extractedMeta.length, '600–900 字');
+
+  assert.equal(parsed.disabledEntries.find(e => e.id === 'decor-arrow').extractedMeta.cleanName, '古典文风');
+  assert.equal(parsed.disabledEntries.find(e => e.id === 'decor-arrow-2').extractedMeta.cleanName, '抢话');
+
+  const split = splitStPresetEntriesDrafts(parsed);
+  const styleDrafts = split.drafts.filter(d => d.category === '文风');
+  assert.equal(styleDrafts.length, 4);
+  assert.equal(styleDrafts[0].name, '第一人称文风');
+  assert.equal(styleDrafts[0].pov, '第一人称');
+  assert.equal(styleDrafts[0].meta['人称'], '第一人称');
+  assert.equal(styleDrafts[1].name, '第三人称叙事文风');
+  assert.equal(styleDrafts[1].pov, '第三人称');
+  assert.equal(styleDrafts[1].meta['人称'], '第三人称');
+  assert.equal(styleDrafts[2].name, '文风：约 1500 字');
+  assert.equal(styleDrafts[2].length, '约 1500 字');
+  assert.equal(styleDrafts[2].meta['篇幅'], '约 1500 字');
+  // 无自带元数据的文风条继承纯专职开关的缺省人称/篇幅，且不带入文风正文
+  assert.equal(styleDrafts[3].name, '文风：长篇 1500 字');
+  assert.equal(styleDrafts[3].pov, '第二人称');
+  assert.equal(styleDrafts[3].length, '600–900 字');
+
+  const baseDraft = split.drafts.find(d => d.category === '文本规范');
+  assert.ok(baseDraft);
+  assert.equal(baseDraft.body.includes('克制笔触'), false);
+  assert.equal(baseDraft.body.includes('古典笔触'), false);
+  assert.equal(baseDraft.body.includes('清雅笔触'), false);
+  assert.equal(baseDraft.body.includes('冷峻笔触'), false);
+});
