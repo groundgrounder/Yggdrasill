@@ -1439,6 +1439,52 @@ fn test_bundled_sanguo_auto_upgrade_legacy_and_idempotent() {
 }
 
 #[test]
+fn test_deleting_all_worlds_including_bundled_does_not_reseed_on_restart() {
+    let tmp = TempGuard(temp_test_dir("bundled-no-reseed-empty"));
+    let app_dir = tmp.0.to_str().unwrap();
+    let zip_bytes = fs::read(client_root().join("assets/bundled/sanguo.generated.zip")).unwrap();
+
+    // 1. 全新空工作区首次初始化自动装入 sanguo-bundled 并落盘 .bundled_seeded 标记
+    let initial = storage::init_workspace(app_dir, Some(&zip_bytes)).unwrap();
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].id, storage::BUNDLED_WORLD_ID);
+    assert!(tmp.0.join(".bundled_seeded").is_file());
+
+    // 2. 删空全部作品（含 sanguo-bundled）使 worlds/ 为空，重启再次 init_workspace 绝不自动复活示例
+    storage::delete_world(app_dir, storage::BUNDLED_WORLD_ID).unwrap();
+    assert!(storage::list_worlds(app_dir).unwrap().is_empty());
+    let after_restart = storage::init_workspace(app_dir, Some(&zip_bytes)).unwrap();
+    assert!(
+        after_restart.is_empty(),
+        "删空全部作品后重启不得自动重装内置示例：{after_restart:?}"
+    );
+
+    // 3. 显式调用 install_bundled_world 仍可正常安装
+    let reinstalled = storage::install_bundled_world(app_dir, &zip_bytes).unwrap();
+    assert_eq!(reinstalled.id, storage::BUNDLED_WORLD_ID);
+    assert_eq!(storage::list_worlds(app_dir).unwrap().len(), 1);
+
+    // 4. 模拟旧版已存在作品但无标记文件：init_workspace 应补写标记，随后删空全部作品也不复活
+    let legacy = TempGuard(temp_test_dir("bundled-legacy-marker"));
+    let legacy_dir = legacy.0.to_str().unwrap();
+    let custom = storage::create_sandbox_world(
+        legacy_dir,
+        "自有作品".to_string(),
+        "背景".to_string(),
+        String::new(),
+        String::new(),
+    )
+    .unwrap();
+    assert!(!legacy.0.join(".bundled_seeded").exists());
+    let loaded = storage::init_workspace(legacy_dir, Some(&zip_bytes)).unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert!(legacy.0.join(".bundled_seeded").is_file());
+    storage::delete_world(legacy_dir, &custom.id).unwrap();
+    let empty_again = storage::init_workspace(legacy_dir, Some(&zip_bytes)).unwrap();
+    assert!(empty_again.is_empty());
+}
+
+#[test]
 fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
     let new_zip = fs::read(client_root().join("assets/bundled/sanguo.generated.zip")).unwrap();
     let old_zip = strip_maps_from_zip(&new_zip);

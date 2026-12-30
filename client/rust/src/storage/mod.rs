@@ -1586,6 +1586,8 @@ fn should_auto_upgrade_bundled_world(wdir: &Path, meta: &WorldMeta, zip_bytes: &
     }
 }
 
+const BUNDLED_SEEDED_MARKER: &str = ".bundled_seeded";
+
 pub fn init_workspace(
     app_data_dir: &str,
     bundled_sanguo_zip: Option<&[u8]>,
@@ -1597,14 +1599,19 @@ pub fn init_workspace(
         save_settings(app_data_dir, &AppSettings::default())?;
     }
     let existing = list_worlds(app_data_dir)?;
+    let seeded_marker = root.join(BUNDLED_SEEDED_MARKER);
+    if !existing.is_empty() && !seeded_marker.exists() {
+        let _ = fs::write(&seeded_marker, b"1\n");
+    }
     if let Some(zip_bytes) = bundled_sanguo_zip.filter(|b| !b.is_empty()) {
-        if existing.is_empty() {
+        if existing.is_empty() && !seeded_marker.exists() {
             let _ = package::import_world_zip_bytes(
                 app_data_dir,
                 zip_bytes,
                 Some(BUNDLED_SOURCE_TYPE),
                 Some(BUNDLED_WORLD_ID),
             )?;
+            let _ = fs::write(&seeded_marker, b"1\n");
         } else if let Some(bundled_meta) = existing
             .iter()
             .find(|m| m.id == BUNDLED_WORLD_ID && m.source_type == BUNDLED_SOURCE_TYPE)
@@ -1822,6 +1829,9 @@ pub fn delete_world(app_data_dir: &str, world_id: &str) -> Result<(), String> {
     clear_pending_turn_target(&wdir);
     if wdir.exists() {
         fs::remove_dir_all(&wdir).map_err(|e| format!("删除世界目录失败：{e}"))?;
+    }
+    if world_id == BUNDLED_WORLD_ID {
+        let _ = fs::write(Path::new(app_data_dir).join(BUNDLED_SEEDED_MARKER), b"1\n");
     }
     let _ = crate::sync::config::record_deleted_work(app_data_dir, world_id);
     Ok(())
