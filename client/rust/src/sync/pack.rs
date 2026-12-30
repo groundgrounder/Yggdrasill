@@ -87,9 +87,9 @@ pub fn compute_pack_rel(slot: &str, encrypted: bool, entries: &BTreeMap<String, 
     hasher.update(format!("ygg-pack-v1\n{slot}\nenc={encrypted}\n").as_bytes());
     for (path, plain_sha256) in entries {
         hasher.update(path.as_bytes());
-        hasher.update([0]);
+        hasher.update(b"\0");
         hasher.update(plain_sha256.as_bytes());
-        hasher.update([b'\n']);
+        hasher.update(b"\n");
     }
     let digest = hasher.finalize();
     let mut hash24 = String::with_capacity(24);
