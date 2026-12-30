@@ -1461,3 +1461,530 @@ async fn active_cancel_aborts_immediately_releases_lock_and_preserves_last_sync(
         b"in-flight"
     );
 }
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(bytes);
+    h.finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()
+}
+
+fn pct_encode_rel_path(rel: &str) -> String {
+    use std::fmt::Write;
+    rel.split('/')
+        .map(|seg| {
+            let mut out = String::new();
+            for b in seg.bytes() {
+                if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                    out.push(char::from(b));
+                } else {
+                    let _ = write!(out, "%{b:02X}");
+                }
+            }
+            out
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[tokio::test]
+async fn legacy_partial_upload_with_zero_byte_shards_purges_and_skips_quietly() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let work_id = "legacy-partial-work";
+    let title = "星海回廊";
+    let prefix = format!("/dav/%E4%BA%91/works/{work_id}");
+    let stamp = "2026-12-29T00:00:00Z";
+    let fake_hash = "1111111111111111111111111111111111111111111111111111111111111111";
+
+    let mut manifest = serde_json::Map::new();
+    let mut pending_entries = serde_json::Map::new();
+    let mut remote_files = Vec::<(String, Vec<u8>)>::new();
+    let mut expected_remote_rel_suffixes = BTreeSet::new();
+
+    for i in 0..64 {
+        let rel = format!("files/世界书/设定/条目-{i:03}.txt");
+        let payload = format!("checkpointed-{i}").into_bytes();
+        let entry = json!({
+            "plain_sha256": sha256_hex(&payload),
+            "encrypted": false,
+            "updated_at": stamp,
+            "deleted": false,
+        });
+        manifest.insert(rel.clone(), entry.clone());
+        pending_entries.insert(rel.clone(), entry);
+        let encoded = pct_encode_rel_path(&rel);
+        remote_files.push((format!("{prefix}/files/{encoded}"), payload));
+        expected_remote_rel_suffixes.insert(encoded);
+    }
+
+    // 10 个未进入 Checkpoint 的待传项，包含多个 0 字节残片、截断残片、大体积 cover.png 以及缺失的 meta.json
+    for i in 64..74 {
+        let rel = format!("files/世界书/设定/条目-{i:03}.txt");
+        let expected_payload = format!("full-payload-{i}").into_bytes();
+        let shard = if i % 2 == 0 {
+            Vec::new()
+        } else {
+            b"half".to_vec()
+        };
+        pending_entries.insert(
+            rel.clone(),
+            json!({
+                "plain_sha256": sha256_hex(&expected_payload),
+                "encrypted": false,
+                "updated_at": stamp,
+                "deleted": false,
+            }),
+        );
+        let encoded = pct_encode_rel_path(&rel);
+        remote_files.push((format!("{prefix}/files/{encoded}"), shard));
+        expected_remote_rel_suffixes.insert(encoded);
+    }
+
+    let cover_bytes = vec![0x42u8; 256 * 1024];
+    pending_entries.insert(
+        "cover.png".into(),
+        json!({
+            "plain_sha256": sha256_hex(&cover_bytes),
+            "encrypted": false,
+            "updated_at": stamp,
+            "deleted": false,
+        }),
+    );
+    remote_files.push((format!("{prefix}/files/cover.png"), cover_bytes));
+    expected_remote_rel_suffixes.insert("cover.png".into());
+
+    pending_entries.insert(
+        "meta.json".into(),
+        json!({
+            "plain_sha256": fake_hash,
+            "encrypted": false,
+            "updated_at": stamp,
+            "deleted": false,
+        }),
+    );
+    expected_remote_rel_suffixes.insert("meta.json".into());
+
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.dirs.insert("/dav/%E4%BA%91/works".into());
+        st.dirs.insert(prefix.clone());
+        st.dirs.insert(format!("{prefix}/files"));
+        st.files.insert(
+            "/dav/%E4%BA%91/index.json".into(),
+            serde_json::to_vec(&json!({
+                work_id: {
+                    "title": title,
+                    "updated_at": stamp,
+                    "deleted": false,
+                }
+            }))
+            .unwrap(),
+        );
+        st.files.insert(
+            format!("{prefix}/manifest.json"),
+            serde_json::to_vec(&Value::Object(manifest)).unwrap(),
+        );
+        st.files.insert(
+            format!("{prefix}/pending.json"),
+            serde_json::to_vec(&json!({ "entries": pending_entries })).unwrap(),
+        );
+        for (path, bytes) in remote_files {
+            st.files.insert(path, bytes);
+        }
+    }
+
+    assert!(!a.0.join("webdav_deleted_works.json").exists());
+    assert!(!a.0.join("webdav_sync_state.json").exists());
+
+    // 首次同步：不报错、不复活、不对非 meta.json 数据文件发起任何 GET，并发清理全部残片并落墓碑
+    dav.clear_requests();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    sync::run_with_progress(a.path(), false, move |p| {
+        sink.lock().unwrap().push(p);
+    })
+    .await
+    .unwrap();
+
+    assert!(!a.0.join("worlds").join(work_id).exists());
+    let reqs = dav.requests();
+    let data_gets: Vec<_> = reqs
+        .iter()
+        .filter(|(m, p, _)| m == "GET" && p.contains(&format!("/works/{work_id}/files/")))
+        .collect();
+    assert_eq!(
+        data_gets.len(),
+        1,
+        "仅允许 1 次 GET 校验 meta.json，实际：{data_gets:?}"
+    );
+    assert!(data_gets[0].1.ends_with("/files/meta.json"));
+
+    let deleted_suffixes: BTreeSet<String> = reqs
+        .iter()
+        .filter_map(|(m, p, _)| {
+            (m == "DELETE")
+                .then(|| p.strip_prefix(&format!("{prefix}/files/")))
+                .flatten()
+                .map(str::to_string)
+        })
+        .collect();
+    assert_eq!(deleted_suffixes, expected_remote_rel_suffixes);
+
+    let remaining_remote_files: Vec<_> = dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .keys()
+        .filter(|k| k.starts_with(&format!("{prefix}/files/")) || k.ends_with("/pending.json"))
+        .cloned()
+        .collect();
+    assert!(
+        remaining_remote_files.is_empty(),
+        "清理后不得残留任何数据文件或 pending.json：{remaining_remote_files:?}"
+    );
+
+    let tomb_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work_id}/manifest.json"))).unwrap();
+    assert_eq!(tomb_manifest.as_object().unwrap().len(), 1);
+    assert_eq!(tomb_manifest["meta.json"]["deleted"], json!(true));
+    let tomb_index: Value = serde_json::from_slice(&dav.get("index.json")).unwrap();
+    assert_eq!(tomb_index[work_id]["deleted"], json!(true));
+
+    let purge_progress: Vec<_> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| p.phase == "work" && p.label.as_deref() == Some(title) && p.total > 0)
+        .cloned()
+        .collect();
+    assert!(!purge_progress.is_empty(), "应发出清理进度事件");
+    let expected_total = expected_remote_rel_suffixes.len() as u32;
+    assert!(purge_progress.iter().all(|p| p.total == expected_total));
+    let mut prev_completed = 0;
+    for p in &purge_progress {
+        assert!(p.completed >= prev_completed);
+        prev_completed = p.completed;
+    }
+    assert_eq!(prev_completed, expected_total);
+
+    // 第二次同步：对已归档删除墓碑发起 0 次 HTTP 请求且发出 0 条进度事件
+    dav.clear_requests();
+    let second_events = Arc::new(Mutex::new(Vec::new()));
+    let second_sink = second_events.clone();
+    sync::run_with_progress(a.path(), false, move |p| {
+        second_sink.lock().unwrap().push(p);
+    })
+    .await
+    .unwrap();
+
+    assert!(dav.requests().iter().all(|(_, p, _)| !p.contains(work_id)));
+    assert!(second_events
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|p| p.label.as_deref() != Some(title)));
+}
+
+#[tokio::test]
+async fn local_delete_without_baseline_records_tombstone_and_purges_remote() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let b = dav.device();
+    let meta = storage::create_sandbox_world(
+        a.path(),
+        "云端旧稿".into(),
+        String::new(),
+        String::new(),
+        String::new(),
+    )
+    .unwrap();
+    let work_id = meta.id;
+    a.write(&work_id, CHAPTER, b"old draft");
+    a.sync().await;
+    assert!(!a.0.join("webdav_deleted_works.json").exists());
+
+    // 抹除本地 webdav_sync_state.json 中该作品基线，模拟首次上传完成后 state 丢失
+    let state_path = a.0.join("webdav_sync_state.json");
+    let mut state: Value = serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
+    state["works"].as_object_mut().unwrap().remove(&work_id);
+    fs::write(&state_path, serde_json::to_vec(&state).unwrap()).unwrap();
+
+    storage::delete_world(a.path(), "local-ephemeral-session").unwrap();
+    storage::delete_world(a.path(), &work_id).unwrap();
+
+    let tombstone_path = a.0.join("webdav_deleted_works.json");
+    assert!(tombstone_path.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&tombstone_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    let recorded: BTreeSet<String> =
+        serde_json::from_slice(&fs::read(&tombstone_path).unwrap()).unwrap();
+    assert_eq!(recorded, BTreeSet::from([work_id.clone()]));
+
+    a.sync().await;
+    assert!(!a.0.join("worlds").join(&work_id).exists());
+    assert!(
+        !tombstone_path.exists(),
+        "删除传播完成后应自动移除已清空的 webdav_deleted_works.json"
+    );
+
+    let tomb_index: Value = serde_json::from_slice(&dav.get("index.json")).unwrap();
+    assert_eq!(tomb_index[&work_id]["deleted"], json!(true));
+    let tomb_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work_id}/manifest.json"))).unwrap();
+    assert_eq!(tomb_manifest.as_object().unwrap().len(), 1);
+    assert_eq!(tomb_manifest["meta.json"]["deleted"], json!(true));
+    assert!(dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .keys()
+        .all(|k| !k.starts_with(&format!("/dav/%E4%BA%91/works/{work_id}/files/"))));
+
+    // 另一设备同步不会复活该作品
+    b.sync().await;
+    assert!(!b.0.join("worlds").join(&work_id).exists());
+
+    // 重新安装内置示例时自动清除对应删作墓碑
+    let zip_bytes = load_bundled_sanguo_zip();
+    config::record_deleted_work(a.path(), storage::BUNDLED_WORLD_ID).unwrap();
+    assert!(tombstone_path.is_file());
+    storage::install_bundled_world(a.path(), &zip_bytes).unwrap();
+    assert!(!tombstone_path.exists());
+}
+
+#[tokio::test]
+async fn active_work_recovery_heals_zero_byte_and_truncated_shards_with_progress() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let b = dav.device();
+    let c = dav.device();
+    let title = "星海回廊";
+    let meta = storage::create_sandbox_world(
+        a.path(),
+        title.into(),
+        String::new(),
+        String::new(),
+        String::new(),
+    )
+    .unwrap();
+    let work_id = meta.id;
+    let prefix = format!("/dav/%E4%BA%91/works/{work_id}");
+    let stamp = "2026-12-30T01:00:00Z";
+
+    let ok_ckpt = "files/世界书/设定/已确认.txt";
+    let ok_pending = "files/世界书/设定/已传完未确认.txt";
+    let orphan_zero = "files/世界书/设定/新建零字节.txt";
+    let overwrite_trunc = "files/世界书/设定/覆写截断.txt";
+    let deleted_trunc = "files/世界书/设定/已删截断.txt";
+
+    a.write(&work_id, ok_ckpt, b"checkpointed-ok");
+    a.write(&work_id, overwrite_trunc, b"overwrite-v1-original");
+    a.write(&work_id, deleted_trunc, b"deleted-v1-original");
+    a.sync().await;
+
+    // 模拟下次同步在写入 pending.json 后、最终提交 manifest.json 前中断：
+    // - ok_ckpt 已在 manifest.json 与 pending.json 一致（恢复期应跳过）
+    // - ok_pending 远端字节完整但未入 manifest
+    // - orphan_zero 新建文件远端留 0 字节残片（prev = None）
+    // - overwrite_trunc 覆写文件远端被截断（prev = Some(...)，本地有 v2）
+    // - deleted_trunc 既有文件本地已删但有基线，远端被截断（prev = Some(...)）
+    let ok_pending_bytes = b"uploaded-pending-intact".to_vec();
+    let orphan_bytes = b"orphan-local-complete".to_vec();
+    let overwrite_v2_bytes = b"overwrite-v2-complete".to_vec();
+    let deleted_v2_expected = b"deleted-v2-interrupted";
+
+    a.write(&work_id, ok_pending, &ok_pending_bytes);
+    a.write(&work_id, orphan_zero, &orphan_bytes);
+    a.write(&work_id, overwrite_trunc, &overwrite_v2_bytes);
+    fs::remove_file(
+        storage::world_dir(a.path(), &work_id)
+            .unwrap()
+            .join(deleted_trunc),
+    )
+    .unwrap();
+
+    let manifest_now: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work_id}/manifest.json"))).unwrap();
+    let mut pending_entries = serde_json::Map::new();
+    pending_entries.insert(ok_ckpt.into(), manifest_now[ok_ckpt].clone());
+    pending_entries.insert(
+        ok_pending.into(),
+        json!({
+            "plain_sha256": sha256_hex(&ok_pending_bytes),
+            "encrypted": false,
+            "updated_at": stamp,
+            "deleted": false,
+        }),
+    );
+    pending_entries.insert(
+        orphan_zero.into(),
+        json!({
+            "plain_sha256": sha256_hex(&orphan_bytes),
+            "encrypted": false,
+            "updated_at": stamp,
+            "deleted": false,
+        }),
+    );
+    pending_entries.insert(
+        overwrite_trunc.into(),
+        json!({
+            "plain_sha256": sha256_hex(&overwrite_v2_bytes),
+            "encrypted": false,
+            "updated_at": stamp,
+            "deleted": false,
+        }),
+    );
+    pending_entries.insert(
+        deleted_trunc.into(),
+        json!({
+            "plain_sha256": sha256_hex(deleted_v2_expected),
+            "encrypted": false,
+            "updated_at": stamp,
+            "deleted": false,
+        }),
+    );
+
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.files.insert(
+            format!("{prefix}/pending.json"),
+            serde_json::to_vec(&json!({ "entries": pending_entries })).unwrap(),
+        );
+        st.files.insert(
+            format!("{prefix}/files/{}", pct_encode_rel_path(ok_pending)),
+            ok_pending_bytes.clone(),
+        );
+        st.files.insert(
+            format!("{prefix}/files/{}", pct_encode_rel_path(orphan_zero)),
+            Vec::new(),
+        );
+        st.files.insert(
+            format!("{prefix}/files/{}", pct_encode_rel_path(overwrite_trunc)),
+            b"tru".to_vec(),
+        );
+        st.files.insert(
+            format!("{prefix}/files/{}", pct_encode_rel_path(deleted_trunc)),
+            b"x".to_vec(),
+        );
+    }
+
+    dav.clear_requests();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    sync::run_with_progress(a.path(), false, move |p| {
+        sink.lock().unwrap().push(p);
+    })
+    .await
+    .unwrap();
+
+    let reqs = dav.requests();
+    let count_method = |method: &str, rel: &str| {
+        let suffix = format!("/files/{}", pct_encode_rel_path(rel));
+        reqs.iter()
+            .filter(|(m, p, _)| m == method && p.ends_with(&suffix))
+            .count()
+    };
+    assert_eq!(count_method("GET", ok_ckpt), 0, "已 Checkpoint 项不得重拉");
+    assert_eq!(count_method("PUT", ok_ckpt), 0, "已 Checkpoint 项不得重传");
+    assert_eq!(
+        count_method("GET", ok_pending),
+        1,
+        "已传妥未确认项仅校验 1 次"
+    );
+    assert_eq!(count_method("PUT", ok_pending), 0, "已传妥未确认项不得重传");
+    assert_eq!(
+        count_method("DELETE", orphan_zero),
+        1,
+        "0 字节孤儿残片应先 DELETE"
+    );
+    assert_eq!(count_method("PUT", orphan_zero), 1, "0 字节孤儿残片应重传");
+    assert_eq!(
+        count_method("PUT", overwrite_trunc),
+        1,
+        "截断覆写项应原位重传修复"
+    );
+    assert_eq!(
+        count_method("DELETE", deleted_trunc),
+        1,
+        "已删截断项应清理远端残片"
+    );
+
+    let recovery_progress: Vec<_> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| p.phase == "work" && p.label.as_deref() == Some(title) && p.total == 4)
+        .cloned()
+        .collect();
+    assert!(
+        !recovery_progress.is_empty(),
+        "恢复阶段应回调 total == 4 的进度"
+    );
+    let mut prev_completed = 0;
+    for p in &recovery_progress {
+        assert!(p.completed >= prev_completed);
+        prev_completed = p.completed;
+    }
+    assert_eq!(prev_completed, 4);
+
+    let healed_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work_id}/manifest.json"))).unwrap();
+    assert_eq!(healed_manifest[deleted_trunc]["deleted"], json!(true));
+    assert!(!dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .contains_key(&format!("{prefix}/pending.json")));
+
+    // 第二台设备完整同步一致
+    b.sync().await;
+    assert_eq!(b.read(&work_id, ok_ckpt), b"checkpointed-ok");
+    assert_eq!(b.read(&work_id, ok_pending), ok_pending_bytes);
+    assert_eq!(b.read(&work_id, orphan_zero), orphan_bytes);
+    assert_eq!(b.read(&work_id, overwrite_trunc), overwrite_v2_bytes);
+    assert!(!storage::world_dir(b.path(), &work_id)
+        .unwrap()
+        .join(deleted_trunc)
+        .exists());
+
+    // 第三台无本地副本且无基线的设备遇到已提交远端文件损坏时仍须报 sync_remote_hash_mismatch
+    let next_hash = sha256_hex(b"unreachable-v3");
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.files.insert(
+            format!("{prefix}/pending.json"),
+            serde_json::to_vec(&json!({
+                "entries": {
+                    overwrite_trunc: {
+                        "plain_sha256": next_hash,
+                        "encrypted": false,
+                        "updated_at": "2026-12-30T02:00:00Z",
+                        "deleted": false,
+                    }
+                }
+            }))
+            .unwrap(),
+        );
+        st.files.insert(
+            format!("{prefix}/files/{}", pct_encode_rel_path(overwrite_trunc)),
+            b"corrupt".to_vec(),
+        );
+    }
+    assert_eq!(
+        sync::run(c.path(), false).await.unwrap_err(),
+        "sync_remote_hash_mismatch"
+    );
+}
