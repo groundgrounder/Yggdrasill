@@ -39,6 +39,7 @@ import {
   parseNovelMarkdown,
   parseSillyTavernPreset,
   parseStPresetConvertResponse,
+  splitStPresetEntriesDrafts,
   renderNovelMarkdown,
   renderNovelText,
   resolveNovelNorms,
@@ -5242,7 +5243,11 @@ function normsParseStPreset(presetJson, optionsJson = '{}') {
 function normsMergeStPresetMarkdown(payloadJson) {
   const payload = JSON.parse(payloadJson);
   const {parsed, options, ...rest} = payload ?? {};
-  return mergeStPresetEntriesMarkdown(parsed, options ?? rest);
+  const opts = options ?? rest;
+  if (opts?.splitByCategory === true) {
+    return splitStPresetEntriesDrafts(parsed, opts);
+  }
+  return mergeStPresetEntriesMarkdown(parsed, opts);
 }
 
 function normsBuildStConvertPrompt(payloadJson) {
