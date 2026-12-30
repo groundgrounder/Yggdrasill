@@ -8,6 +8,8 @@ import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/bootstrap/bootstrap_page.dart';
 import 'package:yggdrasill_client/features/ide/ide_welcome_page.dart';
 import 'package:yggdrasill_client/features/settings/settings_page.dart';
+import 'package:yggdrasill_client/models/cli_agent_models.dart';
+import 'package:yggdrasill_client/models/norms_models.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 import 'package:yggdrasill_client/widgets/desktop_title_bar.dart';
@@ -908,6 +910,7 @@ void main() {
 
         final navKeys = <Key>[
           const Key('settings-nav-models'),
+          const Key('settings-nav-creative'),
           const Key('settings-nav-appearance'),
           const Key('settings-nav-cloud'),
           const Key('settings-nav-mcp'),
@@ -987,8 +990,274 @@ void main() {
         expect(find.byKey(const Key('settings-desktop-dialog')), findsNothing);
         expect(find.byType(SettingsPage), findsOneWidget);
         expect(find.byType(AppBar), findsOneWidget);
+        expect(
+          find.byKey(const Key('settings-creative-interaction-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('settings-creative-norms-card')),
+          findsOneWidget,
+        );
       },
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
+
+    testWidgets(
+      'creative section auto-saves prefs, embeds global preset editor/importer in a single Dialog, and exposes CLI permission mode',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 860));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final gw = _CreativeSettingsTestGateway();
+        await tester.pumpWidget(
+          YggdrasillApp(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-test-creative-settings',
+            initialSettings: defaultAppSettings(),
+            homeOverride: Builder(
+              builder: (BuildContext ctx) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    key: const Key('open-creative-settings-btn'),
+                    onPressed: () {
+                      openYggSettings(
+                        ctx,
+                        gateway: gw,
+                        appDataDir: '/tmp/ygg-test-creative-settings',
+                        initialSettings: defaultAppSettings(),
+                        onSettingsUpdated: (_) {},
+                        themeMode: ThemeMode.light,
+                        onToggleTheme: () {},
+                        cliDesktopOverride: true,
+                        initialSection: YggSettingsSection.creative,
+                        pickStPresetFile: () async => StPresetPickedFile(
+                          name: 'sample.json',
+                          bytes: Uint8List.fromList(utf8.encode('{}')),
+                        ),
+                      );
+                    },
+                    child: const Text('open-creative'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('open-creative-settings-btn')));
+        await tester.pumpAndSettle();
+
+        // 1) 直达「创作偏好」分栏且仅 1 层 Dialog
+        expect(find.byType(Dialog), findsOneWidget);
+        expect(
+          find.byKey(const Key('settings-creative-interaction-card')),
+          findsOneWidget,
+        );
+
+        // 切换三个开关并验证自动保存
+        await tester.tap(
+          find.byKey(const Key('settings-auto-approve-growth-switch')),
+        );
+        await tester.pumpAndSettle();
+        expect(gw.savedCreativePrefs['auto_approve_growth'], isTrue);
+
+        await tester.tap(
+          find.byKey(const Key('settings-default-living-switch')),
+        );
+        await tester.pumpAndSettle();
+        expect(gw.savedCreativePrefs['default_living'], isFalse);
+
+        await tester.tap(
+          find.byKey(const Key('settings-default-turn-options-switch')),
+        );
+        await tester.pumpAndSettle();
+        expect(gw.savedCreativePrefs['default_turn_options'], isFalse);
+
+        // 切换全局默认文本规范与文风并验证调用 normsUpdateProjectConfig(worldId: null, localRoot: null)
+        await tester.tap(
+          find.byKey(const Key('settings-global-text-norms-dropdown')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('内置默认').last);
+        await tester.pumpAndSettle();
+        expect(gw.lastNormsWorldId, isNull);
+        expect(gw.lastNormsLocalRoot, isNull);
+        expect(gw.globalTextNorms, '内置默认');
+
+        await tester.tap(
+          find.byKey(const Key('settings-global-style-preset-dropdown')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('冷峻简练').last);
+        await tester.pumpAndSettle();
+        expect(gw.globalStylePreset, '冷峻简练');
+
+        // 2) 管理预设原位内嵌切换（严格保持单层 Dialog）
+        await tester.tap(
+          find.byKey(const Key('settings-manage-global-presets-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('norms-preset-editor-dialog')),
+          findsOneWidget,
+        );
+        expect(find.byType(Dialog), findsOneWidget);
+        await tester.tap(find.byKey(const Key('norms-dialog-close-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('settings-creative-norms-card')),
+          findsOneWidget,
+        );
+
+        // 3) 导入酒馆预设原位内嵌切换（严格保持单层 Dialog）
+        await tester.tap(
+          find.byKey(const Key('settings-import-global-st-preset-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('st-preset-import-dialog')),
+          findsOneWidget,
+        );
+        expect(find.byType(Dialog), findsOneWidget);
+        await tester.tap(find.byKey(const Key('st-import-close-btn')));
+        await tester.pumpAndSettle();
+
+        // 4) 切到「模型连接」，选择 CLI 后端并切换执行权限持久化
+        await tester.tap(find.byKey(const Key('settings-nav-models')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('settings-primary-backend-cli')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('settings-cli-permission-mode')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('settings-cli-permission-interactive')),
+        );
+        await tester.pumpAndSettle();
+        expect(gw.savedCliConfig['permission_mode'], kCliPermInteractive);
+
+        // 窄窗 480x720 零溢出
+        await tester.binding.setSurfaceSize(const Size(480, 720));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const Key('settings-nav-creative')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
   });
+}
+
+class _CreativeSettingsTestGateway extends _FakeBootstrapGateway {
+  Map<String, dynamic> savedCreativePrefs = <String, dynamic>{
+    'auto_approve_growth': false,
+    'default_living': true,
+    'default_turn_options': true,
+  };
+  Map<String, dynamic> savedCliConfig = <String, dynamic>{
+    'primary_backend': 'api',
+    'bookkeeper_backend': 'api',
+    'permission_mode': 'auto_approve',
+    'primary_cli': CliAgentProfileModel.defaultPrimary().toJson(),
+    'bookkeeper_cli': CliAgentProfileModel.defaultBookkeeper().toJson(),
+  };
+  String globalTextNorms = '关闭';
+  String globalStylePreset = '不限定';
+  String? lastNormsWorldId = 'sentinel';
+  String? lastNormsLocalRoot = 'sentinel';
+
+  @override
+  Future<String> storageLoadCreativePrefs({required String appDataDir}) async =>
+      jsonEncode(savedCreativePrefs);
+
+  @override
+  Future<String> storageSaveCreativePrefs({
+    required String appDataDir,
+    required String prefsJson,
+  }) async {
+    savedCreativePrefs = Map<String, dynamic>.from(
+      jsonDecode(prefsJson) as Map,
+    );
+    return jsonEncode(savedCreativePrefs);
+  }
+
+  @override
+  Future<String> cliAgentLoadConfig({required String appDataDir}) async =>
+      jsonEncode(savedCliConfig);
+
+  @override
+  Future<void> cliAgentSaveConfig({
+    required String appDataDir,
+    required String configJson,
+  }) async {
+    savedCliConfig = Map<String, dynamic>.from(jsonDecode(configJson) as Map);
+  }
+
+  @override
+  Future<String> normsLoadOverview({
+    required String appDataDir,
+    String? worldId,
+    String? localRoot,
+  }) async => jsonEncode(<String, Object?>{
+    'config': <String, String>{
+      '文本规范': globalTextNorms,
+      '文风': globalStylePreset,
+    },
+    'globalConfig': <String, String>{
+      '文本规范': globalTextNorms,
+      '文风': globalStylePreset,
+    },
+    'hasConfig': false,
+    'hasGlobalConfig': true,
+    'hasNormsDir': false,
+    'projectScopeAvailable': false,
+    'globalRoot': '$appDataDir/norms',
+    'presets': <String, Object?>{
+      '文本规范': <Map<String, Object?>>[
+        <String, Object?>{
+          'id': 'builtin',
+          'name': '内置默认',
+          'category': '文本规范',
+          'source': 'builtin',
+          'readonly': true,
+          'meta': <String, String>{'标题': '内置默认'},
+          'body': '默认规范',
+        },
+      ],
+      '文风': <Map<String, Object?>>[
+        <String, Object?>{
+          'id': '冷峻简练',
+          'name': '冷峻简练',
+          'category': '文风',
+          'source': 'builtin',
+          'readonly': true,
+          'meta': <String, String>{'标题': '冷峻简练'},
+          'body': '冷峻简练',
+        },
+      ],
+      '旁白': const <Object>[],
+    },
+  });
+
+  @override
+  Future<String> normsUpdateProjectConfig({
+    required String appDataDir,
+    String? worldId,
+    String? localRoot,
+    required String textNorms,
+    required String stylePreset,
+  }) async {
+    lastNormsWorldId = worldId;
+    lastNormsLocalRoot = localRoot;
+    globalTextNorms = textNorms;
+    globalStylePreset = stylePreset;
+    return normsLoadOverview(
+      appDataDir: appDataDir,
+      worldId: worldId,
+      localRoot: localRoot,
+    );
+  }
 }

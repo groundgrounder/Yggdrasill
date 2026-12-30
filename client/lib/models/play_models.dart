@@ -49,6 +49,7 @@ class GrowthInboxItemModel {
     required this.summary,
     required this.status,
     required this.filePaths,
+    this.autoApproved = false,
     this.statePath,
     this.editableFields = const <String, dynamic>{},
   });
@@ -60,6 +61,7 @@ class GrowthInboxItemModel {
   final String title;
   final String summary;
   final String status;
+  final bool autoApproved;
   final List<String> filePaths;
   final String? statePath;
   final Map<String, dynamic> editableFields;
@@ -75,6 +77,7 @@ class GrowthInboxItemModel {
       title: (json['title'] as String?) ?? '',
       summary: (json['summary'] as String?) ?? '',
       status: (json['status'] as String?) ?? 'pending',
+      autoApproved: json['auto_approved'] == true,
       filePaths: (json['file_paths'] as List<dynamic>? ?? const <dynamic>[])
           .map((e) => e.toString())
           .toList(),

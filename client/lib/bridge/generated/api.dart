@@ -331,6 +331,19 @@ Future<String> storageResolveGrowthItem({
   editsJson: editsJson,
 );
 
+Future<String> storageLoadCreativePrefs({required String appDataDir}) => RustLib
+    .instance
+    .api
+    .crateApiStorageLoadCreativePrefs(appDataDir: appDataDir);
+
+Future<String> storageSaveCreativePrefs({
+  required String appDataDir,
+  required String prefsJson,
+}) => RustLib.instance.api.crateApiStorageSaveCreativePrefs(
+  appDataDir: appDataDir,
+  prefsJson: prefsJson,
+);
+
 Future<String> storageInspectWorldGraph({
   required String appDataDir,
   required String worldId,

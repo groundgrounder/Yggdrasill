@@ -638,6 +638,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get growthActionAccept => '接受';
 
   @override
+  String get growthAcceptAllAction => '全部接受';
+
+  @override
+  String get growthAutoApproveSwitchLabel => '自动通过';
+
+  @override
+  String growthInlineViewMore(int count) {
+    return '查看其余 $count 项';
+  }
+
+  @override
   String get growthActionEdit => '编辑';
 
   @override
@@ -3941,22 +3952,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playPrefsNarratorNone => '不选用预设';
 
   @override
-  String get playPrefsSectionLiving => '动态设定';
-
-  @override
   String get playPrefsLivingTitle => '允许动态新增设定';
 
   @override
   String get playPrefsLivingDesc => '开启后，后台状态更新可提出新人物、新地点或新装备供你确认。';
 
   @override
-  String get playPrefsSectionTurnOptions => '行动选项';
-
-  @override
   String get playPrefsTurnOptionsTitle => '显示结尾行动选项';
 
   @override
   String get playPrefsTurnOptionsDesc => '开启后，将结尾编号参考拆分为可点选按钮，不会写入正文。';
+
+  @override
+  String get playPrefsOpenGlobalSettings => '全局设置';
 
   @override
   String get playPrefsOpeningFoldTitle => '扮演偏好';
@@ -4309,6 +4317,33 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsCliThoughtDefault => '默认';
+
+  @override
+  String get settingsCliPermissionLabel => '执行权限';
+
+  @override
+  String get settingsSectionCreative => '创作偏好';
+
+  @override
+  String get settingsCreativeInteractionTitle => '扮演交互';
+
+  @override
+  String get settingsAutoApproveGrowthTitle => '自动通过设定变更';
+
+  @override
+  String get settingsAutoApproveGrowthDesc =>
+      '开启后，本轮新增的角色、地点、装备或事件变更会自动生效，仍可随时修改或丢弃。';
+
+  @override
+  String get settingsGlobalNormsTitle => '全局默认规范';
+
+  @override
+  String get settingsGlobalNormsLead => '未单独设置规范的作品会继承这里的默认文本规范与文风。';
+
+  @override
+  String settingsGlobalNormsSaveFailed(String error) {
+    return '保存默认规范失败：$error';
+  }
 
   @override
   String get settingsCliProxyLabel => '代理模式';

@@ -372,6 +372,16 @@
   "growthStatusEdited": "已修改",
   "growthStatusDiscarded": "已丢弃",
   "growthActionAccept": "接受",
+  "growthAcceptAllAction": "全部接受",
+  "growthAutoApproveSwitchLabel": "自动通过",
+  "growthInlineViewMore": "查看其余 {count} 项",
+  "@growthInlineViewMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "growthActionEdit": "编辑",
   "growthActionDiscard": "丢弃",
   "growthEditDialogTitle": "编辑条目",
@@ -2353,12 +2363,11 @@
   "playPrefsNarratorEnable": "启用旁白角色",
   "playPrefsNarratorPresetLabel": "旁白预设",
   "playPrefsNarratorNone": "不选用预设",
-  "playPrefsSectionLiving": "动态设定",
   "playPrefsLivingTitle": "允许动态新增设定",
   "playPrefsLivingDesc": "开启后，后台状态更新可提出新人物、新地点或新装备供你确认。",
-  "playPrefsSectionTurnOptions": "行动选项",
   "playPrefsTurnOptionsTitle": "显示结尾行动选项",
   "playPrefsTurnOptionsDesc": "开启后，将结尾编号参考拆分为可点选按钮，不会写入正文。",
+  "playPrefsOpenGlobalSettings": "全局设置",
   "playPrefsOpeningFoldTitle": "扮演偏好",
   "playPrefsOpeningFoldHint": "可选配置",
   "playPrefsSaveFailed": "保存偏好失败：{error}",
@@ -2633,6 +2642,21 @@
   "settingsCliRefreshModelsTooltip": "刷新可用模型",
   "settingsCliThoughtLabel": "思考强度",
   "settingsCliThoughtDefault": "默认",
+  "settingsCliPermissionLabel": "执行权限",
+  "settingsSectionCreative": "创作偏好",
+  "settingsCreativeInteractionTitle": "扮演交互",
+  "settingsAutoApproveGrowthTitle": "自动通过设定变更",
+  "settingsAutoApproveGrowthDesc": "开启后，本轮新增的角色、地点、装备或事件变更会自动生效，仍可随时修改或丢弃。",
+  "settingsGlobalNormsTitle": "全局默认规范",
+  "settingsGlobalNormsLead": "未单独设置规范的作品会继承这里的默认文本规范与文风。",
+  "settingsGlobalNormsSaveFailed": "保存默认规范失败：{error}",
+  "@settingsGlobalNormsSaveFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "settingsCliProxyLabel": "代理模式",
   "settingsCliProxyFollow": "跟随系统",
   "settingsCliProxyCustom": "指定代理",

@@ -1252,6 +1252,24 @@ abstract class AppLocalizations {
   /// **'接受'**
   String get growthActionAccept;
 
+  /// No description provided for @growthAcceptAllAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部接受'**
+  String get growthAcceptAllAction;
+
+  /// No description provided for @growthAutoApproveSwitchLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动通过'**
+  String get growthAutoApproveSwitchLabel;
+
+  /// No description provided for @growthInlineViewMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看其余 {count} 项'**
+  String growthInlineViewMore(int count);
+
   /// No description provided for @growthActionEdit.
   ///
   /// In zh, this message translates to:
@@ -7342,12 +7360,6 @@ abstract class AppLocalizations {
   /// **'不选用预设'**
   String get playPrefsNarratorNone;
 
-  /// No description provided for @playPrefsSectionLiving.
-  ///
-  /// In zh, this message translates to:
-  /// **'动态设定'**
-  String get playPrefsSectionLiving;
-
   /// No description provided for @playPrefsLivingTitle.
   ///
   /// In zh, this message translates to:
@@ -7360,12 +7372,6 @@ abstract class AppLocalizations {
   /// **'开启后，后台状态更新可提出新人物、新地点或新装备供你确认。'**
   String get playPrefsLivingDesc;
 
-  /// No description provided for @playPrefsSectionTurnOptions.
-  ///
-  /// In zh, this message translates to:
-  /// **'行动选项'**
-  String get playPrefsSectionTurnOptions;
-
   /// No description provided for @playPrefsTurnOptionsTitle.
   ///
   /// In zh, this message translates to:
@@ -7377,6 +7383,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'开启后，将结尾编号参考拆分为可点选按钮，不会写入正文。'**
   String get playPrefsTurnOptionsDesc;
+
+  /// No description provided for @playPrefsOpenGlobalSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局设置'**
+  String get playPrefsOpenGlobalSettings;
 
   /// No description provided for @playPrefsOpeningFoldTitle.
   ///
@@ -7989,6 +8001,54 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'默认'**
   String get settingsCliThoughtDefault;
+
+  /// No description provided for @settingsCliPermissionLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行权限'**
+  String get settingsCliPermissionLabel;
+
+  /// No description provided for @settingsSectionCreative.
+  ///
+  /// In zh, this message translates to:
+  /// **'创作偏好'**
+  String get settingsSectionCreative;
+
+  /// No description provided for @settingsCreativeInteractionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'扮演交互'**
+  String get settingsCreativeInteractionTitle;
+
+  /// No description provided for @settingsAutoApproveGrowthTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动通过设定变更'**
+  String get settingsAutoApproveGrowthTitle;
+
+  /// No description provided for @settingsAutoApproveGrowthDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后，本轮新增的角色、地点、装备或事件变更会自动生效，仍可随时修改或丢弃。'**
+  String get settingsAutoApproveGrowthDesc;
+
+  /// No description provided for @settingsGlobalNormsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局默认规范'**
+  String get settingsGlobalNormsTitle;
+
+  /// No description provided for @settingsGlobalNormsLead.
+  ///
+  /// In zh, this message translates to:
+  /// **'未单独设置规范的作品会继承这里的默认文本规范与文风。'**
+  String get settingsGlobalNormsLead;
+
+  /// No description provided for @settingsGlobalNormsSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存默认规范失败：{error}'**
+  String settingsGlobalNormsSaveFailed(String error);
 
   /// No description provided for @settingsCliProxyLabel.
   ///

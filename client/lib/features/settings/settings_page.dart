@@ -7,20 +7,26 @@ import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/cli_agent_models.dart';
+import '../../models/creative_prefs_models.dart';
 import '../../models/llm_provider_presets.dart';
+import '../../models/norms_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../widgets/desktop_title_bar.dart';
 import '../bootstrap/bootstrap_page.dart';
+import '../norms/norms_preset_editor_dialog.dart';
+import '../norms/st_preset_import_dialog.dart';
 import '../onboarding/onboarding_dialog.dart';
 import 'webdav_controller.dart';
 import 'webdav_controls.dart';
 
 enum _AutoSaveState { idle, saving, saved, failed }
 
-enum _SettingsDialogSection { models, appearance, cloud, mcp, about }
+enum YggSettingsSection { models, creative, appearance, cloud, mcp, about }
+
+enum _SettingsCreativeSubView { form, managePresets, importSt }
 
 class _SettingsNavItem {
   const _SettingsNavItem({
@@ -30,7 +36,7 @@ class _SettingsNavItem {
     required this.label,
   });
 
-  final _SettingsDialogSection section;
+  final YggSettingsSection section;
   final Key navKey;
   final IconData icon;
   final String label;
@@ -47,6 +53,8 @@ Future<void> openYggSettings(
   required VoidCallback onToggleTheme,
   VoidCallback? onOpenSampleWorld,
   bool? cliDesktopOverride,
+  YggSettingsSection initialSection = YggSettingsSection.models,
+  Future<StPresetPickedFile?> Function()? pickStPresetFile,
 }) async {
   if (isDesktopTargetPlatform(context)) {
     await showDialog<void>(
@@ -61,6 +69,8 @@ Future<void> openYggSettings(
         onToggleTheme: onToggleTheme,
         onOpenSampleWorld: onOpenSampleWorld,
         cliDesktopOverride: cliDesktopOverride,
+        initialSection: initialSection,
+        pickStPresetFile: pickStPresetFile,
         asDialog: true,
       ),
     );
@@ -77,13 +87,15 @@ Future<void> openYggSettings(
         onToggleTheme: onToggleTheme,
         onOpenSampleWorld: onOpenSampleWorld,
         cliDesktopOverride: cliDesktopOverride,
+        initialSection: initialSection,
+        pickStPresetFile: pickStPresetFile,
         asDialog: false,
       ),
     ),
   );
 }
 
-/// 模型连接、双模型分离、阅读外观与引擎诊断设置页（全部设置项边修改边自动保存）。
+/// 模型连接、创作偏好、外观主题与引擎诊断设置页（全部设置项边修改边自动保存）。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -95,6 +107,8 @@ class SettingsPage extends StatefulWidget {
     required this.onToggleTheme,
     this.onOpenSampleWorld,
     this.cliDesktopOverride,
+    this.initialSection = YggSettingsSection.models,
+    this.pickStPresetFile,
     this.asDialog = false,
   });
 
@@ -106,6 +120,9 @@ class SettingsPage extends StatefulWidget {
   final VoidCallback onToggleTheme;
   final VoidCallback? onOpenSampleWorld;
   final bool? cliDesktopOverride;
+  final YggSettingsSection initialSection;
+  @visibleForTesting
+  final Future<StPresetPickedFile?> Function()? pickStPresetFile;
   final bool asDialog;
 
   @override
@@ -192,11 +209,20 @@ class _SettingsPageState extends State<SettingsPage> {
   AppSettings? _seenSyncedSettings;
   bool _watchingCloud = false;
   late List<RecentLocalProject> _latestRecentLocalProjects;
-  _SettingsDialogSection _selectedSection = _SettingsDialogSection.models;
+  late YggSettingsSection _selectedSection;
+  CreativePrefsModel _creativePrefs = CreativePrefsModel.defaults();
+  ChangeNotifier? _creativePrefsNotifier;
+  NormsOverviewModel? _globalNormsOverview;
+  bool _loadingGlobalNorms = false;
+  String? _globalNormsError;
+  _SettingsCreativeSubView _creativeSubView = _SettingsCreativeSubView.form;
+  bool _creativeManageShowsImport = false;
+  StPresetPickedFile? _pendingGlobalImportFile;
 
   @override
   void initState() {
     super.initState();
+    _selectedSection = widget.initialSection;
     final s = widget.initialSettings;
     _primaryUrlCtrl = TextEditingController(text: s.primaryModel.baseUrl);
     _primaryKeyCtrl = TextEditingController(text: s.primaryModel.apiKey);
@@ -279,6 +305,14 @@ class _SettingsPageState extends State<SettingsPage> {
     _keeperCliArgsCtrl.addListener(_onCliTextChanged);
     _keeperCliModelCtrl.addListener(_onCliTextChanged);
     _keeperCliProxyUrlCtrl.addListener(_onCliTextChanged);
+
+    _creativePrefs =
+        CreativePrefsStore.peek(widget.gateway, widget.appDataDir) ??
+        CreativePrefsModel.defaults();
+    _creativePrefsNotifier = CreativePrefsStore.notifierFor(widget.gateway);
+    _creativePrefsNotifier!.addListener(_onCreativePrefsChanged);
+    unawaited(_loadCreativePrefs());
+    unawaited(_loadGlobalNormsOverview());
 
     if (_primaryUrlCtrl.text.trim().isNotEmpty &&
         _primaryKeyCtrl.text.trim().isNotEmpty &&
@@ -373,6 +407,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    _creativePrefsNotifier?.removeListener(_onCreativePrefsChanged);
     _primaryModelsDebounce?.cancel();
     _keeperModelsDebounce?.cancel();
     if ((_cliSaveDebounce?.isActive ?? false) || _cliDirtyPendingSave) {
@@ -425,6 +460,157 @@ class _SettingsPageState extends State<SettingsPage> {
     _keeperCliModelCtrl.dispose();
     _keeperCliProxyUrlCtrl.dispose();
     super.dispose();
+  }
+
+  void _onCreativePrefsChanged() {
+    final next = CreativePrefsStore.peek(widget.gateway, widget.appDataDir);
+    if (next == null || next == _creativePrefs || !mounted) return;
+    setState(() => _creativePrefs = next);
+  }
+
+  Future<void> _loadCreativePrefs() async {
+    final loaded = await CreativePrefsStore.load(
+      widget.gateway,
+      widget.appDataDir,
+      notify: false,
+    );
+    if (!mounted || loaded == _creativePrefs) return;
+    setState(() => _creativePrefs = loaded);
+  }
+
+  Future<void> _saveCreativePrefsImmediate(CreativePrefsModel next) async {
+    setState(() {
+      _creativePrefs = next;
+      _autoSaveState = _AutoSaveState.saving;
+    });
+    try {
+      final saved = await CreativePrefsStore.save(
+        widget.gateway,
+        widget.appDataDir,
+        next,
+      );
+      if (!mounted) return;
+      setState(() {
+        _creativePrefs = saved;
+        _autoSaveState = _AutoSaveState.saved;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _autoSaveState = _AutoSaveState.failed);
+    }
+  }
+
+  Future<void> _loadGlobalNormsOverview() async {
+    if (_loadingGlobalNorms) return;
+    setState(() {
+      _loadingGlobalNorms = true;
+      _globalNormsError = null;
+    });
+    try {
+      final raw = await widget.gateway.normsLoadOverview(
+        appDataDir: widget.appDataDir,
+      );
+      if (!mounted) return;
+      setState(() {
+        _globalNormsOverview = NormsOverviewModel.parse(raw);
+        _loadingGlobalNorms = false;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _loadingGlobalNorms = false;
+        _globalNormsError = err.toString();
+      });
+    }
+  }
+
+  Future<void> _saveGlobalNormsConfig({
+    required String textNorms,
+    required String stylePreset,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    setState(() {
+      _autoSaveState = _AutoSaveState.saving;
+      _globalNormsError = null;
+    });
+    try {
+      final raw = await widget.gateway.normsUpdateProjectConfig(
+        appDataDir: widget.appDataDir,
+        textNorms: textNorms,
+        stylePreset: stylePreset,
+      );
+      if (!mounted) return;
+      setState(() {
+        _globalNormsOverview = NormsOverviewModel.parse(raw);
+        _autoSaveState = _AutoSaveState.saved;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _autoSaveState = _AutoSaveState.failed;
+        _globalNormsError = l10n.settingsGlobalNormsSaveFailed(err.toString());
+      });
+    }
+  }
+
+  Future<void> _startImportGlobalStPreset(AppLocalizations l10n) async {
+    final picked = await pickStPresetJsonFile(
+      overridePicker: widget.pickStPresetFile,
+      dialogTitle: l10n.normsImportStAction,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _pendingGlobalImportFile = picked;
+      _creativeSubView = _SettingsCreativeSubView.importSt;
+    });
+  }
+
+  void _returnToCreativeForm({NormsOverviewModel? imported}) {
+    if (!mounted) return;
+    setState(() {
+      if (imported != null) {
+        _globalNormsOverview = imported;
+      }
+      _creativeManageShowsImport = false;
+      _pendingGlobalImportFile = null;
+      _creativeSubView = _SettingsCreativeSubView.form;
+    });
+    unawaited(_loadGlobalNormsOverview());
+  }
+
+  Widget _buildCreativeEmbeddedChild() {
+    final initialSettings = _buildSettings();
+    if (_creativeSubView == _SettingsCreativeSubView.managePresets) {
+      return NormsPresetEditorDialog(
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        initialCategory: kNormsCategoryText,
+        initialOverview: _globalNormsOverview,
+        initialSettings: initialSettings,
+        pickStPresetFile: widget.pickStPresetFile,
+        embedded: true,
+        onImportViewChanged: (bool importing) {
+          if (!mounted || _creativeManageShowsImport == importing) return;
+          setState(() => _creativeManageShowsImport = importing);
+        },
+        onOverviewChanged: (NormsOverviewModel next) {
+          if (mounted) setState(() => _globalNormsOverview = next);
+        },
+        onClose: _returnToCreativeForm,
+      );
+    }
+    return StPresetImportDialog(
+      gateway: widget.gateway,
+      appDataDir: widget.appDataDir,
+      initialOverview: _globalNormsOverview,
+      initialSettings: initialSettings,
+      initialPickedFile: _pendingGlobalImportFile,
+      pickStPresetFile: widget.pickStPresetFile,
+      embedded: true,
+      onClose: _returnToCreativeForm,
+      onSaved: (NormsOverviewModel imported) =>
+          _returnToCreativeForm(imported: imported),
+    );
   }
 
   Future<void> _loadCliAndMcpData() async {
@@ -1330,33 +1516,39 @@ class _SettingsPageState extends State<SettingsPage> {
   }) {
     return <_SettingsNavItem>[
       _SettingsNavItem(
-        section: _SettingsDialogSection.models,
+        section: YggSettingsSection.models,
         navKey: const Key('settings-nav-models'),
         icon: YggIcons.bot,
         label: l10n.settingsSectionPrimary,
       ),
       _SettingsNavItem(
-        section: _SettingsDialogSection.appearance,
+        section: YggSettingsSection.creative,
+        navKey: const Key('settings-nav-creative'),
+        icon: YggIcons.playPrefs,
+        label: l10n.settingsSectionCreative,
+      ),
+      _SettingsNavItem(
+        section: YggSettingsSection.appearance,
         navKey: const Key('settings-nav-appearance'),
         icon: YggIcons.sun,
         label: l10n.ideExplorerSectionAppearance,
       ),
       if (hasCloud)
         _SettingsNavItem(
-          section: _SettingsDialogSection.cloud,
+          section: YggSettingsSection.cloud,
           navKey: const Key('settings-nav-cloud'),
           icon: YggIcons.cloudSync,
           label: l10n.webdavTitle,
         ),
       if (showCliControls)
         _SettingsNavItem(
-          section: _SettingsDialogSection.mcp,
+          section: YggSettingsSection.mcp,
           navKey: const Key('settings-nav-mcp'),
           icon: YggIcons.terminal,
           label: l10n.settingsSectionMcp,
         ),
       _SettingsNavItem(
-        section: _SettingsDialogSection.about,
+        section: YggSettingsSection.about,
         navKey: const Key('settings-nav-about'),
         icon: YggIcons.info,
         label: l10n.settingsSectionAbout,
@@ -1368,12 +1560,12 @@ class _SettingsPageState extends State<SettingsPage> {
     BuildContext context,
     AppLocalizations l10n,
     YggThemeTokens tokens, {
-    required _SettingsDialogSection section,
+    required YggSettingsSection section,
     required bool showCliControls,
     required WebDavController? cloud,
   }) {
     switch (section) {
-      case _SettingsDialogSection.models:
+      case YggSettingsSection.models:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -1382,9 +1574,21 @@ class _SettingsPageState extends State<SettingsPage> {
             _buildAdvancedCard(context, l10n, tokens, showCliControls),
           ],
         );
-      case _SettingsDialogSection.appearance:
+      case YggSettingsSection.creative:
+        if (_creativeSubView != _SettingsCreativeSubView.form) {
+          return _buildCreativeEmbeddedChild();
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _buildCreativeInteractionCard(context, l10n, tokens),
+            const SizedBox(height: YggSpacing.md),
+            _buildGlobalNormsCard(context, l10n, tokens),
+          ],
+        );
+      case YggSettingsSection.appearance:
         return _buildReadingAppearanceCard(context, l10n, tokens);
-      case _SettingsDialogSection.cloud:
+      case YggSettingsSection.cloud:
         if (cloud == null) {
           return const SizedBox.shrink();
         }
@@ -1392,9 +1596,9 @@ class _SettingsPageState extends State<SettingsPage> {
           controller: cloud,
           beforeSync: _saveSettingsBeforeSync,
         );
-      case _SettingsDialogSection.mcp:
+      case YggSettingsSection.mcp:
         return _buildMcpConfigCard(context, l10n, tokens);
-      case _SettingsDialogSection.about:
+      case YggSettingsSection.about:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -1424,7 +1628,14 @@ class _SettingsPageState extends State<SettingsPage> {
         highlightColor: Colors.transparent,
         onTap: () {
           if (_selectedSection != item.section) {
-            setState(() => _selectedSection = item.section);
+            setState(() {
+              _selectedSection = item.section;
+              if (item.section != YggSettingsSection.creative) {
+                _creativeSubView = _SettingsCreativeSubView.form;
+                _creativeManageShowsImport = false;
+                _pendingGlobalImportFile = null;
+              }
+            });
           }
         },
         child: Semantics(
@@ -1495,7 +1706,10 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     final activeSection = navItems.any((i) => i.section == _selectedSection)
         ? _selectedSection
-        : _SettingsDialogSection.models;
+        : YggSettingsSection.models;
+    final hasEmbeddedCreativeSubView =
+        activeSection == YggSettingsSection.creative &&
+        _creativeSubView != _SettingsCreativeSubView.form;
 
     return Dialog(
       key: const Key('settings-desktop-dialog'),
@@ -1589,11 +1803,21 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                         Expanded(
-                          child: SingleChildScrollView(
-                            key: ValueKey<_SettingsDialogSection>(activeSection),
-                            padding: const EdgeInsets.all(YggSpacing.lg),
-                            child: sectionContent,
-                          ),
+                          child: hasEmbeddedCreativeSubView
+                              ? Padding(
+                                  key: ValueKey<String>(
+                                    'creative-${_creativeSubView.name}',
+                                  ),
+                                  padding: const EdgeInsets.all(YggSpacing.lg),
+                                  child: sectionContent,
+                                )
+                              : SingleChildScrollView(
+                                  key: ValueKey<YggSettingsSection>(
+                                    activeSection,
+                                  ),
+                                  padding: const EdgeInsets.all(YggSpacing.lg),
+                                  child: sectionContent,
+                                ),
                         ),
                       ],
                     );
@@ -1633,11 +1857,21 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                       Expanded(
-                        child: SingleChildScrollView(
-                          key: ValueKey<_SettingsDialogSection>(activeSection),
-                          padding: const EdgeInsets.all(YggSpacing.md),
-                          child: sectionContent,
-                        ),
+                        child: hasEmbeddedCreativeSubView
+                            ? Padding(
+                                key: ValueKey<String>(
+                                  'creative-${_creativeSubView.name}',
+                                ),
+                                padding: const EdgeInsets.all(YggSpacing.md),
+                                child: sectionContent,
+                              )
+                            : SingleChildScrollView(
+                                key: ValueKey<YggSettingsSection>(
+                                  activeSection,
+                                ),
+                                padding: const EdgeInsets.all(YggSpacing.md),
+                                child: sectionContent,
+                              ),
                       ),
                     ],
                   );
@@ -1674,40 +1908,55 @@ class _SettingsPageState extends State<SettingsPage> {
       );
     }
 
-    final bodyContent = SingleChildScrollView(
-      padding: const EdgeInsets.all(YggSpacing.md),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              _buildPrimaryModelCard(context, l10n, tokens, showCliControls),
-              const SizedBox(height: YggSpacing.md),
-              _buildAdvancedCard(context, l10n, tokens, showCliControls),
-              if (showCliControls) ...<Widget>[
-                const SizedBox(height: YggSpacing.md),
-                _buildMcpConfigCard(context, l10n, tokens),
-              ],
-              const SizedBox(height: YggSpacing.md),
-              _buildReadingAppearanceCard(context, l10n, tokens),
-              const SizedBox(height: YggSpacing.md),
-              if (cloud != null) ...[
-                WebDavSettingsCard(
-                  controller: cloud,
-                  beforeSync: _saveSettingsBeforeSync,
+    final Widget bodyContent =
+        _creativeSubView != _SettingsCreativeSubView.form
+        ? Padding(
+            padding: const EdgeInsets.all(YggSpacing.md),
+            child: _buildCreativeEmbeddedChild(),
+          )
+        : SingleChildScrollView(
+            padding: const EdgeInsets.all(YggSpacing.md),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    _buildPrimaryModelCard(
+                      context,
+                      l10n,
+                      tokens,
+                      showCliControls,
+                    ),
+                    const SizedBox(height: YggSpacing.md),
+                    _buildAdvancedCard(context, l10n, tokens, showCliControls),
+                    const SizedBox(height: YggSpacing.md),
+                    _buildCreativeInteractionCard(context, l10n, tokens),
+                    const SizedBox(height: YggSpacing.md),
+                    _buildGlobalNormsCard(context, l10n, tokens),
+                    if (showCliControls) ...<Widget>[
+                      const SizedBox(height: YggSpacing.md),
+                      _buildMcpConfigCard(context, l10n, tokens),
+                    ],
+                    const SizedBox(height: YggSpacing.md),
+                    _buildReadingAppearanceCard(context, l10n, tokens),
+                    const SizedBox(height: YggSpacing.md),
+                    if (cloud != null) ...[
+                      WebDavSettingsCard(
+                        controller: cloud,
+                        beforeSync: _saveSettingsBeforeSync,
+                      ),
+                      const SizedBox(height: YggSpacing.md),
+                    ],
+                    _buildDiagnosticsCard(context, l10n, tokens),
+                    const SizedBox(height: YggSpacing.md),
+                    _buildAboutCard(context, l10n, tokens),
+                    const SizedBox(height: YggSpacing.xl),
+                  ],
                 ),
-                const SizedBox(height: YggSpacing.md),
-              ],
-              _buildDiagnosticsCard(context, l10n, tokens),
-              const SizedBox(height: YggSpacing.md),
-              _buildAboutCard(context, l10n, tokens),
-              const SizedBox(height: YggSpacing.xl),
-            ],
-          ),
-        ),
-      ),
-    );
+              ),
+            ),
+          );
 
     return Scaffold(
       backgroundColor: tokens.canvas,
@@ -1842,6 +2091,56 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
+            if (_cliConfig.isPrimaryCli || _cliConfig.isBookkeeperCli) ...<
+              Widget
+            >[
+              const SizedBox(height: YggSpacing.sm + 4),
+              Wrap(
+                spacing: YggSpacing.md,
+                runSpacing: YggSpacing.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  Text(
+                    l10n.settingsCliPermissionLabel,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                  YggSegmentedControl<String>(
+                    key: const Key('settings-cli-permission-mode'),
+                    value: _cliConfig.permissionMode,
+                    onChanged: (String next) {
+                      if (next == _cliConfig.permissionMode) return;
+                      final updated = _buildCliConfigFromControllers().copyWith(
+                        permissionMode: next,
+                      );
+                      _saveCliImmediate(updated);
+                    },
+                    options: <YggSegmentedOption<String>>[
+                      YggSegmentedOption<String>(
+                        value: kCliPermAutoApprove,
+                        label: l10n.agentPermissionAutoApprove,
+                        itemKey: const Key(
+                          'settings-cli-permission-auto_approve',
+                        ),
+                      ),
+                      YggSegmentedOption<String>(
+                        value: kCliPermInteractive,
+                        label: l10n.agentPermissionInteractive,
+                        itemKey: const Key(
+                          'settings-cli-permission-interactive',
+                        ),
+                      ),
+                      YggSegmentedOption<String>(
+                        value: kCliPermReadOnly,
+                        label: l10n.agentPermissionReadOnly,
+                        itemKey: const Key('settings-cli-permission-read_only'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
           ],
           const SizedBox(height: YggSpacing.md),
           const Divider(),
@@ -2755,6 +3054,278 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildCreativeInteractionCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    return YggCard(
+      key: const Key('settings-creative-interaction-card'),
+      padding: const EdgeInsets.all(YggSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            l10n.settingsCreativeInteractionTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: YggSpacing.sm),
+          SwitchListTile.adaptive(
+            key: const Key('settings-auto-approve-growth-switch'),
+            contentPadding: EdgeInsets.zero,
+            value: _creativePrefs.autoApproveGrowth,
+            title: Text(
+              l10n.settingsAutoApproveGrowthTitle,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              l10n.settingsAutoApproveGrowthDesc,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            onChanged: (bool next) => unawaited(
+              _saveCreativePrefsImmediate(
+                _creativePrefs.copyWith(autoApproveGrowth: next),
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+          SwitchListTile.adaptive(
+            key: const Key('settings-default-living-switch'),
+            contentPadding: EdgeInsets.zero,
+            value: _creativePrefs.defaultLiving,
+            title: Text(
+              l10n.playPrefsLivingTitle,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              l10n.playPrefsLivingDesc,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            onChanged: (bool next) => unawaited(
+              _saveCreativePrefsImmediate(
+                _creativePrefs.copyWith(defaultLiving: next),
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+          SwitchListTile.adaptive(
+            key: const Key('settings-default-turn-options-switch'),
+            contentPadding: EdgeInsets.zero,
+            value: _creativePrefs.defaultTurnOptions,
+            title: Text(
+              l10n.playPrefsTurnOptionsTitle,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              l10n.playPrefsTurnOptionsDesc,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            onChanged: (bool next) => unawaited(
+              _saveCreativePrefsImmediate(
+                _creativePrefs.copyWith(defaultTurnOptions: next),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGlobalNormsCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    final overview = _globalNormsOverview;
+    final currentText = overview?.globalConfig.textNorms ?? kNormsOff;
+    final currentStyle = overview?.globalConfig.stylePreset ?? kNormsStyleUnset;
+
+    final textOptions = <String>[
+      kNormsOff,
+      kNormsBuiltin,
+      for (final p in overview?.textNormsPresets ?? const <NormPresetModel>[])
+        if (!p.isBuiltin) p.name,
+    ];
+    final textMissing =
+        overview != null &&
+        !textOptions.contains(currentText) &&
+        currentText != kNormsOff &&
+        currentText != kNormsBuiltin;
+    if (!textOptions.contains(currentText)) {
+      textOptions.add(currentText);
+    }
+
+    final styleOptions = <String>[
+      kNormsStyleUnset,
+      for (final p in overview?.stylePresets ?? const <NormPresetModel>[])
+        p.name,
+    ];
+    final styleMissing =
+        overview != null &&
+        !styleOptions.contains(currentStyle) &&
+        currentStyle != kNormsStyleUnset;
+    if (!styleOptions.contains(currentStyle)) {
+      styleOptions.add(currentStyle);
+    }
+
+    return YggCard(
+      key: const Key('settings-creative-norms-card'),
+      padding: const EdgeInsets.all(YggSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          YggResponsiveCardHeader(
+            title: Text(
+              l10n.settingsGlobalNormsTitle,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            subtitle: Text(
+              l10n.settingsGlobalNormsLead,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            trailing: Wrap(
+              spacing: YggSpacing.sm,
+              runSpacing: YggSpacing.xs,
+              children: <Widget>[
+                OutlinedButton.icon(
+                  key: const Key('settings-manage-global-presets-btn'),
+                  onPressed: () {
+                    setState(() {
+                      _creativeManageShowsImport = false;
+                      _creativeSubView = _SettingsCreativeSubView.managePresets;
+                    });
+                  },
+                  icon: const Icon(YggIcons.norms, size: 15),
+                  label: Text(l10n.normsManageAction),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('settings-import-global-st-preset-btn'),
+                  onPressed: () =>
+                      unawaited(_startImportGlobalStPreset(l10n)),
+                  icon: const Icon(YggIcons.importFile, size: 15),
+                  label: Text(l10n.normsImportStAction),
+                ),
+              ],
+            ),
+          ),
+          if (_globalNormsError != null) ...<Widget>[
+            const SizedBox(height: YggSpacing.sm),
+            Text(
+              _globalNormsError!,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: tokens.semanticError,
+              ),
+            ),
+          ],
+          const SizedBox(height: YggSpacing.md),
+          KeyedSubtree(
+            key: ValueKey<String>('settings-global-text-$currentText'),
+            child: DropdownButtonFormField<String>(
+              key: const Key('settings-global-text-norms-dropdown'),
+              initialValue: currentText,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: l10n.playPrefsSectionTextNorms,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: <DropdownMenuItem<String>>[
+                for (final val in textOptions)
+                  DropdownMenuItem<String>(
+                    value: val,
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            val == kNormsOff
+                                ? l10n.normsBindingOff
+                                : (val == kNormsBuiltin
+                                      ? l10n.normsBindingBuiltin
+                                      : val),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (val == currentText && textMissing)
+                          YggPill(
+                            label: l10n.normsMissingPresetBadge,
+                            foreground: tokens.semanticWarning,
+                            background: tokens.semanticWarningSoft,
+                            compact: true,
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+              onChanged: (String? next) {
+                if (next == null || next == currentText) return;
+                unawaited(
+                  _saveGlobalNormsConfig(
+                    textNorms: next,
+                    stylePreset: currentStyle,
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: YggSpacing.md),
+          KeyedSubtree(
+            key: ValueKey<String>('settings-global-style-$currentStyle'),
+            child: DropdownButtonFormField<String>(
+              key: const Key('settings-global-style-preset-dropdown'),
+              initialValue: currentStyle,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: l10n.playPrefsSectionStyle,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: <DropdownMenuItem<String>>[
+                for (final val in styleOptions)
+                  DropdownMenuItem<String>(
+                    value: val,
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            val == kNormsStyleUnset
+                                ? l10n.normsBindingUnset
+                                : val,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (val == currentStyle && styleMissing)
+                          YggPill(
+                            label: l10n.normsMissingPresetBadge,
+                            foreground: tokens.semanticWarning,
+                            background: tokens.semanticWarningSoft,
+                            compact: true,
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+              onChanged: (String? next) {
+                if (next == null || next == currentStyle) return;
+                unawaited(
+                  _saveGlobalNormsConfig(
+                    textNorms: currentText,
+                    stylePreset: next,
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

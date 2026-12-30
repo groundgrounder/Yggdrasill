@@ -121,12 +121,14 @@ class NormsProjectConfigModel {
   };
 }
 
-/// `norms_load_overview` 完整返回模型（含内置、全局、作品预设与作品配置）。
+/// `norms_load_overview` 完整返回模型（含内置、全局、作品预设与全局/作品配置）。
 @immutable
 class NormsOverviewModel {
   const NormsOverviewModel({
     this.config = const NormsProjectConfigModel(),
     this.hasConfig = false,
+    this.globalConfig = const NormsProjectConfigModel(),
+    this.hasGlobalConfig = false,
     this.hasNormsDir = false,
     this.projectScopeAvailable = false,
     this.globalRoot = '',
@@ -138,6 +140,8 @@ class NormsOverviewModel {
 
   final NormsProjectConfigModel config;
   final bool hasConfig;
+  final NormsProjectConfigModel globalConfig;
+  final bool hasGlobalConfig;
   final bool hasNormsDir;
   final bool projectScopeAvailable;
   final String globalRoot;
@@ -170,6 +174,12 @@ class NormsOverviewModel {
     final cfg = cfgRaw is Map
         ? NormsProjectConfigModel.fromJson(Map<String, dynamic>.from(cfgRaw))
         : const NormsProjectConfigModel();
+    final globalCfgRaw = map['globalConfig'];
+    final globalCfg = globalCfgRaw is Map
+        ? NormsProjectConfigModel.fromJson(
+            Map<String, dynamic>.from(globalCfgRaw),
+          )
+        : const NormsProjectConfigModel();
     final parsedPresets = <String, List<NormPresetModel>>{};
     final rawPresets = map['presets'];
     if (rawPresets is Map) {
@@ -191,6 +201,8 @@ class NormsOverviewModel {
     return NormsOverviewModel(
       config: cfg,
       hasConfig: (map['hasProjectConfig'] ?? map['hasConfig']) == true,
+      globalConfig: globalCfg,
+      hasGlobalConfig: map['hasGlobalConfig'] == true,
       hasNormsDir: (map['hasProjectNormsDir'] ?? map['hasNormsDir']) == true,
       projectScopeAvailable: map['projectScopeAvailable'] == true,
       globalRoot: (map['globalRoot'] ?? '').toString(),

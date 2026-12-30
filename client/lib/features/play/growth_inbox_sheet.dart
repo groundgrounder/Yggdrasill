@@ -21,11 +21,17 @@ class GrowthInboxSheet extends StatefulWidget {
     super.key,
     required this.items,
     required this.onResolve,
+    this.onAcceptAll,
+    this.autoApproveGrowth,
+    this.onAutoApproveChanged,
     this.asDialog = false,
   });
 
   final List<GrowthInboxItemModel> items;
   final GrowthActionCallback onResolve;
+  final Future<void> Function()? onAcceptAll;
+  final bool? autoApproveGrowth;
+  final Future<void> Function(bool next)? onAutoApproveChanged;
   final bool asDialog;
 
   @override
@@ -34,6 +40,7 @@ class GrowthInboxSheet extends StatefulWidget {
 
 class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
   String? _busyItemId;
+  bool _busyAutoApprove = false;
   String? _errorMessage;
 
   String _kindLabel(AppLocalizations l10n, String kind) {
@@ -89,6 +96,53 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
     }
   }
 
+  Future<void> _handleAcceptAll() async {
+    if (_busyItemId != null) return;
+    setState(() {
+      _busyItemId = '*';
+      _errorMessage = null;
+    });
+    try {
+      final cb = widget.onAcceptAll;
+      if (cb != null) {
+        await cb();
+      } else {
+        final fallback = widget.items.firstWhere(
+          (GrowthInboxItemModel i) => i.isPending,
+        );
+        await widget.onResolve(fallback, 'accept_all', '');
+      }
+    } catch (err) {
+      if (mounted) {
+        setState(() => _errorMessage = err.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busyItemId = null);
+      }
+    }
+  }
+
+  Future<void> _handleAutoApproveChanged(bool next) async {
+    final cb = widget.onAutoApproveChanged;
+    if (cb == null || _busyAutoApprove) return;
+    setState(() {
+      _busyAutoApprove = true;
+      _errorMessage = null;
+    });
+    try {
+      await cb(next);
+    } catch (err) {
+      if (mounted) {
+        setState(() => _errorMessage = err.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busyAutoApprove = false);
+      }
+    }
+  }
+
   Future<void> _openEditDialog(GrowthInboxItemModel item) async {
     final editsJson = await showDialog<String>(
       context: context,
@@ -130,9 +184,12 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
             Expanded(
               child: Row(
                 children: <Widget>[
-                  Text(
-                    l10n.growthSheetTitle,
-                    style: Theme.of(context).textTheme.titleLarge,
+                  Flexible(
+                    child: Text(
+                      l10n.growthSheetTitle,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                   ),
                   const SizedBox(width: YggSpacing.sm),
                   YggPill(
@@ -147,12 +204,56 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                 ],
               ),
             ),
+            if (pendingCount > 0) ...<Widget>[
+              TextButton.icon(
+                key: const Key('growth-accept-all-button'),
+                onPressed: _busyItemId != null ? null : _handleAcceptAll,
+                icon: const Icon(YggIcons.check, size: 15),
+                label: Text(l10n.growthAcceptAllAction),
+              ),
+              const SizedBox(width: YggSpacing.xs),
+            ],
             IconButton(
               onPressed: () => Navigator.of(context).pop(),
               icon: const Icon(YggIcons.close, size: 18),
             ),
           ],
         ),
+        if (widget.autoApproveGrowth != null &&
+            widget.onAutoApproveChanged != null) ...<Widget>[
+          const SizedBox(height: YggSpacing.xs),
+          Material(
+            color: tokens.surfaceSubtle,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+              side: BorderSide(color: tokens.borderSubtle),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: YggSpacing.sm + 2,
+                vertical: 2,
+              ),
+              child: SwitchListTile.adaptive(
+                key: const Key('growth-auto-approve-switch'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                title: Text(
+                  l10n.growthAutoApproveSwitchLabel,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: tokens.inkPrimary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                value: widget.autoApproveGrowth!,
+                onChanged: _busyAutoApprove || _busyItemId != null
+                    ? null
+                    : _handleAutoApproveChanged,
+              ),
+            ),
+          ),
+        ],
         if (_errorMessage != null) ...<Widget>[
           const SizedBox(height: YggSpacing.sm),
           Container(
@@ -188,7 +289,7 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                   const SizedBox(height: YggSpacing.sm + 4),
               itemBuilder: (BuildContext ctx, int index) {
                 final item = ordered[index];
-                final busy = _busyItemId == item.id;
+                final busy = _busyItemId == item.id || _busyItemId == '*';
                 final accent = item.isPending
                     ? tokens.semanticWarning
                     : (item.status == 'discarded'
@@ -241,20 +342,21 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                               ?.copyWith(color: tokens.inkSecondary),
                         ),
                       ],
-                      if (item.isPending) ...<Widget>[
+                      if (item.status != 'discarded') ...<Widget>[
                         const SizedBox(height: YggSpacing.sm + 4),
                         Wrap(
                           spacing: YggSpacing.sm,
                           runSpacing: YggSpacing.sm,
                           children: <Widget>[
-                            FilledButton.icon(
-                              key: Key('growth-accept-${item.id}'),
-                              onPressed: busy
-                                  ? null
-                                  : () => _handleAction(item, 'accept'),
-                              icon: const Icon(YggIcons.check, size: 15),
-                              label: Text(l10n.growthActionAccept),
-                            ),
+                            if (item.isPending)
+                              FilledButton.icon(
+                                key: Key('growth-accept-${item.id}'),
+                                onPressed: busy
+                                    ? null
+                                    : () => _handleAction(item, 'accept'),
+                                icon: const Icon(YggIcons.check, size: 15),
+                                label: Text(l10n.growthActionAccept),
+                              ),
                             OutlinedButton.icon(
                               key: Key('growth-edit-${item.id}'),
                               onPressed: busy

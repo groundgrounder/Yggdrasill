@@ -104,6 +104,16 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   }) async {}
 
   @override
+  Future<String> storageLoadCreativePrefs({required String appDataDir}) async =>
+      '{"auto_approve_growth":false,"default_living":true,"default_turn_options":true}';
+
+  @override
+  Future<String> storageSaveCreativePrefs({
+    required String appDataDir,
+    required String prefsJson,
+  }) async => prefsJson;
+
+  @override
   Future<String> cliAgentDiscoverPresets() async => '[]';
 
   @override

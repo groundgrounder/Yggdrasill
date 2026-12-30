@@ -14,7 +14,9 @@ import 'package:yggdrasill_client/features/novel/novel_page.dart';
 import 'package:yggdrasill_client/features/play/play_page.dart';
 import 'package:yggdrasill_client/features/play/play_preferences_sheet.dart';
 import 'package:yggdrasill_client/features/play/roleplay_opening_dialog.dart';
+import 'package:yggdrasill_client/features/settings/settings_page.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
+import 'package:yggdrasill_client/models/creative_prefs_models.dart';
 import 'package:yggdrasill_client/models/norms_models.dart';
 import 'package:yggdrasill_client/models/novel_models.dart';
 import 'package:yggdrasill_client/models/play_models.dart';
@@ -1106,7 +1108,7 @@ AppSettings _configuredSettings() => const AppSettings(
 );
 
 void main() {
-  testWidgets('扮演偏好面板收拢全部 5 类开关、事务化确认关窗并可截暗色 2× 图', (WidgetTester tester) async {
+  testWidgets('扮演偏好面板聚焦本局特例、事务化确认关窗并可直达全局创作偏好设置', (WidgetTester tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(900, 860);
     addTearDown(tester.view.reset);
@@ -1129,6 +1131,16 @@ void main() {
                   worldId: 'w1',
                   initialSession: updated ?? initial,
                   onSessionUpdated: (WorldSessionBundle b) => updated = b,
+                  onOpenGlobalSettings: () => openYggSettings(
+                    ctx,
+                    gateway: gw,
+                    appDataDir: '/tmp/app',
+                    initialSettings: _configuredSettings(),
+                    onSettingsUpdated: (_) {},
+                    themeMode: ThemeMode.dark,
+                    onToggleTheme: () {},
+                    initialSection: YggSettingsSection.creative,
+                  ),
                   asDialog: true,
                 ),
               ),
@@ -1210,9 +1222,12 @@ void main() {
       '平实雅正',
     );
 
-    // 4. 动态设定与结尾行动选项开关。
-    await _tapVisible(tester, const Key('play-prefs-living-switch'));
-    await _tapVisible(tester, const Key('play-prefs-turn-options-switch'));
+    // 4. 重复的动态设定与结尾行动选项开关已移至全局「设置 → 创作偏好」。
+    expect(find.byKey(const Key('play-prefs-living-switch')), findsNothing);
+    expect(
+      find.byKey(const Key('play-prefs-turn-options-switch')),
+      findsNothing,
+    );
     expect(gw.lastPrefsPatch, isNull);
 
     // 5. 点击「确认」一次性落盘并自动关闭弹窗。
@@ -1222,8 +1237,8 @@ void main() {
     expect(gw.lastPrefsPatch?['style']?['mode'], 'custom');
     expect(gw.lastPrefsPatch?['style']?['preset'], '江雨散笔');
     expect(gw.lastPrefsPatch?['narratorPersona']?['preset'], '客观史官');
-    expect(gw.lastPrefsLiving, isFalse);
-    expect(gw.lastPrefsPatch?['turnOptions'], isFalse);
+    expect(gw.lastPrefsLiving, isNull);
+    expect(gw.lastPrefsPatch?.containsKey('turnOptions'), isFalse);
     expect(updated?.preferences.textNorms, '青简');
     expect(updated?.preferences.style.pov, '第一人称');
     expect(updated?.preferences.style.length, '约 800 字');
@@ -1231,8 +1246,6 @@ void main() {
     expect(updated?.preferences.narratorPersona.role, '史官');
     expect(updated?.preferences.narratorPersona.traits, '冷静克制');
     expect(updated?.preferences.narratorPersona.voice, '平实雅正');
-    expect(updated?.living, isFalse);
-    expect(updated?.preferences.turnOptions, isFalse);
 
     // 6. 回归：再打开切为「不启用」确认后 mode 稳定为 off 不回跳，且「取消」不落盘。
     await tester.tap(find.text('open-prefs'));
@@ -1252,11 +1265,28 @@ void main() {
 
     await tester.tap(find.text('open-prefs'));
     await tester.pumpAndSettle();
-    await _tapVisible(tester, const Key('play-prefs-turn-options-switch'));
+    await _enterVisible(
+      tester,
+      const Key('play-prefs-custom-norms-field'),
+      '不应保存的改动',
+    );
     await _tapVisible(tester, const Key('play-prefs-cancel-btn'));
     expect(find.byKey(const Key('play-prefs-sheet')), findsNothing);
-    expect(updated?.preferences.turnOptions, isFalse);
-  });
+    expect(updated?.preferences.textNormsCustom, isEmpty);
+
+    // 7. 点击「全局设置」先关当前弹窗再打开「设置 → 创作偏好」（保持单层 Dialog）。
+    await tester.tap(find.text('open-prefs'));
+    await tester.pumpAndSettle();
+    await _tapVisible(tester, const Key('play-prefs-open-global-settings-btn'));
+    expect(find.byKey(const Key('play-prefs-sheet')), findsNothing);
+    expect(find.byKey(const Key('settings-desktop-dialog')), findsOneWidget);
+    expect(
+      find.byKey(const Key('settings-creative-interaction-card')),
+      findsOneWidget,
+    );
+    expect(find.byType(Dialog), findsOneWidget);
+    await _tapVisible(tester, const Key('settings-dialog-close-button'));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('开局弹窗保留仅补充说明文风且切不启用/跟随默认清空残留字段', (
     WidgetTester tester,
@@ -1498,16 +1528,23 @@ void main() {
     expect(gw.lastCommittedNarration, '重写后的雨声。');
     expect(find.byKey(const Key('play-turn-options-strip')), findsNothing);
 
-    // 清除路径 5：关闭结尾行动选项开关。
+    // 清除路径 5：全局创作偏好关闭结尾行动选项开关实时同步收起选项条。
     gw.streamReplyText =
         '渡船靠岸，缆绳在木桩上勒出细响。\n\n---\n1. 踏上跳板寻船夫问询\n2. 绕去货棚查验封箱\n3. 留在灯下观察来人';
     await tester.enterText(find.byKey(const Key('play-input-field')), '推开木门');
     await tester.tap(find.byKey(const Key('play-send-button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('play-turn-options-strip')), findsOneWidget);
-    await _tapVisible(tester, const Key('play-tool-prefs'));
-    await _tapVisible(tester, const Key('play-prefs-turn-options-switch'));
-    await _tapVisible(tester, const Key('play-prefs-save-btn'));
+    await CreativePrefsStore.save(
+      gw,
+      '/tmp/app',
+      const CreativePrefsModel(
+        autoApproveGrowth: false,
+        defaultLiving: true,
+        defaultTurnOptions: false,
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(gw.preferences['turnOptions'], isFalse);
     expect(find.byKey(const Key('play-turn-options-strip')), findsNothing);
   });

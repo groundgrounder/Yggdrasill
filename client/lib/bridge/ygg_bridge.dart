@@ -463,6 +463,13 @@ abstract class YggEngineGateway {
     String editsJson = '',
   });
 
+  Future<String> storageLoadCreativePrefs({required String appDataDir});
+
+  Future<String> storageSaveCreativePrefs({
+    required String appDataDir,
+    required String prefsJson,
+  });
+
   Future<String> storageInspectWorldGraph({
     required String appDataDir,
     required String worldId,
@@ -1701,6 +1708,19 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
     itemId: itemId,
     action: action,
     editsJson: editsJson,
+  );
+
+  @override
+  Future<String> storageLoadCreativePrefs({required String appDataDir}) =>
+      frb_api.storageLoadCreativePrefs(appDataDir: appDataDir);
+
+  @override
+  Future<String> storageSaveCreativePrefs({
+    required String appDataDir,
+    required String prefsJson,
+  }) => frb_api.storageSaveCreativePrefs(
+    appDataDir: appDataDir,
+    prefsJson: prefsJson,
   );
 
   @override

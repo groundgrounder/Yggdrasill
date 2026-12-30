@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/play/growth_inbox_sheet.dart';
 import 'package:yggdrasill_client/features/play/play_page.dart';
 import 'package:yggdrasill_client/features/play/roleplay_opening_dialog.dart';
 import 'package:yggdrasill_client/features/settings/settings_page.dart';
@@ -332,12 +333,26 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
     required String action,
     String editsJson = '',
   }) async {
+    if (action == 'accept_all') {
+      for (final item in growthInbox) {
+        if (item['status'] == 'pending') {
+          item['status'] = 'accepted';
+          item['auto_approved'] = false;
+        }
+      }
+      recordedActions.add('growth:accept_all:$itemId');
+      return _buildSessionJson(worldId);
+    }
     for (final item in growthInbox) {
       if (item['id'] == itemId) {
-        if (action == 'accept') item['status'] = 'accepted';
+        if (action == 'accept') {
+          item['status'] = 'accepted';
+          item['auto_approved'] = false;
+        }
         if (action == 'discard') item['status'] = 'discarded';
         if (action == 'edit') {
           item['status'] = 'edited';
+          item['auto_approved'] = false;
           final edits = jsonDecode(editsJson) as Map<String, dynamic>;
           if ((edits['title'] as String?)?.isNotEmpty == true) {
             item['title'] = edits['title'];
@@ -350,6 +365,28 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
     }
     recordedActions.add('growth:$action:$itemId');
     return _buildSessionJson(worldId);
+  }
+
+  Map<String, dynamic> creativePrefs = <String, dynamic>{
+    'auto_approve_growth': false,
+    'default_living': true,
+    'default_turn_options': true,
+  };
+
+  @override
+  Future<String> storageLoadCreativePrefs({required String appDataDir}) async =>
+      jsonEncode(creativePrefs);
+
+  @override
+  Future<String> storageSaveCreativePrefs({
+    required String appDataDir,
+    required String prefsJson,
+  }) async {
+    creativePrefs = Map<String, dynamic>.from(jsonDecode(prefsJson) as Map);
+    recordedActions.add(
+      'creative_prefs:${creativePrefs['auto_approve_growth']}',
+    );
+    return jsonEncode(creativePrefs);
   }
 
   @override
@@ -1630,19 +1667,47 @@ void main() {
       // 3. 打开设定变更面板，依次执行 接受 / 编辑 / 丢弃
       await tester.tap(find.byKey(const Key('play-growth-inbox-button')));
       await tester.pumpAndSettle();
-      expect(find.text('设定变更'), findsOneWidget);
-      expect(find.text('守灯人阿澄'), findsOneWidget);
-      expect(find.text('灯塔石阶'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(GrowthInboxSheet),
+          matching: find.text('设定变更'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GrowthInboxSheet),
+          matching: find.text('守灯人阿澄'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GrowthInboxSheet),
+          matching: find.text('灯塔石阶'),
+        ),
+        findsOneWidget,
+      );
 
+      final sheetScroll = find
+          .descendant(
+            of: find.byType(GrowthInboxSheet),
+            matching: find.byType(Scrollable),
+          )
+          .first;
       final acceptBtn = find.byKey(const Key('growth-accept-grow-ev-1'));
-      await tester.ensureVisible(acceptBtn);
+      await tester.scrollUntilVisible(
+        acceptBtn,
+        120,
+        scrollable: sheetScroll,
+      );
       await tester.pumpAndSettle();
       await tester.tap(acceptBtn);
       await tester.pumpAndSettle();
       expect(gw.recordedActions, contains('growth:accept:grow-ev-1'));
 
       final editBtn = find.byKey(const Key('growth-edit-grow-loc-1'));
-      await tester.ensureVisible(editBtn);
+      await tester.scrollUntilVisible(editBtn, -120, scrollable: sheetScroll);
       await tester.pumpAndSettle();
       await tester.tap(editBtn);
       await tester.pumpAndSettle();
@@ -1653,10 +1718,20 @@ void main() {
       await tester.tap(find.byKey(const Key('growth-edit-save-button')));
       await tester.pumpAndSettle();
       expect(gw.recordedActions, contains('growth:edit:grow-loc-1'));
-      expect(find.text('海雾灯塔石阶'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(GrowthInboxSheet),
+          matching: find.text('海雾灯塔石阶'),
+        ),
+        findsOneWidget,
+      );
 
       final discardBtn = find.byKey(const Key('growth-discard-grow-role-1'));
-      await tester.ensureVisible(discardBtn);
+      await tester.scrollUntilVisible(
+        discardBtn,
+        -120,
+        scrollable: sheetScroll,
+      );
       await tester.pumpAndSettle();
       await tester.tap(discardBtn);
       await tester.pumpAndSettle();
@@ -2608,6 +2683,131 @@ void main() {
       expect(gw.recordedActions.last, 'rollback:0:true');
       expect(gw.floors, hasLength(1));
       expect(gw.growthInbox, isEmpty);
+    },
+  );
+
+  testWidgets(
+    '对话流原位设定变更卡片支持不弹窗单条接受/丢弃与全部接受，收件箱支持自动通过与已接受项事后编辑/丢弃',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final gw = _InMemoryPlayGateway();
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-inline-growth',
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-inline-growth',
+            worldId: 'sanguo-bundled',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1) 不打开弹窗，直接在对话流底部卡片点击单条接受与丢弃
+      expect(find.byKey(const Key('play-inline-growth-pill')), findsOneWidget);
+      final inlineAccept = find.byKey(
+        const Key('play-inline-growth-accept-grow-ev-1'),
+      );
+      await tester.ensureVisible(inlineAccept);
+      await tester.tap(inlineAccept);
+      await tester.pumpAndSettle();
+      expect(gw.recordedActions, contains('growth:accept:grow-ev-1'));
+      expect(find.byKey(const Key('growth-inbox-dialog')), findsNothing);
+
+      final inlineDiscard = find.byKey(
+        const Key('play-inline-growth-discard-grow-role-1'),
+      );
+      await tester.ensureVisible(inlineDiscard);
+      await tester.tap(inlineDiscard);
+      await tester.pumpAndSettle();
+      expect(gw.recordedActions, contains('growth:discard:grow-role-1'));
+      expect(find.byKey(const Key('growth-inbox-dialog')), findsNothing);
+
+      // 2) 原位一键「全部接受」清空剩余待审项并收起卡片
+      final acceptAllInline = find.byKey(
+        const Key('play-inline-growth-accept-all'),
+      );
+      await tester.ensureVisible(acceptAllInline);
+      await tester.tap(acceptAllInline);
+      await tester.pumpAndSettle();
+      expect(gw.recordedActions, contains('growth:accept_all:*'));
+      expect(find.byKey(const Key('play-inline-growth-pill')), findsNothing);
+
+      // 3) 恢复待审项，打开收件箱验证顶部「全部接受」、自动通过开关以及已接受条目仍可编辑/丢弃
+      gw.growthInbox = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'grow-a',
+          'floor': 1,
+          'kind': 'location',
+          'entity_id': '旧灯塔',
+          'title': '旧灯塔',
+          'summary': '港口尽头。',
+          'status': 'pending',
+          'file_paths': <String>['世界书/地点/旧灯塔.txt'],
+          'moved_files': const <Object>[],
+          'editable_fields': const <String, dynamic>{},
+          'created_at': '2026-12-06T00:05:00Z',
+        },
+        <String, dynamic>{
+          'id': 'grow-b',
+          'floor': 1,
+          'kind': 'event',
+          'entity_id': '夜航',
+          'title': '夜航',
+          'summary': '启锚离港。',
+          'status': 'pending',
+          'file_paths': const <String>[],
+          'moved_files': const <Object>[],
+          'editable_fields': const <String, dynamic>{},
+          'created_at': '2026-12-06T00:05:00Z',
+        },
+      ];
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-inline-growth-2',
+          homeOverride: PlayPage(
+            key: const ValueKey<String>('inline-growth-2'),
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-inline-growth-2',
+            worldId: 'sanguo-bundled',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('play-growth-inbox-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('growth-accept-all-button')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('growth-accept-all-button')));
+      await tester.pumpAndSettle();
+      expect(
+        gw.growthInbox.every((Map<String, dynamic> e) => e['status'] == 'accepted'),
+        isTrue,
+      );
+
+      // 已接受条目仍开放编辑与丢弃按钮
+      expect(find.byKey(const Key('growth-edit-grow-a')), findsOneWidget);
+      expect(find.byKey(const Key('growth-discard-grow-a')), findsOneWidget);
+      expect(find.byKey(const Key('growth-accept-grow-a')), findsNothing);
+
+      // 切换自动通过开关同时保存全局偏好并触发 accept_all（若仍有待审）
+      gw.growthInbox[0]['status'] = 'pending';
+      await tester.tap(find.byKey(const Key('growth-auto-approve-switch')));
+      await tester.pumpAndSettle();
+      expect(gw.creativePrefs['auto_approve_growth'], isTrue);
+      expect(gw.recordedActions, contains('creative_prefs:true'));
     },
   );
 }

@@ -43,7 +43,7 @@ String _followStylePresetLabel(
   return l10n.normsBindingFollowWithCurrent(current);
 }
 
-/// 扮演顶栏单一偏好面板（收拢 5 类开关：文本规范、文风/人称/篇幅、旁白角色、动态设定、行动选项）。
+/// 扮演偏好面板（聚焦当前作品/存档特例：文本规范、文风/人称/篇幅、旁白角色）。
 class PlayPreferencesSheet extends StatefulWidget {
   const PlayPreferencesSheet({
     super.key,
@@ -52,6 +52,7 @@ class PlayPreferencesSheet extends StatefulWidget {
     required this.worldId,
     required this.initialSession,
     required this.onSessionUpdated,
+    this.onOpenGlobalSettings,
     this.asDialog = true,
     this.pickStPresetFile,
   });
@@ -61,6 +62,7 @@ class PlayPreferencesSheet extends StatefulWidget {
   final String worldId;
   final WorldSessionBundle initialSession;
   final ValueChanged<WorldSessionBundle> onSessionUpdated;
+  final VoidCallback? onOpenGlobalSettings;
   final bool asDialog;
   @visibleForTesting
   final Future<StPresetPickedFile?> Function()? pickStPresetFile;
@@ -74,8 +76,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
   late String _styleSelection;
   late bool _narratorEnabled;
   late String _narratorPreset;
-  late bool _living;
-  late bool _turnOptions;
   NormsOverviewModel? _overview;
   bool _saving = false;
   String? _error;
@@ -101,8 +101,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
     _styleSelection = _mapInitialStyleSelection(prefs.style);
     _narratorEnabled = prefs.narratorPersona.enabled;
     _narratorPreset = prefs.narratorPersona.preset;
-    _living = widget.initialSession.living;
-    _turnOptions = prefs.turnOptions;
     _customNormsCtrl = TextEditingController(text: prefs.textNormsCustom);
     _styleCustomCtrl = TextEditingController(text: prefs.style.custom);
     _stylePovCtrl = TextEditingController(text: prefs.style.pov);
@@ -244,13 +242,11 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
           'traits': _narratorTraitsCtrl.text.trim(),
           'voice': _narratorVoiceCtrl.text.trim(),
         },
-        'turnOptions': _turnOptions,
       };
       final raw = await widget.gateway.storageUpdateSavePreferences(
         appDataDir: widget.appDataDir,
         worldId: widget.worldId,
         patchJson: jsonEncode(patch),
-        living: _living,
       );
       if (!mounted) return;
       final bundle = WorldSessionBundle.parse(raw);
@@ -693,58 +689,27 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                     ],
                   ),
                 ],
-                const SizedBox(height: 12),
-
-                // 4. 动态设定 (living)
-                _sectionHeader(context, tokens, l10n.playPrefsSectionLiving),
-                SwitchListTile(
-                  key: const Key('play-prefs-living-switch'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(l10n.playPrefsLivingTitle),
-                  subtitle: Text(
-                    l10n.playPrefsLivingDesc,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: tokens.inkSecondary,
-                    ),
-                  ),
-                  value: _living,
-                  onChanged: _saving
-                      ? null
-                      : (bool next) => setState(() => _living = next),
-                ),
-                const SizedBox(height: 8),
-
-                // 5. 结尾行动选项 (turnOptions)
-                _sectionHeader(
-                  context,
-                  tokens,
-                  l10n.playPrefsSectionTurnOptions,
-                ),
-                SwitchListTile(
-                  key: const Key('play-prefs-turn-options-switch'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(l10n.playPrefsTurnOptionsTitle),
-                  subtitle: Text(
-                    l10n.playPrefsTurnOptionsDesc,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: tokens.inkSecondary,
-                    ),
-                  ),
-                  value: _turnOptions,
-                  onChanged: _saving
-                      ? null
-                      : (bool next) => setState(() => _turnOptions = next),
-                ),
               ],
             ),
           ),
         ),
         const SizedBox(height: 12),
         Row(
-          mainAxisAlignment: MainAxisAlignment.end,
           children: <Widget>[
+            if (widget.onOpenGlobalSettings != null)
+              TextButton.icon(
+                key: const Key('play-prefs-open-global-settings-btn'),
+                onPressed: _saving
+                    ? null
+                    : () {
+                        final cb = widget.onOpenGlobalSettings!;
+                        Navigator.of(context).pop();
+                        cb();
+                      },
+                icon: const Icon(YggIcons.settings, size: 15),
+                label: Text(l10n.playPrefsOpenGlobalSettings),
+              ),
+            const Spacer(),
             TextButton(
               key: const Key('play-prefs-cancel-btn'),
               onPressed: _saving ? null : () => Navigator.of(context).pop(),

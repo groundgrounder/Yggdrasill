@@ -8,6 +8,7 @@ import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/cli_agent_models.dart';
+import '../../models/creative_prefs_models.dart';
 import '../../models/norms_models.dart';
 import '../../models/play_models.dart';
 import '../../theme/ygg_controls.dart';
@@ -296,16 +297,25 @@ class _PlayPageState extends State<PlayPage> {
   late AppSettings _settings;
   CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
   ChangeNotifier? _cliNotifier;
+  CreativePrefsModel _creativePrefs = CreativePrefsModel.defaults();
+  ChangeNotifier? _creativePrefsNotifier;
+  bool _creativePrefsLoaded = false;
+  String? _busyInlineGrowthId;
 
   @override
   void initState() {
     super.initState();
     _settings = widget.settings;
     _bindCliNotifier();
+    _bindCreativePrefsNotifier();
     _cliConfig =
         CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
         CliAgentsConfigModel.defaults();
+    _creativePrefs =
+        CreativePrefsStore.peek(widget.gateway, widget.appDataDir) ??
+        CreativePrefsModel.defaults();
     unawaited(_loadCliConfig());
+    unawaited(_loadCreativePrefs());
     _attachController(widget.controller);
     if (widget.initialSession != null) {
       _session = widget.initialSession;
@@ -343,16 +353,28 @@ class _PlayPageState extends State<PlayPage> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.gateway, widget.gateway)) {
       _cliNotifier?.removeListener(_onCliConfigChanged);
+      _creativePrefsNotifier?.removeListener(_onCreativePrefsChanged);
       _bindCliNotifier();
+      _bindCreativePrefsNotifier();
       _cliConfig =
           CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
           CliAgentsConfigModel.defaults();
+      _creativePrefs =
+          CreativePrefsStore.peek(widget.gateway, widget.appDataDir) ??
+          CreativePrefsModel.defaults();
+      _creativePrefsLoaded = false;
       unawaited(_loadCliConfig());
+      unawaited(_loadCreativePrefs());
     } else if (oldWidget.appDataDir != widget.appDataDir) {
       _cliConfig =
           CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
           CliAgentsConfigModel.defaults();
+      _creativePrefs =
+          CreativePrefsStore.peek(widget.gateway, widget.appDataDir) ??
+          CreativePrefsModel.defaults();
+      _creativePrefsLoaded = false;
       unawaited(_loadCliConfig());
+      unawaited(_loadCreativePrefs());
     }
     if (oldWidget.settings != widget.settings) {
       _settings = widget.settings;
@@ -391,6 +413,82 @@ class _PlayPageState extends State<PlayPage> {
     });
   }
 
+  void _bindCreativePrefsNotifier() {
+    final next = CreativePrefsStore.notifierFor(widget.gateway);
+    _creativePrefsNotifier = next;
+    next.addListener(_onCreativePrefsChanged);
+  }
+
+  Future<void> _loadCreativePrefs() async {
+    final loaded = await CreativePrefsStore.load(
+      widget.gateway,
+      widget.appDataDir,
+      notify: false,
+    );
+    if (!mounted) return;
+    _creativePrefs = loaded;
+    _creativePrefsLoaded = true;
+  }
+
+  void _onCreativePrefsChanged() {
+    final next = CreativePrefsStore.peek(widget.gateway, widget.appDataDir);
+    if (next == null || next == _creativePrefs || !mounted) return;
+    final prev = _creativePrefs;
+    setState(() {
+      _creativePrefs = next;
+      if (!next.defaultTurnOptions) {
+        _turnOptionChips = const <String>[];
+      }
+    });
+    if (!_creativePrefsLoaded) return;
+    final session = _session;
+    if (session == null) return;
+    final livingChanged =
+        next.defaultLiving != prev.defaultLiving &&
+        session.living != next.defaultLiving;
+    final turnOptsChanged =
+        next.defaultTurnOptions != prev.defaultTurnOptions &&
+        session.preferences.turnOptions != next.defaultTurnOptions;
+    if (livingChanged || turnOptsChanged) {
+      unawaited(
+        _syncSessionCreativePrefs(
+          living: livingChanged ? next.defaultLiving : null,
+          turnOptions: turnOptsChanged ? next.defaultTurnOptions : null,
+        ),
+      );
+    }
+    if (!prev.autoApproveGrowth &&
+        next.autoApproveGrowth &&
+        session.pendingGrowthCount > 0) {
+      unawaited(_acceptAllGrowth());
+    }
+  }
+
+  Future<void> _syncSessionCreativePrefs({
+    bool? living,
+    bool? turnOptions,
+  }) async {
+    final patch = <String, dynamic>{'turnOptions': ?turnOptions};
+    try {
+      final raw = await widget.gateway.storageUpdateSavePreferences(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        patchJson: jsonEncode(patch),
+        living: living,
+      );
+      if (!mounted) return;
+      setState(() {
+        _session = WorldSessionBundle.parse(raw);
+        if (turnOptions == false) {
+          _turnOptionChips = const <String>[];
+        }
+      });
+      _emitHeaderState();
+    } catch (_) {
+      // 同步失败时保持界面可继续操作，下次变更或手动刷新会重试。
+    }
+  }
+
   void _handleSettingsUpdated(AppSettings next) {
     setState(() {
       _settings = next;
@@ -402,6 +500,7 @@ class _PlayPageState extends State<PlayPage> {
   @override
   void dispose() {
     _cliNotifier?.removeListener(_onCliConfigChanged);
+    _creativePrefsNotifier?.removeListener(_onCreativePrefsChanged);
     _turnEpoch++;
     widget.controller?._detach(this);
     final reqId = _activeRequestId;
@@ -563,7 +662,9 @@ class _PlayPageState extends State<PlayPage> {
     });
   }
 
-  Future<void> _openSettings() async {
+  Future<void> _openSettings({
+    YggSettingsSection initialSection = YggSettingsSection.models,
+  }) async {
     await openYggSettings(
       context,
       gateway: widget.gateway,
@@ -572,6 +673,7 @@ class _PlayPageState extends State<PlayPage> {
       onSettingsUpdated: _handleSettingsUpdated,
       themeMode: widget.themeMode,
       onToggleTheme: widget.onToggleTheme,
+      initialSection: initialSection,
     );
   }
 
@@ -1277,7 +1379,8 @@ class _PlayPageState extends State<PlayPage> {
       (GrowthInboxItemModel it) =>
           it.floor == session.currentFloor &&
           it.kind != 'event' &&
-          (it.status == 'accepted' || it.status == 'edited'),
+          ((!it.autoApproved && it.status == 'accepted') ||
+              it.status == 'edited'),
     );
     final raw = await widget.gateway.storageRollbackTurn(
       appDataDir: widget.appDataDir,
@@ -1293,6 +1396,81 @@ class _PlayPageState extends State<PlayPage> {
     await _sendAction(overrideInput: lastInput);
   }
 
+  Future<void> _resolveGrowthItem(
+    String itemId,
+    String action,
+    String editsJson,
+  ) async {
+    final raw = await widget.gateway.storageResolveGrowthItem(
+      appDataDir: widget.appDataDir,
+      worldId: widget.worldId,
+      itemId: itemId,
+      action: action,
+      editsJson: editsJson,
+    );
+    if (!mounted) return;
+    setState(() => _session = WorldSessionBundle.parse(raw));
+    _emitHeaderState();
+    if (widget.embeddedInIde) {
+      unawaited(_refreshGraphQuietly());
+    }
+  }
+
+  Future<void> _acceptAllGrowth() async {
+    await _resolveGrowthItem('*', 'accept_all', '');
+  }
+
+  Future<void> _handleInlineGrowthAction(String itemId, String action) async {
+    if (_busyInlineGrowthId != null) return;
+    setState(() => _busyInlineGrowthId = itemId);
+    try {
+      await _resolveGrowthItem(itemId, action, '');
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(err.toString())));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busyInlineGrowthId = null);
+      }
+    }
+  }
+
+  Future<void> _setAutoApproveGrowth(bool next) async {
+    final updated = _creativePrefs.copyWith(autoApproveGrowth: next);
+    _creativePrefs = updated;
+    if (mounted) setState(() {});
+    final saved = await CreativePrefsStore.save(
+      widget.gateway,
+      widget.appDataDir,
+      updated,
+    );
+    if (!mounted) return;
+    setState(() => _creativePrefs = saved);
+    if (saved.autoApproveGrowth && (_session?.pendingGrowthCount ?? 0) > 0) {
+      await _acceptAllGrowth();
+    }
+  }
+
+  String _growthKindLabel(AppLocalizations l10n, String kind) {
+    switch (kind) {
+      case 'role':
+        return l10n.growthKindRole;
+      case 'location':
+        return l10n.growthKindLocation;
+      case 'faction':
+        return l10n.growthKindFaction;
+      case 'equipment':
+        return l10n.growthKindEquipment;
+      case 'state_change':
+        return l10n.growthKindStateChange;
+      default:
+        return l10n.growthKindEvent;
+    }
+  }
+
   Future<void> _openGrowthInbox() async {
     final session = _session;
     if (session == null) return;
@@ -1303,26 +1481,23 @@ class _PlayPageState extends State<PlayPage> {
           return GrowthInboxSheet(
             items: currentItems,
             asDialog: widget.embeddedInIde,
+            autoApproveGrowth: _creativePrefs.autoApproveGrowth,
+            onAcceptAll: () async {
+              await _acceptAllGrowth();
+              if (ctx.mounted) setSheetState(() {});
+            },
+            onAutoApproveChanged: (bool next) async {
+              await _setAutoApproveGrowth(next);
+              if (ctx.mounted) setSheetState(() {});
+            },
             onResolve:
                 (
                   GrowthInboxItemModel item,
                   String action,
                   String editsJson,
                 ) async {
-                  final raw = await widget.gateway.storageResolveGrowthItem(
-                    appDataDir: widget.appDataDir,
-                    worldId: widget.worldId,
-                    itemId: item.id,
-                    action: action,
-                    editsJson: editsJson,
-                  );
-                  if (!mounted) return;
-                  setState(() => _session = WorldSessionBundle.parse(raw));
-                  _emitHeaderState();
-                  if (widget.embeddedInIde) {
-                    unawaited(_refreshGraphQuietly());
-                  }
-                  setSheetState(() {});
+                  await _resolveGrowthItem(item.id, action, editsJson);
+                  if (ctx.mounted) setSheetState(() {});
                 },
           );
         },
@@ -1649,6 +1824,10 @@ class _PlayPageState extends State<PlayPage> {
       _emitHeaderState();
     }
 
+    void openGlobalCreativeSettings() {
+      unawaited(_openSettings(initialSection: YggSettingsSection.creative));
+    }
+
     if (widget.embeddedInIde) {
       await showDialog<void>(
         context: context,
@@ -1658,6 +1837,7 @@ class _PlayPageState extends State<PlayPage> {
           worldId: widget.worldId,
           initialSession: session,
           onSessionUpdated: onUpdated,
+          onOpenGlobalSettings: openGlobalCreativeSettings,
           asDialog: true,
         ),
       );
@@ -1673,6 +1853,7 @@ class _PlayPageState extends State<PlayPage> {
         worldId: widget.worldId,
         initialSession: session,
         onSessionUpdated: onUpdated,
+        onOpenGlobalSettings: openGlobalCreativeSettings,
         asDialog: false,
       ),
     );
@@ -2907,46 +3088,7 @@ class _PlayPageState extends State<PlayPage> {
                 ],
                 if (pendingItems.isNotEmpty && !_isStreaming) ...<Widget>[
                   const SizedBox(height: YggSpacing.sm),
-                  InkWell(
-                    key: const Key('play-inline-growth-pill'),
-                    onTap: _openGrowthInbox,
-                    borderRadius: BorderRadius.circular(YggRadii.md),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: YggSpacing.md,
-                        vertical: YggSpacing.sm + 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.semanticWarningSoft,
-                        borderRadius: BorderRadius.circular(YggRadii.md),
-                        border: Border.all(
-                          color: tokens.semanticWarning.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.syncSettings,
-                            size: 16,
-                            color: tokens.semanticWarning,
-                          ),
-                          const SizedBox(width: YggSpacing.sm),
-                          Expanded(
-                            child: Text(
-                              '${l10n.growthSheetTitle} · ${l10n.growthPendingCountLabel(pendingItems.length)}',
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(color: tokens.semanticWarning),
-                            ),
-                          ),
-                          Icon(
-                            YggIcons.chevronRight,
-                            size: 17,
-                            color: tokens.semanticWarning,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  _buildInlineGrowthCard(context, l10n, tokens, pendingItems),
                 ],
                 const SizedBox(height: YggSpacing.xl),
               ],
@@ -2956,6 +3098,245 @@ class _PlayPageState extends State<PlayPage> {
       ],
     ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildInlineGrowthCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    List<GrowthInboxItemModel> pendingItems,
+  ) {
+    final inlineItems = pendingItems.take(4).toList(growable: false);
+    final remaining = pendingItems.length - inlineItems.length;
+    final cardBusy = _busyInlineGrowthId != null;
+
+    return Material(
+      key: const Key('play-inline-growth-pill'),
+      color: tokens.semanticWarningSoft,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(YggRadii.md),
+        side: BorderSide(
+          color: tokens.semanticWarning.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              YggSpacing.md,
+              YggSpacing.sm,
+              YggSpacing.sm,
+              YggSpacing.sm,
+            ),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(YggRadii.sm),
+                    onTap: _openGrowthInbox,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.syncSettings,
+                            size: 16,
+                            color: tokens.semanticWarning,
+                          ),
+                          const SizedBox(width: YggSpacing.sm),
+                          Flexible(
+                            child: Text(
+                              l10n.growthSheetTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(color: tokens.inkPrimary),
+                            ),
+                          ),
+                          const SizedBox(width: YggSpacing.sm),
+                          YggPill(
+                            label: l10n.growthPendingCountLabel(
+                              pendingItems.length,
+                            ),
+                            foreground: tokens.semanticWarning,
+                            background: tokens.surfaceElevated,
+                            compact: true,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: YggSpacing.xs),
+                TextButton.icon(
+                  key: const Key('play-inline-growth-accept-all'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    foregroundColor: tokens.inkPrimary,
+                  ),
+                  onPressed: cardBusy
+                      ? null
+                      : () => unawaited(
+                          _handleInlineGrowthAction('*', 'accept_all'),
+                        ),
+                  icon: const Icon(YggIcons.check, size: 14),
+                  label: Text(l10n.growthAcceptAllAction),
+                ),
+                YggChromeIconButton(
+                  key: const Key('play-inline-growth-open-sheet'),
+                  icon: YggIcons.chevronRight,
+                  tooltip: l10n.growthSheetTitle,
+                  size: 28,
+                  iconSize: 16,
+                  onPressed: _openGrowthInbox,
+                ),
+              ],
+            ),
+          ),
+          Divider(
+            height: 1,
+            color: tokens.semanticWarning.withValues(alpha: 0.22),
+          ),
+          for (var i = 0; i < inlineItems.length; i++) ...<Widget>[
+            if (i > 0)
+              Divider(
+                height: 1,
+                indent: YggSpacing.md,
+                endIndent: YggSpacing.md,
+                color: tokens.semanticWarning.withValues(alpha: 0.14),
+              ),
+            _buildInlineGrowthRow(
+              context,
+              l10n,
+              tokens,
+              inlineItems[i],
+              cardBusy: cardBusy,
+            ),
+          ],
+          if (remaining > 0) ...<Widget>[
+            Divider(
+              height: 1,
+              color: tokens.semanticWarning.withValues(alpha: 0.18),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: tokens.semanticWarning,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: YggSpacing.md,
+                    vertical: YggSpacing.xs,
+                  ),
+                ),
+                onPressed: _openGrowthInbox,
+                child: Text(l10n.growthInlineViewMore(remaining)),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInlineGrowthRow(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    GrowthInboxItemModel item, {
+    required bool cardBusy,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        YggSpacing.md,
+        YggSpacing.xs + 2,
+        YggSpacing.sm,
+        YggSpacing.xs + 2,
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+              onTap: _openGrowthInbox,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: <Widget>[
+                    YggPill(
+                      label: _growthKindLabel(l10n, item.kind),
+                      foreground: tokens.semanticWarning,
+                      background: tokens.surfaceElevated,
+                      compact: true,
+                    ),
+                    const SizedBox(width: YggSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: tokens.inkPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                          if (item.summary.isNotEmpty)
+                            Text(
+                              item.summary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(color: tokens.inkSecondary),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: YggSpacing.xs),
+          TextButton(
+            key: Key('play-inline-growth-accept-${item.id}'),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              foregroundColor: tokens.inkPrimary,
+            ),
+            onPressed: cardBusy
+                ? null
+                : () => unawaited(_handleInlineGrowthAction(item.id, 'accept')),
+            child: Text(l10n.growthActionAccept),
+          ),
+          TextButton(
+            key: Key('play-inline-growth-discard-${item.id}'),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              foregroundColor: tokens.semanticError,
+            ),
+            onPressed: cardBusy
+                ? null
+                : () =>
+                      unawaited(_handleInlineGrowthAction(item.id, 'discard')),
+            child: Text(l10n.growthActionDiscard),
+          ),
+        ],
       ),
     );
   }
