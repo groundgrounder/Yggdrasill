@@ -55,10 +55,10 @@ const ACTIONS = {
   'import-st': {
     values: ['file', 'category', 'name', 'title', 'summary'],
     freeValues: ['title', 'summary'],
-    flags: ['all', 'prompt-only', 'save', 'force', 'json'],
+    flags: ['all', 'split', 'include-shell', 'prompt-only', 'save', 'force', 'json'],
     minPos: 0,
     maxPos: 1,
-    usage: '[项目目录] --file <酒馆预设.json> [--all] [--category <文本规范|文风|旁白>] [--name <预设名>] [--title <标题>] [--summary <简介>] [--prompt-only] [--save] [--force] [--json]',
+    usage: '[项目目录] --file <酒馆预设.json> [--all] [--split] [--include-shell] [--category <文本规范|文风|旁白>] [--name <预设名>] [--title <标题>] [--summary <简介>] [--prompt-only] [--save] [--force] [--json]',
   },
 };
 

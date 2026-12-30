@@ -1,8 +1,10 @@
 import {normalizeNormsCategory, validatePresetName} from '../core/norms.mjs';
 import {
   buildStPresetConvertPrompt,
+  detectStPresetConflicts,
   mergeStPresetEntriesMarkdown,
   parseSillyTavernPreset,
+  splitStPresetEntriesDrafts,
   ST_PRESET_MAX_BYTES,
 } from '../core/st-preset.mjs';
 
@@ -79,9 +81,10 @@ export async function runImportSt({
   const sourceName = path.basename(inputFile, path.extname(inputFile));
   const parsed = parseSillyTavernPreset(doc, {sourceName, strippedExtensions});
   const includeDisabled = Boolean(flags.all);
+  const includeShell = Boolean(flags['include-shell']);
 
   if (flags['prompt-only']) {
-    const promptResult = buildStPresetConvertPrompt(parsed, {includeDisabled});
+    const promptResult = buildStPresetConvertPrompt(parsed, {includeDisabled, includeShell});
     if (flags.json) {
       stdout.write(json({...promptResult, summary: parsed.summary}));
     } else {
@@ -90,9 +93,63 @@ export async function runImportSt({
     return 0;
   }
 
+  if (flags.save && flags.split) {
+    const splitResult = splitStPresetEntriesDrafts(parsed, {
+      includeDisabled,
+      includeShell,
+      ...(Object.hasOwn(flags, 'name') ? {name: flags.name} : {}),
+    });
+    const normsDir = path.join(projectDir, '规范');
+    const targets = [];
+    for (const draft of splitResult.drafts) {
+      await assertNoSymlinkAncestors(fs, path, normsDir, [draft.category, `${draft.name}.md`]);
+      const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, draft.category, `${draft.name}.md`), '预设文件路径');
+      const existingStat = await lstatOrNull(fs, targetFile);
+      if (existingStat) {
+        if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
+          throw normsCliError(`目标预设路径不是普通文件：${targetFile}`);
+        }
+        if (!flags.force) throw normsCliError(`预设已存在：规范/${draft.category}/${draft.name}.md（如需覆盖请加 --force）`);
+      }
+      targets.push({draft, targetFile, overwrote: Boolean(existingStat)});
+    }
+    const savedFiles = [];
+    for (const item of targets) {
+      await writeAtomic(fs, path, item.targetFile, item.draft.markdown);
+      savedFiles.push({
+        category: item.draft.category,
+        name: item.draft.name,
+        path: `规范/${item.draft.category}/${item.draft.name}.md`,
+        file: item.targetFile,
+        overwrote: item.overwrote,
+        charCount: item.draft.charCount,
+        meta: item.draft.meta,
+      });
+    }
+    const payload = {
+      ok: true,
+      saved: true,
+      mode: 'split',
+      sourceFile: inputFile,
+      savedFiles,
+      conflicts: splitResult.conflicts,
+      selectedCount: splitResult.selectedCount,
+      summary: parsed.summary,
+      warnings: [...parsed.summary.warnings, ...splitResult.warnings],
+    };
+    if (flags.json) {
+      stdout.write(json(payload));
+    } else {
+      stdout.write(`已离线拆分保存 ${savedFiles.length} 份预设（共选中 ${splitResult.selectedCount} 条）：\n`);
+      for (const f of savedFiles) stdout.write(`  - ${f.path}（${f.charCount} 字）\n`);
+      for (const c of splitResult.conflicts) stdout.write(`[互斥提示] ${c.message}\n`);
+    }
+    return 0;
+  }
+
   if (flags.save) {
     if (!Object.hasOwn(flags, 'category') || !Object.hasOwn(flags, 'name')) {
-      throw normsCliError('--save 必须同时指定 --category 与 --name');
+      throw normsCliError('--save 必须同时指定 --category 与 --name（或使用 --split 按分类拆分）');
     }
     const category = normalizeNormsCategory(flags.category);
     const name = validatePresetName(flags.name, {allowReserved: false, label: `${category}预设名`});
@@ -100,9 +157,13 @@ export async function runImportSt({
       category,
       name,
       includeDisabled,
+      includeShell,
       ...(Object.hasOwn(flags, 'title') ? {title: flags.title} : {}),
       ...(Object.hasOwn(flags, 'summary') ? {summary: flags.summary} : {}),
     });
+    const selectedIdSet = new Set(merged.selectedIds);
+    const entryPool = [...parsed.enabledEntries, ...parsed.disabledEntries, ...parsed.filteredEntries];
+    const conflicts = detectStPresetConflicts(entryPool.filter(e => selectedIdSet.has(e.id)), {singleFileMode: true});
     const normsDir = path.join(projectDir, '规范');
     await assertNoSymlinkAncestors(fs, path, normsDir, [category, `${name}.md`]);
     const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, category, `${name}.md`), '预设文件路径');
@@ -125,6 +186,7 @@ export async function runImportSt({
       overwrote: Boolean(existingStat),
       selectedCount: merged.selectedCount,
       charCount: merged.charCount,
+      conflicts,
       summary: parsed.summary,
       warnings: [...parsed.summary.warnings, ...merged.warnings],
     };
@@ -146,7 +208,11 @@ export async function runImportSt({
   }
   stdout.write('[启用条目]\n');
   for (const item of parsed.enabledEntries) {
-    stdout.write(`  - ${item.name} [${item.categoryHint} · ${item.charCount} 字]\n`);
+    const skipNote = item.defaultSelected === false ? ' · 默认跳过' : '';
+    stdout.write(`  - ${item.name} [${item.categoryHint} · ${item.charCount} 字${skipNote}]\n`);
+  }
+  if (parsed.conflicts.length > 0) {
+    for (const c of parsed.conflicts) stdout.write(`[互斥提示] ${c.message}\n`);
   }
   if (includeDisabled && parsed.disabledEntries.length > 0) {
     stdout.write('[未启用可选条目]\n');

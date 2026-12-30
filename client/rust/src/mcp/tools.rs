@@ -1491,6 +1491,9 @@ fn format_st_preset_result(parsed: &Value, include_disabled: bool) -> Result<Val
                     "name": e["name"],
                     "role": e["role"],
                     "categoryHint": e["categoryHint"],
+                    "defaultSelected": e["defaultSelected"],
+                    "switchGroup": e["switchGroup"],
+                    "extractedMeta": e["extractedMeta"],
                     "charCount": e["charCount"],
                     "unwrappedVars": e["unwrappedVars"],
                     "dedupedVars": e["dedupedVars"],
@@ -1505,6 +1508,7 @@ fn format_st_preset_result(parsed: &Value, include_disabled: bool) -> Result<Val
         "summary": parsed["summary"],
         "sampling": parsed["sampling"],
         "filteredBreakdown": parsed["filteredBreakdown"],
+        "conflicts": parsed["conflicts"],
         "enabledEntries": compact(parsed["enabledEntries"].as_array()),
     });
     if include_disabled {
