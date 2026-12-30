@@ -1735,8 +1735,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tapVisible(tester, const Key('norms-import-st-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
     expect(find.byKey(const Key('st-preset-import-dialog')), findsOneWidget);
-    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
 
     expect(find.textContaining('2.3 MB'), findsOneWidget);
     expect(find.byKey(const Key('st-sampling-strip')), findsOneWidget);
@@ -1818,7 +1818,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tapVisible(tester, const Key('norms-import-st-btn'));
-    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
     await _tapVisible(tester, const Key('st-import-next-btn'));
     await _tapVisible(tester, const Key('st-ai-convert-btn'));
 
@@ -1898,7 +1898,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tapVisible(tester, const Key('norms-import-st-btn'));
-    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
     await _tapVisible(tester, const Key('st-import-next-btn'));
     expect(find.byKey(const Key('st-ai-unconfigured-banner')), findsOneWidget);
 
@@ -1956,7 +1956,7 @@ void main() {
     gw.stShouldUseUnconfiguredSettings = false;
     gw.stConvertReplyText = 'not-json-at-all';
     await _tapVisible(tester, const Key('norms-import-st-btn'));
-    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
     await _tapVisible(tester, const Key('st-import-next-btn'));
     await _tapVisible(tester, const Key('st-ai-convert-btn'));
     expect(find.byKey(const Key('st-ai-error-banner')), findsOneWidget);
@@ -1997,7 +1997,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tapVisible(tester, const Key('norms-import-st-btn'));
-    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
     await _tapVisible(tester, const Key('st-import-next-btn'));
     await _tapVisible(tester, const Key('st-switch-offline-btn'));
     await _tapVisible(tester, const Key('st-offline-submode-single'));
@@ -2043,7 +2043,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tapVisible(tester, const Key('norms-import-st-btn'));
-    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
 
     // 酒馆外壳默认跳过提示可见且外壳复选框未勾选
     expect(find.byKey(const Key('st-shell-skipped-banner')), findsOneWidget);
@@ -2123,6 +2123,209 @@ void main() {
     );
     expect(gw.defaultTextNorms, '模块化合成');
     expect(gw.defaultStylePreset, '冷峻写实');
+  });
+
+  testWidgets('酒馆预设导入单层弹窗拍平：取消不进空视图，扮演/写作偏好原位切换保留状态', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1180, 900);
+    addTearDown(tester.view.reset);
+
+    final gw = _NormsTestGateway()..stShouldUseUnconfiguredSettings = true;
+    StPresetPickedFile? nextPicked;
+    int pickCalls = 0;
+    Future<StPresetPickedFile?> picker() async {
+      pickCalls++;
+      return nextPicked;
+    }
+
+    // 1) NormsPresetEditorDialog: 取消选文件不进空视图；选定后直达条目列表，Dialog 恒为 1。
+    await tester.pumpWidget(
+      _wrapApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext ctx) => ElevatedButton(
+              onPressed: () => showDialog<void>(
+                context: ctx,
+                builder: (_) => NormsPresetEditorDialog(
+                  gateway: gw,
+                  appDataDir: '/tmp/app',
+                  worldId: 'w1',
+                  pickStPresetFile: picker,
+                  asDialog: true,
+                ),
+              ),
+              child: const Text('open-norms'),
+            ),
+          ),
+        ),
+        brightness: Brightness.light,
+      ),
+    );
+    await tester.tap(find.text('open-norms'));
+    await tester.pumpAndSettle();
+
+    nextPicked = null;
+    await _tapVisible(tester, const Key('norms-import-st-btn'));
+    expect(pickCalls, 1);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('st-preset-import-dialog')), findsNothing);
+    expect(find.byKey(const Key('norms-preset-editor-dialog')), findsOneWidget);
+
+    nextPicked = StPresetPickedFile(
+      name: 'flat-preset.json',
+      bytes: Uint8List.fromList(utf8.encode('{}')),
+    );
+    await _tapVisible(tester, const Key('norms-import-st-btn'));
+    expect(pickCalls, 2);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('st-preset-import-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('st-entry-card-p-anti-cliche')), findsOneWidget);
+    await _tapVisible(tester, const Key('st-import-subview-back-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('norms-preset-editor-dialog')), findsOneWidget);
+    await _tapVisible(tester, const Key('norms-dialog-close-btn'));
+
+    // 2) PlayPreferencesSheet: 直达导入保存后回表单且新预设可选、未保存字段保留；逐级进入管理→导入再返回，全程 Dialog==1。
+    final initial = WorldSessionBundle.parse(gw._sessionJson());
+    await tester.pumpWidget(
+      _wrapApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext ctx) => ElevatedButton(
+              onPressed: () => showDialog<void>(
+                context: ctx,
+                builder: (_) => PlayPreferencesSheet(
+                  gateway: gw,
+                  appDataDir: '/tmp/app',
+                  worldId: 'w1',
+                  initialSession: initial,
+                  onSessionUpdated: (_) {},
+                  pickStPresetFile: picker,
+                  asDialog: true,
+                ),
+              ),
+              child: const Text('open-play-prefs'),
+            ),
+          ),
+        ),
+        brightness: Brightness.light,
+      ),
+    );
+    await tester.tap(find.text('open-play-prefs'));
+    await tester.pumpAndSettle();
+
+    await _enterVisible(
+      tester,
+      const Key('play-prefs-custom-norms-field'),
+      '临时补充规范不丢失',
+    );
+    await _tapVisible(tester, const Key('play-prefs-import-st-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('st-preset-import-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('st-entry-card-p-anti-cliche')), findsOneWidget);
+
+    await _tapVisible(tester, const Key('st-import-next-btn'));
+    await _tapVisible(tester, const Key('st-switch-offline-btn'));
+    await _tapVisible(tester, const Key('st-offline-submode-single'));
+    await _enterVisible(
+      tester,
+      const Key('st-offline-name-field'),
+      '扮演直导规范',
+    );
+    await _tapVisible(tester, const Key('st-offline-save-btn'));
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('play-prefs-sheet')), findsOneWidget);
+    expect(find.byKey(const Key('st-preset-import-dialog')), findsNothing);
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const Key('play-prefs-custom-norms-field')),
+          )
+          .controller
+          ?.text,
+      '临时补充规范不丢失',
+    );
+    await _tapVisible(tester, const Key('play-prefs-text-norms-dropdown'));
+    expect(find.text('扮演直导规范'), findsOneWidget);
+    await tester.tap(find.text('扮演直导规范').last);
+    await tester.pumpAndSettle();
+
+    // 偏好 → 管理预设 → 导入酒馆预设 → 逐级返回，全程 Dialog == 1
+    await _tapVisible(tester, const Key('play-prefs-manage-presets-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('norms-preset-editor-dialog')), findsOneWidget);
+    await _tapVisible(tester, const Key('norms-import-st-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('st-preset-import-dialog')), findsOneWidget);
+    await _tapVisible(tester, const Key('st-import-subview-back-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('norms-preset-editor-dialog')), findsOneWidget);
+    await _tapVisible(tester, const Key('norms-subview-back-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('play-prefs-text-norms-dropdown')), findsOneWidget);
+    await _tapVisible(tester, const Key('play-prefs-close-btn'));
+
+    // 3) _NovelPreferencesSheet: 直达导入保存并返回，全程 Dialog == 1，未保存输入保留。
+    await tester.pumpWidget(
+      _wrapApp(
+        NovelPage(
+          gateway: gw,
+          appDataDir: '/tmp/app',
+          worldId: 'w1',
+          settings: _configuredSettings(),
+          onSettingsUpdated: (_) {},
+          themeMode: ThemeMode.light,
+          onToggleTheme: () {},
+          embeddedInIde: true,
+          pickStPresetFile: picker,
+        ),
+        brightness: Brightness.light,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _tapVisible(tester, const Key('novel-tool-prefs'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('novel-prefs-sheet')), findsOneWidget);
+    await _enterVisible(
+      tester,
+      const Key('novel-prefs-default-style-field'),
+      '保留未保存文风提示',
+    );
+    await _tapVisible(tester, const Key('novel-prefs-book-import-st-btn'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('st-preset-import-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('st-entry-card-p-anti-cliche')), findsOneWidget);
+
+    await _tapVisible(tester, const Key('st-import-next-btn'));
+    await _tapVisible(tester, const Key('st-mode-offline'));
+    await _tapVisible(tester, const Key('st-offline-submode-single'));
+    await _enterVisible(
+      tester,
+      const Key('st-offline-name-field'),
+      '写作直导规范',
+    );
+    await _tapVisible(tester, const Key('st-offline-save-btn'));
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('novel-prefs-sheet')), findsOneWidget);
+    expect(find.byKey(const Key('st-preset-import-dialog')), findsNothing);
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const Key('novel-prefs-default-style-field')),
+          )
+          .controller
+          ?.text,
+      '保留未保存文风提示',
+    );
+    await _tapVisible(tester, const Key('novel-prefs-book-text-norms-dropdown'));
+    expect(find.text('写作直导规范'), findsOneWidget);
+    await tester.tap(find.text('写作直导规范').last);
+    await tester.pumpAndSettle();
   });
 }
 

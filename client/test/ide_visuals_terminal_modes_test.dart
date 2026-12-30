@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,7 @@ import 'package:yggdrasill_client/features/ide/visuals/ide_world_tree_canvas.dar
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/ide_models.dart';
 import 'package:yggdrasill_client/models/ide_visual_models.dart';
+import 'package:yggdrasill_client/models/norms_models.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 
@@ -94,6 +96,47 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
       recentProjects: const <RecentLocalProject>[],
     );
   }
+
+  @override
+  Future<String> normsParseStPreset({
+    String? sourcePath,
+    String? fileName,
+    Uint8List? rawBytes,
+  }) async => jsonEncode(<String, dynamic>{
+    'ok': true,
+    'enabledEntries': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'wb-entry-1',
+        'name': '工作台直导条目',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 0,
+        'cleanedContent': '不用破折号。',
+        'charCount': 6,
+        'preview': '不用破折号。',
+        'categoryHint': '文本规范',
+        'defaultSelected': true,
+        'flags': <String, bool>{},
+      },
+    ],
+    'disabledEntries': const <dynamic>[],
+    'filteredEntries': const <dynamic>[],
+    'filteredBreakdown': const <String, int>{},
+    'sampling': const <String, dynamic>{},
+    'summary': <String, dynamic>{
+      'sourceName': 'wb-preset',
+      'totalPrompts': 1,
+      'enabledCount': 1,
+      'disabledCount': 0,
+      'filteredCount': 0,
+      'enabledTotalChars': 6,
+      'unwrappedVarCount': 0,
+      'hasExtensions': false,
+      'regexScriptCount': 0,
+      'strippedExtensionsBytes': 0,
+      'warnings': const <String>[],
+    },
+  });
 
   @override
   Future<String> ideInspectProject({
@@ -1194,6 +1237,10 @@ void main() {
           initialOpenFile: '世界书/历史/事件/桃园结义/事件.txt',
           initialBottomExpanded: false,
           enableExternalPolling: false,
+          onPickStPresetOverride: () async => StPresetPickedFile(
+            name: 'wb-preset.json',
+            bytes: Uint8List.fromList(utf8.encode('{}')),
+          ),
         ),
       ),
     );
@@ -1299,10 +1346,21 @@ void main() {
     Navigator.of(tester.element(find.byKey(const Key('growth-inbox-dialog')))).pop();
     await tester.pumpAndSettle();
 
-    // 左侧「工具」面板收拢「导入聊天记录」入口
+    // 左侧「工具」面板收拢「导入聊天记录」与预设直达入口
     await tester.tap(find.byKey(const Key('wb-rail-tools')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('wb-tool-canonize')), findsOneWidget);
+    expect(find.byKey(const Key('wb-tool-import-st-preset')), findsOneWidget);
+    expect(find.byKey(const Key('wb-tool-manage-presets')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('wb-tool-import-st-preset')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const Key('st-preset-import-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('st-entry-card-wb-entry-1')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('st-import-close-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
 
     // 左侧「世界」面板打开事件树标签页
     await tester.tap(find.byKey(const Key('wb-rail-world')));
