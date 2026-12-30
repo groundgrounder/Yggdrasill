@@ -1945,14 +1945,21 @@ pub fn workspace_prepare_local_play_session(
     let meta_path = session_dir.join("meta.json");
     let now = storage::now_iso_utc();
 
+    let creative_prefs = storage::load_creative_prefs(app_data_dir)?;
+    let default_prefs = json!({
+        "turnOptions": creative_prefs.default_turn_options,
+    });
     if !meta_path.is_file() {
         let save_id = "save-1".to_string();
-        let save = storage::build_initial_save_from_files(
+        let save = storage::build_initial_save_from_files_with_opening_and_prefs(
             &engine_files,
             &title,
             &save_id,
             "本地试玩存档",
-            true,
+            creative_prefs.default_living,
+            None,
+            None,
+            Some(&default_prefs),
         )?;
         storage::write_save_data(&session_dir, &save)?;
 
@@ -1982,12 +1989,15 @@ pub fn workspace_prepare_local_play_session(
 
         let active_save_id = meta.active_save_id.clone();
         let existing_save = storage::read_save_data(&session_dir, &active_save_id);
-        let fresh_save = storage::build_initial_save_from_files(
+        let fresh_save = storage::build_initial_save_from_files_with_opening_and_prefs(
             &engine_files,
             &title,
             &active_save_id,
             "本地试玩存档",
-            true,
+            creative_prefs.default_living,
+            None,
+            None,
+            Some(&default_prefs),
         )?;
 
         match existing_save {

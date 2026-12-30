@@ -21,6 +21,60 @@ const WORLD_BOOK_FIXED_ROOTS: [&str; 3] = ["角色", "历史", "设定"];
 pub const BUNDLED_WORLD_ID: &str = "sanguo-bundled";
 pub const BUNDLED_SOURCE_TYPE: &str = "bundled";
 pub const BUNDLED_MANIFEST_FILENAME: &str = ".bundled_manifest.json";
+pub const CREATIVE_PREFS_FILE_NAME: &str = "creative_prefs.json";
+
+fn default_true() -> bool {
+    true
+}
+
+/// 应用级全局创作习惯（独立保存在 `<appDataDir>/creative_prefs.json`，不改动 FRB `AppSettings`）。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CreativePreferences {
+    #[serde(default)]
+    pub auto_approve_growth: bool,
+    #[serde(default = "default_true")]
+    pub default_living: bool,
+    #[serde(default = "default_true")]
+    pub default_turn_options: bool,
+}
+
+impl Default for CreativePreferences {
+    fn default() -> Self {
+        Self {
+            auto_approve_growth: false,
+            default_living: true,
+            default_turn_options: true,
+        }
+    }
+}
+
+pub fn creative_prefs_path(app_data_dir: &str) -> PathBuf {
+    Path::new(app_data_dir).join(CREATIVE_PREFS_FILE_NAME)
+}
+
+pub fn load_creative_prefs(app_data_dir: &str) -> Result<CreativePreferences, String> {
+    if app_data_dir.trim().is_empty() {
+        return Err("应用数据目录不能为空".into());
+    }
+    let path = creative_prefs_path(app_data_dir);
+    if !path.exists() {
+        return Ok(CreativePreferences::default());
+    }
+    let raw =
+        fs::read_to_string(&path).map_err(|e| format!("读取 creative_prefs.json 失败：{e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("解析 creative_prefs.json 失败：{e}"))
+}
+
+pub fn save_creative_prefs(app_data_dir: &str, prefs: &CreativePreferences) -> Result<(), String> {
+    if app_data_dir.trim().is_empty() {
+        return Err("应用数据目录不能为空".into());
+    }
+    let path = creative_prefs_path(app_data_dir);
+    let text = serde_json::to_string_pretty(prefs)
+        .map_err(|e| format!("序列化 creative_prefs.json 失败：{e}"))?;
+    crate::workspace::atomic_write_path_with_mode(&path, format!("{text}\n").as_bytes(), true)
+        .map_err(|e| format!("保存 creative_prefs.json 失败：{e}"))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BundledManifest {
@@ -178,6 +232,8 @@ pub struct GrowthInboxItem {
     pub title: String,
     pub summary: String,
     pub status: String,
+    #[serde(default)]
+    pub auto_approved: bool,
     pub file_paths: Vec<String>,
     pub moved_files: Vec<GrowthMoveRecord>,
     pub state_path: Option<String>,
@@ -1664,6 +1720,7 @@ pub fn create_sandbox_world(
     let world_id = generate_world_id()?;
     let save_id = "main".to_string();
 
+    let creative_prefs = load_creative_prefs(app_data_dir)?;
     let mut payload = json!({
         "spec": {
             "saveId": save_id,
@@ -1672,6 +1729,9 @@ pub fn create_sandbox_world(
             "世界概况": resolved_premise,
             "玩家": player,
             "开场白": resolved_opening
+        },
+        "preferences": {
+            "turnOptions": creative_prefs.default_turn_options
         },
         "nowIso": now
     });
@@ -1709,10 +1769,17 @@ pub fn create_sandbox_world(
     fs::create_dir_all(wdir.join("files")).map_err(|e| format!("创建世界目录失败：{e}"))?;
     sync_engine_files_to_disk(&wdir.join("files"), &files_map)?;
 
+    let mut session = parsed["session"].clone();
+    if let Some(obj) = session.as_object_mut() {
+        obj.insert(
+            "living".to_string(),
+            Value::Bool(creative_prefs.default_living),
+        );
+    }
     let save = SaveData {
         save_id: save_id.clone(),
         name: "默认存档".to_string(),
-        session: parsed["session"].clone(),
+        session,
         state: parsed["state"].clone(),
         floors: vec![parsed["floorRecord"].clone()],
         chat_lines: parsed["chatLines"].as_array().cloned().unwrap_or_default(),
@@ -1912,12 +1979,25 @@ pub fn create_save_with_opening(
         None => opening_greeting,
     };
 
+    let creative_prefs = load_creative_prefs(app_data_dir)?;
     let replace_active_if_unused = opts
         .get("replaceActiveIfUnused")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let living = opts.get("living").and_then(Value::as_bool).unwrap_or(true);
-    let initial_preferences = opts.get("preferences").filter(|v| v.is_object());
+    let living = opts
+        .get("living")
+        .and_then(Value::as_bool)
+        .unwrap_or(creative_prefs.default_living);
+    let mut initial_preferences_val = opts
+        .get("preferences")
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    if let Some(obj) = initial_preferences_val.as_object_mut() {
+        obj.entry("turnOptions".to_string())
+            .or_insert(Value::Bool(creative_prefs.default_turn_options));
+    }
+    let initial_preferences = Some(&initial_preferences_val);
 
     let mut seal_map = serde_json::Map::new();
     if let Some(ref pid) = plan_id {
@@ -2505,6 +2585,7 @@ fn extract_growth_items(
                 title,
                 summary,
                 status: "pending".to_string(),
+                auto_approved: false,
                 file_paths: files,
                 moved_files: Vec::new(),
                 state_path: None,
@@ -2577,6 +2658,7 @@ fn extract_growth_items(
                     title,
                     summary,
                     status: "pending".to_string(),
+                    auto_approved: false,
                     file_paths: files,
                     moved_files: related_moves,
                     state_path: None,
@@ -2609,6 +2691,7 @@ fn extract_growth_items(
                 title: ev_id.to_string(),
                 summary,
                 status: "pending".to_string(),
+                auto_approved: false,
                 file_paths: Vec::new(),
                 moved_files: Vec::new(),
                 state_path: Some(format!("事件.{ev_id}")),
@@ -2672,7 +2755,14 @@ pub fn commit_turn(
         .and_then(Value::as_u64)
         .unwrap_or(0) as u32;
     let keep_parsed = floor_record.get("keepJson").cloned().unwrap_or(Value::Null);
-    let new_growth_items = extract_growth_items(new_floor, &keep_parsed, &parsed, &now);
+    let creative_prefs = load_creative_prefs(app_data_dir)?;
+    let mut new_growth_items = extract_growth_items(new_floor, &keep_parsed, &parsed, &now);
+    if creative_prefs.auto_approve_growth {
+        for item in &mut new_growth_items {
+            item.status = "accepted".to_string();
+            item.auto_approved = true;
+        }
+    }
 
     save.session = parsed["session"].clone();
     save.state = parsed["state"].clone();
@@ -2996,6 +3086,20 @@ pub fn resolve_growth_item(
     let mut meta = read_world_meta(&wdir)?;
     let mut save = read_save_data(&wdir, &meta.active_save_id)?;
 
+    if action == "accept_all" {
+        for item in &mut save.growth_inbox {
+            if item.status == "pending" {
+                item.status = "accepted".to_string();
+                item.auto_approved = false;
+            }
+        }
+        save.updated_at = now_iso_utc();
+        write_save_data(&wdir, &save)?;
+        update_meta_from_save(&mut meta, &save);
+        write_world_meta(&wdir, &meta)?;
+        return load_world_session_json(app_data_dir, world_id);
+    }
+
     let idx = save
         .growth_inbox
         .iter()
@@ -3006,6 +3110,7 @@ pub fn resolve_growth_item(
     match action.as_str() {
         "accept" => {
             save.growth_inbox[idx].status = "accepted".to_string();
+            save.growth_inbox[idx].auto_approved = false;
         }
         "edit" => {
             let edits: Value = if edits_json.trim().is_empty() {
@@ -3060,6 +3165,7 @@ pub fn resolve_growth_item(
                 }
             }
             save.growth_inbox[idx].status = "edited".to_string();
+            save.growth_inbox[idx].auto_approved = false;
         }
         "discard" => {
             let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);

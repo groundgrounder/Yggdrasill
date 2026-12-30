@@ -152,12 +152,16 @@ fn collect_category_dir(
     Ok(())
 }
 
-/// 读取 `<appDataDir>/norms/{文本规范,文风,旁白}/*.md`，键名为 `规范/<分类>/<预设名>.md`。
+/// 读取 `<appDataDir>/norms/`（含可选 `配置.yaml` 与 `{文本规范,文风,旁白}/*.md`），键名为 `规范/...`。
 pub fn read_global_norms_files(app_data_dir: &str) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
     let root = global_norms_root(app_data_dir);
     if !ensure_not_symlink(&root)? {
         return Ok(out);
+    }
+    let config_path = root.join("配置.yaml");
+    if let Some(config_text) = read_utf8_no_symlink(&config_path)? {
+        out.insert(NORMS_CONFIG_REL.to_string(), config_text);
     }
     for cat in NORMS_CATEGORIES {
         collect_category_dir(&root, cat, "规范", &mut out)?;
@@ -502,8 +506,7 @@ pub fn update_project_config(
     text_norms: &str,
     style_preset: &str,
 ) -> Result<String, String> {
-    let project_root = resolve_project_root_opt(app_data_dir, world_id, local_root)?
-        .ok_or_else(|| "当前未打开作品，无法更新作品级规范默认".to_string())?;
+    let project_root = resolve_project_root_opt(app_data_dir, world_id, local_root)?;
     let next_text = if text_norms.trim().is_empty() {
         "关闭"
     } else {
@@ -515,8 +518,18 @@ pub fn update_project_config(
         style_preset.trim()
     };
     let yaml = stringify_config_via_engine(next_text, next_style)?;
-    atomic_write_contained(&project_root, NORMS_CONFIG_REL, yaml.as_bytes())?;
-    let overview = build_overview_value(app_data_dir, Some(&project_root))?;
+    if let Some(root) = project_root.as_deref() {
+        atomic_write_contained(root, NORMS_CONFIG_REL, yaml.as_bytes())?;
+    } else {
+        let g_root = global_norms_root(app_data_dir);
+        ensure_not_symlink(&g_root)?;
+        fs::create_dir_all(&g_root).map_err(|e| format!("创建全局规范目录失败：{e}"))?;
+        let canonical = g_root
+            .canonicalize()
+            .map_err(|e| format!("规范化全局规范目录失败：{e}"))?;
+        atomic_write_contained(&canonical, "配置.yaml", yaml.as_bytes())?;
+    }
+    let overview = build_overview_value(app_data_dir, project_root.as_deref())?;
     serde_json::to_string(&overview).map_err(|e| format!("序列化规范概览失败：{e}"))
 }
 

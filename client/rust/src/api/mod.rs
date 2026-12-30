@@ -319,6 +319,21 @@ pub fn storage_resolve_growth_item(
     storage::resolve_growth_item(&app_data_dir, &world_id, item_id, action, edits_json)
 }
 
+pub fn storage_load_creative_prefs(app_data_dir: String) -> Result<String, String> {
+    let prefs = storage::load_creative_prefs(&app_data_dir)?;
+    serde_json::to_string(&prefs).map_err(|e| format!("序列化创作偏好失败：{e}"))
+}
+
+pub fn storage_save_creative_prefs(
+    app_data_dir: String,
+    prefs_json: String,
+) -> Result<String, String> {
+    let prefs: storage::CreativePreferences =
+        serde_json::from_str(&prefs_json).map_err(|e| format!("解析创作偏好失败：{e}"))?;
+    storage::save_creative_prefs(&app_data_dir, &prefs)?;
+    serde_json::to_string(&prefs).map_err(|e| format!("序列化创作偏好失败：{e}"))
+}
+
 pub fn storage_inspect_world_graph(
     app_data_dir: String,
     world_id: String,

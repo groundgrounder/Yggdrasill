@@ -1845,3 +1845,224 @@ fn test_rollback_turn_with_options_keep_and_remove_growth() {
     assert!(!files_root3.join("世界书/地点/灯塔石阶.txt").exists());
     assert_cli_worldbook_is_clean(&files_root3.join("世界书"));
 }
+
+#[test]
+fn test_creative_prefs_auto_approve_accept_all_and_post_accept_edit_discard() {
+    let tmp = TempGuard(temp_test_dir("creative-prefs"));
+    let app_dir = tmp.0.to_str().unwrap();
+
+    // 默认值验证
+    let defaults = storage::load_creative_prefs(app_dir).unwrap();
+    assert!(!defaults.auto_approve_growth);
+    assert!(defaults.default_living);
+    assert!(defaults.default_turn_options);
+
+    // 写入自定义全局创作偏好
+    let custom = storage::CreativePreferences {
+        auto_approve_growth: true,
+        default_living: false,
+        default_turn_options: false,
+    };
+    storage::save_creative_prefs(app_dir, &custom).unwrap();
+    assert_eq!(storage::load_creative_prefs(app_dir).unwrap(), custom);
+    assert!(tmp.0.join("creative_prefs.json").is_file());
+
+    // create_sandbox_world 继承 default_living & default_turn_options
+    let world = storage::create_sandbox_world(
+        app_dir,
+        "创作偏好验证".to_string(),
+        "雨夜栈桥。".to_string(),
+        "林岚".to_string(),
+        "海浪拍打木柱。".to_string(),
+    )
+    .unwrap();
+    let sess0: Value =
+        serde_json::from_str(&storage::load_world_session_json(app_dir, &world.id).unwrap())
+            .unwrap();
+    assert_eq!(sess0["living"], false);
+    assert_eq!(sess0["preferences"]["turnOptions"], false);
+
+    // create_save_with_opening 默认同样继承全局创作偏好
+    let sess1: Value = serde_json::from_str(
+        &storage::create_save_with_opening(app_dir, &world.id, "第二存档".into(), "{}".into())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(sess1["living"], false);
+    assert_eq!(sess1["preferences"]["turnOptions"], false);
+
+    // workspace_prepare_local_play_session 同样继承全局创作偏好（复用已创建的合法世界书目录）
+    fn copy_dir_recursive(src: &Path, dst: &Path) {
+        fs::create_dir_all(dst).unwrap();
+        for entry in fs::read_dir(src).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let target = dst.join(entry.file_name());
+            if path.is_dir() {
+                copy_dir_recursive(&path, &target);
+            } else {
+                fs::copy(&path, &target).unwrap();
+            }
+        }
+    }
+    let local_root = tmp.0.join("local-project");
+    copy_dir_recursive(
+        &tmp.0.join("worlds").join(&world.id).join("files/世界书"),
+        &local_root.join("世界书"),
+    );
+    let local_res: Value = serde_json::from_str(
+        &ygg_rust_core::workspace::workspace_prepare_local_play_session(
+            app_dir,
+            local_root.to_str().unwrap(),
+            false,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(local_res["session"]["living"], false);
+    assert_eq!(local_res["session"]["preferences"]["turnOptions"], false);
+
+    // 显式开启当前存档动态设定，验证 auto_approve_growth=true 时 commit_turn 自动通过
+    storage::update_save_preferences(app_dir, &world.id, "{}".to_string(), Some(true)).unwrap();
+
+    let keep_with_growth = |role_id: &str, loc_id: &str| {
+        json!({
+            "时间变化": {"模式": "推进", "时": 1},
+            "地点变化": {"模式": "保持"},
+            "在场变化": [],
+            "状态变化": [],
+            "新情况": [],
+            "世界扩展": {
+                "新增角色": [{
+                    "id": role_id,
+                    "显示名": role_id,
+                    "性别": "女",
+                    "种族": "人族",
+                    "出身": "守灯人",
+                    "体型或外貌": "提着旧铜灯。"
+                }],
+                "新增地点": [{
+                    "id": loc_id,
+                    "类型": "场所",
+                    "名称": loc_id,
+                    "概况": "海边的石阶。"
+                }]
+            }
+        })
+        .to_string()
+    };
+
+    // 1) auto_approve_growth = true：commit_turn 自动将新增设定标为 accepted + auto_approved=true 且 pending_growth_count==0
+    let commit_auto: Value = serde_json::from_str(
+        &storage::commit_turn(
+            app_dir,
+            &world.id,
+            "踏上栈桥".to_string(),
+            "阿澄提灯出现。".to_string(),
+            keep_with_growth("阿澄", "栈桥石阶"),
+            false,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(commit_auto["meta"]["pending_growth_count"], 0);
+    let auto_items = commit_auto["new_growth_items"].as_array().unwrap();
+    assert_eq!(auto_items.len(), 2);
+    for item in auto_items {
+        assert_eq!(item["status"], "accepted");
+        assert_eq!(item["auto_approved"], true);
+    }
+
+    // 2) 对已接受条目仍可执行 edit 与 discard，且 edit 将 auto_approved 置为 false
+    let role_item_id = auto_items.iter().find(|i| i["kind"] == "role").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let loc_item_id = auto_items.iter().find(|i| i["kind"] == "location").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let after_edit: Value = serde_json::from_str(
+        &storage::resolve_growth_item(
+            app_dir,
+            &world.id,
+            role_item_id.clone(),
+            "edit".to_string(),
+            json!({"title": "守灯阿澄", "summary": "夜巡守灯人。"}).to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let edited_role = after_edit["save"]["growth_inbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == role_item_id)
+        .unwrap();
+    assert_eq!(edited_role["status"], "edited");
+    assert_eq!(edited_role["auto_approved"], false);
+    assert_eq!(edited_role["title"], "守灯阿澄");
+
+    let after_discard: Value = serde_json::from_str(
+        &storage::resolve_growth_item(
+            app_dir,
+            &world.id,
+            loc_item_id.clone(),
+            "discard".to_string(),
+            String::new(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let discarded_loc = after_discard["save"]["growth_inbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == loc_item_id)
+        .unwrap();
+    assert_eq!(discarded_loc["status"], "discarded");
+
+    // 3) 关闭 auto_approve_growth 后，新增待审项可通过 accept_all 一次原子全部接受（auto_approved = false）
+    storage::save_creative_prefs(
+        app_dir,
+        &storage::CreativePreferences {
+            auto_approve_growth: false,
+            default_living: true,
+            default_turn_options: true,
+        },
+    )
+    .unwrap();
+    let commit_pending: Value = serde_json::from_str(
+        &storage::commit_turn(
+            app_dir,
+            &world.id,
+            "前往渡口".to_string(),
+            "沈舟在雾中候船。".to_string(),
+            keep_with_growth("沈舟", "渡口木屋"),
+            false,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(commit_pending["meta"]["pending_growth_count"], 2);
+    let after_accept_all: Value = serde_json::from_str(
+        &storage::resolve_growth_item(
+            app_dir,
+            &world.id,
+            "*".to_string(),
+            "accept_all".to_string(),
+            String::new(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(after_accept_all["meta"]["pending_growth_count"], 0);
+    for item in after_accept_all["save"]["growth_inbox"].as_array().unwrap() {
+        assert_ne!(item["status"], "pending");
+        if item["entity_id"] == "沈舟" || item["entity_id"] == "渡口木屋" {
+            assert_eq!(item["status"], "accepted");
+            assert_eq!(item["auto_approved"], false);
+        }
+    }
+}

@@ -1205,3 +1205,56 @@ async fn agent_and_mcp_ygg_novel_context_read_global_norms_and_adapt_accepts_jso
     assert!(plain_sys.contains("补充：古风白话"), "{plain_sys}");
     assert!(plain_sys.contains("全局海风"), "{plain_sys}");
 }
+
+#[test]
+fn global_norms_config_persists_and_is_inherited_by_projects_without_override() {
+    let env = TempEnv::new("global-config");
+    let world = storage::create_sandbox_world(
+        env.app_str(),
+        "全局继承测试".into(),
+        "海雾小镇。".into(),
+        "林岚".into(),
+        "潮声渐近。".into(),
+    )
+    .unwrap();
+
+    // 初始无全局配置，保持关闭 / 不限定
+    let ov0: Value = serde_json::from_str(
+        &norms::load_overview_json(env.app_str(), Some(&world.id), None).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ov0["hasGlobalConfig"], false);
+    assert_eq!(ov0["config"]["文本规范"], "关闭");
+    assert_eq!(ov0["config"]["文风"], "不限定");
+
+    // world_id 与 local_root 均为空时写入 <appDataDir>/norms/配置.yaml
+    let updated_raw =
+        norms::update_project_config(env.app_str(), None, None, "内置默认", "冷峻简练").unwrap();
+    let updated: Value = serde_json::from_str(&updated_raw).unwrap();
+    assert_eq!(updated["hasGlobalConfig"], true);
+    assert_eq!(updated["globalConfig"]["文本规范"], "内置默认");
+    assert_eq!(updated["globalConfig"]["文风"], "冷峻简练");
+    assert!(env.app.join("norms/配置.yaml").is_file());
+
+    // 未建作品级 规范/配置.yaml 的作品自动继承全局默认
+    let ov_inherited: Value = serde_json::from_str(
+        &norms::load_overview_json(env.app_str(), Some(&world.id), None).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ov_inherited["hasGlobalConfig"], true);
+    assert_eq!(ov_inherited["hasProjectConfig"], false);
+    assert_eq!(ov_inherited["config"]["文本规范"], "内置默认");
+    assert_eq!(ov_inherited["config"]["文风"], "冷峻简练");
+
+    // 作品级 规范/配置.yaml 存在时优先覆盖
+    norms::update_project_config(env.app_str(), Some(&world.id), None, "关闭", "古风古典").unwrap();
+    let ov_override: Value = serde_json::from_str(
+        &norms::load_overview_json(env.app_str(), Some(&world.id), None).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ov_override["hasProjectConfig"], true);
+    assert_eq!(ov_override["globalConfig"]["文本规范"], "内置默认");
+    assert_eq!(ov_override["globalConfig"]["文风"], "冷峻简练");
+    assert_eq!(ov_override["config"]["文本规范"], "关闭");
+    assert_eq!(ov_override["config"]["文风"], "古风古典");
+}
