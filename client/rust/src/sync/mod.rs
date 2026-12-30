@@ -1,6 +1,7 @@
 pub mod config;
 pub mod crypto;
 pub mod engine;
+pub mod pack;
 pub mod webdav;
 
 use std::{

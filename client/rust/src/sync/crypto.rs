@@ -16,6 +16,9 @@ pub const SETTINGS: &str = "ygg-sync-v1:settings";
 pub const WORK_FILE: &str = "ygg-sync-v1:work-file";
 pub const AGENT_FILE: &str = "ygg-sync-v1:agent-file";
 pub const NORMS_FILE: &str = "ygg-sync-v1:norms-file";
+pub const WORK_PACK: &str = "ygg-sync-v2:work-pack";
+pub const AGENT_PACK: &str = "ygg-sync-v2:agent-pack";
+pub const NORMS_PACK: &str = "ygg-sync-v2:norms-pack";
 pub const PASSPHRASE_REQUIRED: &str = "sync_passphrase_required";
 pub const AUTHENTICATION_FAILED: &str = "sync_authentication_failed";
 
