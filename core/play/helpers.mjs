@@ -215,3 +215,50 @@ export function buildDefaultOpeningCommands(protocol, catalog, state, plan) {
   });
   return commands;
 }
+
+export function collectKeptRollbackGrowth(byFloor, nextFiles, targetFloor, currentFloor) {
+  const createdFiles = [], movedFiles = [], addedRoles = [];
+  const seenCreated = new Set(), seenMoved = new Set(), seenRoles = new Set();
+  const fileKeys = Object.keys(nextFiles);
+  for (let floor = targetFloor + 1; floor <= currentFloor; floor++) {
+    const record = byFloor.get(floor);
+    for (const file of record.createdFiles ?? []) {
+      const key = historyFile(file);
+      if (has(nextFiles, key) && !seenCreated.has(key)) {
+        seenCreated.add(key);
+        createdFiles.push(key);
+      }
+    }
+    for (const entry of record.movedFiles ?? []) {
+      const from = historyFile(entry.from), to = historyFile(entry.to);
+      const moveKey = `${from}\0${to}`;
+      if (has(nextFiles, to) && !seenMoved.has(moveKey)) {
+        seenMoved.add(moveKey);
+        movedFiles.push({from, to});
+      }
+    }
+    for (const id of record.expansions?.新增角色 ?? []) {
+      if (typeof id !== 'string' || seenRoles.has(id)) continue;
+      const prefix = `世界书/角色/${id}/`;
+      if (fileKeys.some(p => p.startsWith(prefix))) {
+        seenRoles.add(id);
+        addedRoles.push(id);
+      }
+    }
+  }
+  return {createdFiles, movedFiles, addedRoles};
+}
+
+export function restoreKeptRoleGroups(restoredState, addedRoles) {
+  if (!isMap(restoredState.开局?.角色组)) return;
+  for (const id of addedRoles) {
+    if (!has(restoredState.开局.角色组, id)) {
+      Object.defineProperty(restoredState.开局.角色组, id, {
+        value: {启用: true, 版本ID: id},
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+  }
+}

@@ -13,9 +13,9 @@ import {readSettings} from '../settings.mjs';
 import {has, isMap, isText} from '../utils.mjs';
 import {DEFAULT_PLAY_TEMPLATES, DEFAULT_SANDBOX_FILES} from './constants.mjs';
 import {
-  buildDefaultOpeningCommands, checkPlayFiles, compilePlayFiles, differences, ensureClone, fail, failure,
-  fileKey, fromError, historyFile, jsonClone, normalizeFiles, parseKeep, pick, PROJECT_ROOT,
-  pruneUnknownFields, readFace, timestamp, WORLDBOOK_ROOT, worldbookFile,
+  buildDefaultOpeningCommands, checkPlayFiles, collectKeptRollbackGrowth, compilePlayFiles, differences, ensureClone,
+  fail, failure, fileKey, fromError, historyFile, jsonClone, normalizeFiles, parseKeep, pick, PROJECT_ROOT,
+  pruneUnknownFields, readFace, restoreKeptRoleGroups, timestamp, WORLDBOOK_ROOT, worldbookFile,
 } from './helpers.mjs';
 import {
   defaultPreferencesCopy, formatNarratorIsolationBlock, formatPlayPreferencesBlock,
@@ -407,7 +407,7 @@ export function rollbackPlaySession({files, session, floors, targetFloor, chatLi
     const target = byFloor.get(targetFloor);
     if (!isMap(target?.state)) throw new Error(`缺少目标轮次快照：${targetFloor}`);
     const removedFloors = [], moved = [];
-    const keptCreatedFiles = [], keptMovedFiles = [], keptAddedRoles = [];
+    let keptGrowth = {createdFiles: [], movedFiles: [], addedRoles: []};
     const restoredState = jsonClone(target.state);
     if (rollbackGrowth !== false) {
       for (let floor = session.currentFloor; floor > targetFloor; floor--) {
@@ -428,46 +428,8 @@ export function rollbackPlaySession({files, session, floors, targetFloor, chatLi
         if (!byFloor.get(floor)) throw new Error(`缺少轮次快照：${floor}`);
         removedFloors.push(floor);
       }
-      const seenCreated = new Set(), seenMoved = new Set(), seenRoles = new Set();
-      const fileKeys = Object.keys(nextFiles);
-      for (let floor = targetFloor + 1; floor <= session.currentFloor; floor++) {
-        const record = byFloor.get(floor);
-        for (const file of record.createdFiles ?? []) {
-          const key = historyFile(file);
-          if (has(nextFiles, key) && !seenCreated.has(key)) {
-            seenCreated.add(key);
-            keptCreatedFiles.push(key);
-          }
-        }
-        for (const entry of record.movedFiles ?? []) {
-          const from = historyFile(entry.from), to = historyFile(entry.to);
-          const moveKey = `${from}\0${to}`;
-          if (has(nextFiles, to) && !seenMoved.has(moveKey)) {
-            seenMoved.add(moveKey);
-            keptMovedFiles.push({from, to});
-          }
-        }
-        for (const id of record.expansions?.新增角色 ?? []) {
-          if (typeof id !== 'string' || seenRoles.has(id)) continue;
-          const prefix = `世界书/角色/${id}/`;
-          if (fileKeys.some(p => p.startsWith(prefix))) {
-            seenRoles.add(id);
-            keptAddedRoles.push(id);
-          }
-        }
-      }
-      if (isMap(restoredState.开局?.角色组)) {
-        for (const id of keptAddedRoles) {
-          if (!has(restoredState.开局.角色组, id)) {
-            Object.defineProperty(restoredState.开局.角色组, id, {
-              value: {启用: true, 版本ID: id},
-              enumerable: true,
-              writable: true,
-              configurable: true,
-            });
-          }
-        }
-      }
+      keptGrowth = collectKeptRollbackGrowth(byFloor, nextFiles, targetFloor, session.currentFloor);
+      restoreKeptRoleGroups(restoredState, keptGrowth.addedRoles);
     }
     const netMoves = moved.filter(({from, to}) => has(before, from) && has(nextFiles, to));
     const nextSession = {...session, currentFloor: targetFloor, updatedAt: timestamp(nowIso)};
@@ -480,7 +442,7 @@ export function rollbackPlaySession({files, session, floors, targetFloor, chatLi
     else delete nextSession.foreshadowMeta;
     return {ok: true, files: nextFiles, fileOps: differences(before, nextFiles, netMoves), session: nextSession,
       state: restoredState, chatLines: chatLines.filter(line => (typeof line === 'string' ? JSON.parse(line) : line).floor <= targetFloor),
-      removedFloors, keptGrowth: {createdFiles: keptCreatedFiles, movedFiles: keptMovedFiles, addedRoles: keptAddedRoles}};
+      removedFloors, keptGrowth};
   } catch (error) { return fromError('undo', error); }
 }
 
