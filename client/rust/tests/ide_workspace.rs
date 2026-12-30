@@ -1070,3 +1070,293 @@ fn workspace_import_complex_st_card_writes_worldbook_norms_and_source_archive() 
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn workspace_preview_and_merge_modes_preserve_saves_and_pass_cli_check() {
+    let tmp = make_temp_dir("card_merge_modes");
+    let app_data = tmp.join("app_data");
+    fs::create_dir_all(&app_data).unwrap();
+
+    let base_card_path = tmp.join("base_card.json");
+    let incoming_card_path = tmp.join("incoming_card.json");
+
+    let base_card = json!({
+        "spec": "chara_card_v3",
+        "spec_version": "3.0",
+        "data": {
+            "name": "旧港学园",
+            "description": "旧港学园群像模拟，多角色按各自设定运转。",
+            "first_mes": "<content>\n# 开局1\n清晨海风吹过星图图书馆前的石阶，旧港学园钟声初响。\n</content>",
+            "alternate_greetings": [
+                "<content>\n# 港务值班\n海港司的灯笼在雾中微明，码头等待第一班船。\n</content>"
+            ],
+            "character_book": {
+                "entries": [
+                    {
+                        "uid": 1,
+                        "comment": "[mvu_plot]苏晚晴",
+                        "content": "苏晚晴:\n  性别: 女\n  核心身份: [学生会长]\n  性格: 原版苏晚晴常驻星图图书馆处理会务。",
+                        "enabled": true
+                    },
+                    {
+                        "uid": 2,
+                        "comment": "[mvu_plot]林旧舟",
+                        "content": "林旧舟:\n  性别: 男\n  核心身份: [旧港摆渡人]\n  出身: 长期留守旧港码头。",
+                        "enabled": true
+                    },
+                    {
+                        "uid": 3,
+                        "comment": "主要地点",
+                        "content": serde_json::to_string(&json!({
+                            "主要地点": [
+                                {"地点": "星图图书馆", "位置": "北坡三号楼", "功能": "原版旧港典籍馆。"}
+                            ]
+                        })).unwrap(),
+                        "enabled": true
+                    },
+                    {
+                        "uid": 4,
+                        "comment": "势力_海港司",
+                        "content": "旧版官方海港司，负责北港航运审核。",
+                        "enabled": true
+                    },
+                    {
+                        "uid": 5,
+                        "comment": "校园地理",
+                        "content": "旧版校园地理概况，北坡有星图图书馆。",
+                        "enabled": true
+                    },
+                    {
+                        "uid": 6,
+                        "comment": "旧港历法补充",
+                        "content": "旧版独有的潮汐历法笔记。",
+                        "enabled": true
+                    },
+                    {
+                        "uid": 7,
+                        "comment": "[mvu_plot]现代文风",
+                        "content": "原版现代文风，以克制白描为主。",
+                        "enabled": true
+                    }
+                ]
+            }
+        }
+    });
+
+    let incoming_card = json!({
+        "spec": "chara_card_v3",
+        "spec_version": "3.0",
+        "data": {
+            "name": "海雾新篇",
+            "description": "海雾新篇群像模拟，多角色按各自背景推进。",
+            "first_mes": "<content>\n# 开局1\n新卡开局一：星图图书馆廊下飘着细雨。\n</content>",
+            "alternate_greetings": [
+                "<content>\n# 东区钟楼\n新卡独有开局二：东区钟楼刚敲响七下。\n</content>"
+            ],
+            "character_book": {
+                "entries": [
+                    {
+                        "uid": 10,
+                        "comment": "[mvu_plot]苏晚晴",
+                        "content": "苏晚晴:\n  性别: 女\n  核心身份: [天文社长]\n  性格: 新版苏晚晴常驻星图图书馆观星。",
+                        "enabled": true
+                    },
+                    {
+                        "uid": 11,
+                        "comment": "[mvu_plot]周明远",
+                        "content": "周明远:\n  性别: 男\n  核心身份: [摄影社长]\n  性格: 新版周明远常驻观潮长廊取景。",
+                        "enabled": true
+                    },
+                    {
+                        "uid": 12,
+                        "comment": "主要地点",
+                        "content": serde_json::to_string(&json!({
+                            "主要地点": [
+                                {"地点": "星图图书馆", "位置": "南区高地", "功能": "新版天文星图馆。"},
+                                {"地点": "观潮长廊", "位置": "东岸礁石", "功能": "观海摄影长廊。"}
+                            ]
+                        })).unwrap(),
+                        "enabled": true
+                    },
+                    {
+                        "uid": 13,
+                        "comment": "势力_海港司",
+                        "content": "新版商会组织海港司，协调远洋货队。",
+                        "enabled": true
+                    },
+                    {
+                        "uid": 14,
+                        "comment": "校园地理",
+                        "content": "新版校园地理概况，南区高地建有新馆。",
+                        "enabled": true
+                    },
+                    {
+                        "uid": 15,
+                        "comment": "[mvu_plot]现代文风",
+                        "content": "新版现代文风，强化景物纵深。",
+                        "enabled": true
+                    }
+                ]
+            }
+        }
+    });
+
+    fs::write(
+        &base_card_path,
+        serde_json::to_vec_pretty(&base_card).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        &incoming_card_path,
+        serde_json::to_vec_pretty(&incoming_card).unwrap(),
+    )
+    .unwrap();
+
+    let base_dir = tmp.join("base_workspace");
+    workspace::workspace_import_card_into_dir(
+        base_card_path.to_str().unwrap(),
+        base_dir.to_str().unwrap(),
+    )
+    .unwrap();
+    assert!(base_dir.join("世界书/势力/官方/海港司.txt").is_file());
+
+    // 建立本地试玩会话，使目标作品具有至少 1 个存档
+    workspace::workspace_prepare_local_play_session(
+        app_data.to_str().unwrap(),
+        base_dir.to_str().unwrap(),
+        false,
+    )
+    .unwrap();
+
+    let before_su =
+        fs::read_to_string(base_dir.join("世界书/角色/苏晚晴/档案/苏晚晴·初遇期/角色印象.txt"))
+            .unwrap();
+    let preview_raw = workspace::workspace_preview_card_import(
+        app_data.to_str().unwrap(),
+        incoming_card_path.to_str().unwrap(),
+        base_dir.to_str().unwrap(),
+        None,
+    )
+    .expect("预检接口失败");
+    let preview: Value = serde_json::from_str(&preview_raw).unwrap();
+    assert_eq!(preview["ok"], json!(true));
+    assert_eq!(preview["isEmptyTarget"], json!(false));
+    assert!(
+        preview["saveCount"].as_u64().unwrap_or(0) >= 1,
+        "应检出已有存档：{preview}"
+    );
+    assert!(preview["conflicts"]["roles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "苏晚晴"));
+    assert!(preview["conflicts"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "地点：星图图书馆"));
+    assert!(preview["conflicts"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "势力：海港司"));
+    assert!(preview["conflicts"]["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "世界背景：校园地理"));
+    assert!(preview["conflicts"]["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "文风：现代文风"));
+    // 预检不得改写磁盘
+    assert_eq!(
+        fs::read_to_string(base_dir.join("世界书/角色/苏晚晴/档案/苏晚晴·初遇期/角色印象.txt"))
+            .unwrap(),
+        before_su
+    );
+    assert!(!base_dir.join("世界书/角色/周明远").exists());
+
+    // direct 在非空目录必须被拒绝
+    assert!(workspace::workspace_import_card_with_mode(
+        incoming_card_path.to_str().unwrap(),
+        base_dir.to_str().unwrap(),
+        r#"{"mode":"direct"}"#,
+    )
+    .is_err());
+
+    // 1. merge_skip
+    let skip_dir = tmp.join("mode_skip");
+    copy_dir_recursive(&base_dir, &skip_dir);
+    let skip_raw = workspace::workspace_import_card_with_mode(
+        incoming_card_path.to_str().unwrap(),
+        skip_dir.to_str().unwrap(),
+        r#"{"mode":"merge_skip"}"#,
+    )
+    .expect("merge_skip 失败");
+    let skip_res: Value = serde_json::from_str(&skip_raw).unwrap();
+    assert_eq!(skip_res["ok"], json!(true));
+    assert!(fs::read_to_string(
+        skip_dir.join("世界书/角色/苏晚晴/档案/苏晚晴·初遇期/角色印象.txt")
+    )
+    .unwrap()
+    .contains("原版苏晚晴"));
+    assert!(skip_dir.join("世界书/角色/周明远/角色组.yaml").is_file());
+    assert!(skip_dir.join("世界书/地点/观潮长廊.txt").is_file());
+    assert!(skip_dir.join("世界书/势力/官方/海港司.txt").is_file());
+    assert!(!skip_dir.join("世界书/势力/组织/海港司.txt").exists());
+    assert!(skip_dir.join("来源资料/原卡拆包/manifest.json").is_file());
+    assert!(skip_dir
+        .join("来源资料/原卡拆包-海雾新篇/manifest.json")
+        .is_file());
+    assert_cli_worldbook_is_clean(&skip_dir.join("世界书"));
+
+    // 2. merge_rename
+    let rename_dir = tmp.join("mode_rename");
+    copy_dir_recursive(&base_dir, &rename_dir);
+    let rename_raw = workspace::workspace_import_card_with_mode(
+        incoming_card_path.to_str().unwrap(),
+        rename_dir.to_str().unwrap(),
+        r#"{"mode":"merge_rename"}"#,
+    )
+    .expect("merge_rename 失败");
+    let rename_res: Value = serde_json::from_str(&rename_raw).unwrap();
+    assert_eq!(rename_res["ok"], json!(true));
+    assert!(rename_dir.join("世界书/角色/苏晚晴2/角色组.yaml").is_file());
+    assert!(rename_dir.join("世界书/地点/星图图书馆2.txt").is_file());
+    assert!(rename_dir.join("世界书/势力/官方/海港司.txt").is_file());
+    assert!(rename_dir.join("世界书/势力/组织/海港司2.txt").is_file());
+    assert!(rename_dir.join("规范/文风/现代文风-2.md").is_file());
+    assert_cli_worldbook_is_clean(&rename_dir.join("世界书"));
+
+    // 3. overwrite
+    let overwrite_dir = tmp.join("mode_overwrite");
+    copy_dir_recursive(&base_dir, &overwrite_dir);
+    let overwrite_raw = workspace::workspace_import_card_with_mode(
+        incoming_card_path.to_str().unwrap(),
+        overwrite_dir.to_str().unwrap(),
+        r#"{"mode":"overwrite"}"#,
+    )
+    .expect("overwrite 失败");
+    let overwrite_res: Value = serde_json::from_str(&overwrite_raw).unwrap();
+    assert_eq!(overwrite_res["ok"], json!(true));
+    assert!(fs::read_to_string(
+        overwrite_dir.join("世界书/角色/苏晚晴/档案/苏晚晴·初遇期/角色印象.txt")
+    )
+    .unwrap()
+    .contains("新版苏晚晴"));
+    assert!(overwrite_dir
+        .join("世界书/角色/林旧舟/角色组.yaml")
+        .is_file());
+    assert!(!overwrite_dir.join("世界书/势力/官方/海港司.txt").exists());
+    assert!(overwrite_dir.join("世界书/势力/组织/海港司.txt").is_file());
+    assert!(
+        fs::read_to_string(overwrite_dir.join("世界书/世界概况/世界背景.txt"))
+            .unwrap()
+            .contains("旧港历法补充")
+    );
+    assert_cli_worldbook_is_clean(&overwrite_dir.join("世界书"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

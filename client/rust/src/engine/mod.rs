@@ -464,6 +464,10 @@ pub fn unpack_card_json(card_json_text: String) -> Result<String, String> {
     invoke("unpackCardJson", vec![card_json_text])
 }
 
+pub fn plan_workspace_card_import(payload_json: String) -> Result<String, String> {
+    invoke("planWorkspaceCardImport", vec![payload_json])
+}
+
 pub fn repack_card_png(payload_json: String) -> Result<String, String> {
     invoke("repackCardPng", vec![payload_json])
 }

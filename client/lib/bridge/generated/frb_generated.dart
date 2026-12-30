@@ -76,7 +76,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 671909590;
+  int get rustContentHash => 345608714;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -862,6 +862,12 @@ abstract class RustLibApi extends BaseApi {
     required String targetDir,
   });
 
+  Future<String> crateApiWorkspaceImportCardWithMode({
+    required String cardPath,
+    required String targetDir,
+    required String optionsJson,
+  });
+
   Future<String> crateApiWorkspaceInitLocalProject({
     required String appDataDir,
     required String rootPath,
@@ -896,6 +902,13 @@ abstract class RustLibApi extends BaseApi {
     required String appDataDir,
     required String rootPath,
     required bool reloadWorldbook,
+  });
+
+  Future<String> crateApiWorkspacePreviewCardImport({
+    required String appDataDir,
+    required String cardPath,
+    required String targetDir,
+    String? worldId,
   });
 
   Future<Uint8List> crateApiWorkspaceReadBinaryFile({
@@ -6166,6 +6179,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiWorkspaceImportCardWithMode({
+    required String cardPath,
+    required String targetDir,
+    required String optionsJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(cardPath, serializer);
+          sse_encode_String(targetDir, serializer);
+          sse_encode_String(optionsJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 142,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiWorkspaceImportCardWithModeConstMeta,
+        argValues: [cardPath, targetDir, optionsJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceImportCardWithModeConstMeta =>
+      const TaskConstMeta(
+        debugName: "workspace_import_card_with_mode",
+        argNames: ["cardPath", "targetDir", "optionsJson"],
+      );
+
+  @override
   Future<String> crateApiWorkspaceInitLocalProject({
     required String appDataDir,
     required String rootPath,
@@ -6181,7 +6231,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 142,
+            funcId: 143,
             port: port_,
           );
         },
@@ -6224,7 +6274,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 143,
+            funcId: 144,
             port: port_,
           );
         },
@@ -6273,7 +6323,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 144,
+            funcId: 145,
             port: port_,
           );
         },
@@ -6307,7 +6357,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 145,
+            funcId: 146,
             port: port_,
           );
         },
@@ -6342,7 +6392,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 146,
+            funcId: 147,
             port: port_,
           );
         },
@@ -6379,7 +6429,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 147,
+            funcId: 148,
             port: port_,
           );
         },
@@ -6401,6 +6451,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiWorkspacePreviewCardImport({
+    required String appDataDir,
+    required String cardPath,
+    required String targetDir,
+    String? worldId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(cardPath, serializer);
+          sse_encode_String(targetDir, serializer);
+          sse_encode_opt_String(worldId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 149,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiWorkspacePreviewCardImportConstMeta,
+        argValues: [appDataDir, cardPath, targetDir, worldId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspacePreviewCardImportConstMeta =>
+      const TaskConstMeta(
+        debugName: "workspace_preview_card_import",
+        argNames: ["appDataDir", "cardPath", "targetDir", "worldId"],
+      );
+
+  @override
   Future<Uint8List> crateApiWorkspaceReadBinaryFile({
     required String rootPath,
     required String relPath,
@@ -6414,7 +6503,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 148,
+            funcId: 150,
             port: port_,
           );
         },
@@ -6449,7 +6538,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 149,
+            funcId: 151,
             port: port_,
           );
         },
@@ -6485,7 +6574,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 150,
+            funcId: 152,
             port: port_,
           );
         },
@@ -6522,7 +6611,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 151,
+            funcId: 153,
             port: port_,
           );
         },

@@ -746,6 +746,28 @@ pub fn workspace_export_zip(
     workspace::workspace_export_zip(&root_path, &output_path)
 }
 
+pub fn workspace_preview_card_import(
+    app_data_dir: String,
+    card_path: String,
+    target_dir: String,
+    world_id: Option<String>,
+) -> Result<String, String> {
+    workspace::workspace_preview_card_import(
+        &app_data_dir,
+        &card_path,
+        &target_dir,
+        world_id.as_deref(),
+    )
+}
+
+pub fn workspace_import_card_with_mode(
+    card_path: String,
+    target_dir: String,
+    options_json: String,
+) -> Result<String, String> {
+    workspace::workspace_import_card_with_mode(&card_path, &target_dir, &options_json)
+}
+
 pub fn workspace_import_card_into_dir(
     card_path: String,
     target_dir: String,

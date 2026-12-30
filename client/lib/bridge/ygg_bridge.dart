@@ -758,6 +758,19 @@ abstract class YggEngineGateway {
     required String outputPath,
   });
 
+  Future<String> workspacePreviewCardImport({
+    required String appDataDir,
+    required String cardPath,
+    required String targetDir,
+    String? worldId,
+  });
+
+  Future<String> workspaceImportCardWithMode({
+    required String cardPath,
+    required String targetDir,
+    String optionsJson = '{}',
+  });
+
   Future<String> workspaceImportCardIntoDir({
     required String cardPath,
     required String targetDir,
@@ -2194,6 +2207,30 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
     required String rootPath,
     required String outputPath,
   }) => frb_api.workspaceExportZip(rootPath: rootPath, outputPath: outputPath);
+
+  @override
+  Future<String> workspacePreviewCardImport({
+    required String appDataDir,
+    required String cardPath,
+    required String targetDir,
+    String? worldId,
+  }) => frb_api.workspacePreviewCardImport(
+    appDataDir: appDataDir,
+    cardPath: cardPath,
+    targetDir: targetDir,
+    worldId: worldId,
+  );
+
+  @override
+  Future<String> workspaceImportCardWithMode({
+    required String cardPath,
+    required String targetDir,
+    String optionsJson = '{}',
+  }) => frb_api.workspaceImportCardWithMode(
+    cardPath: cardPath,
+    targetDir: targetDir,
+    optionsJson: optionsJson,
+  );
 
   @override
   Future<String> workspaceImportCardIntoDir({

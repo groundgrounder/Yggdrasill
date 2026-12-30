@@ -1522,8 +1522,7 @@ pub fn workspace_export_zip(
     })
 }
 
-/// 将旧角色卡（`.png` / `.json`）拆包写入目标本地项目目录（严格路径校验 + 原子落盘）。
-pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Result<String, String> {
+fn read_and_unpack_card(card_path: &str) -> Result<Value, String> {
     let bytes = fs::read(card_path).map_err(|e| format!("读取角色卡文件失败：{e}"))?;
     let is_png = (bytes.len() >= 8 && &bytes[..8] == PNG_MAGIC)
         || card_path.to_ascii_lowercase().ends_with(".png");
@@ -1539,7 +1538,282 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
     if unpacked.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err(format!("角色卡解包失败：{unpacked_raw}"));
     }
+    if !unpacked["files"].is_object() {
+        return Err("角色卡解包结果缺少 files 字段".to_string());
+    }
+    Ok(unpacked)
+}
 
+fn normalize_card_import_rel(raw_rel: &str) -> Result<String, String> {
+    let checked_raw = validate_rel_path(raw_rel)?;
+    let norm_rel = if checked_raw == "卡面.yaml"
+        || checked_raw == "yggdrasill.yaml"
+        || checked_raw.starts_with("世界书/")
+        || checked_raw.starts_with("外观/")
+        || checked_raw.starts_with("小说/")
+        || checked_raw.starts_with("规范/")
+        || checked_raw.starts_with("地图/")
+        || checked_raw.starts_with("来源资料/")
+    {
+        checked_raw
+    } else {
+        format!("世界书/{checked_raw}")
+    };
+    Ok(norm_rel)
+}
+
+struct ExistingMergeContext {
+    canonical_root: Option<PathBuf>,
+    existing_files: BTreeMap<String, String>,
+    existing_source_paths: Vec<String>,
+}
+
+fn collect_existing_for_merge(target_dir: &Path) -> Result<ExistingMergeContext, String> {
+    if !target_dir.exists() {
+        return Ok(ExistingMergeContext {
+            canonical_root: None,
+            existing_files: BTreeMap::new(),
+            existing_source_paths: Vec::new(),
+        });
+    }
+    let canonical_root =
+        fs::canonicalize(target_dir).map_err(|e| format!("规范化目标项目目录失败：{e}"))?;
+    let snapshot = scan_managed_workspace(&canonical_root)?;
+    let mut existing_files = BTreeMap::new();
+    for (rel, content) in snapshot.text_files {
+        if !rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+            existing_files.insert(rel, content);
+        }
+    }
+    let existing_source_paths = snapshot
+        .nodes
+        .into_iter()
+        .filter(|n| !n.is_dir && n.path.starts_with(SOURCE_MATERIALS_PREFIX))
+        .map(|n| n.path)
+        .collect();
+    Ok(ExistingMergeContext {
+        canonical_root: Some(canonical_root),
+        existing_files,
+        existing_source_paths,
+    })
+}
+
+fn query_target_save_stats(
+    app_data_dir: &str,
+    canonical_root: &Path,
+    world_id: Option<&str>,
+) -> (usize, bool) {
+    let trimmed_app = app_data_dir.trim();
+    if trimmed_app.is_empty() {
+        return (0, false);
+    }
+    let effective_world_id = world_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| local_session_id(canonical_root));
+    match storage::list_saves(trimmed_app, &effective_world_id) {
+        Ok(saves) => {
+            let save_count = saves.len();
+            let has_progress_save = saves.iter().any(|s| s.current_floor > 0) || save_count > 1;
+            (save_count, has_progress_save)
+        }
+        Err(_) => (0, false),
+    }
+}
+
+fn cleanup_empty_worldbook_parents(canonical_root: &Path, file_path: &Path) {
+    let wb_root = canonical_root.join("世界书");
+    let fixed_dirs = [
+        wb_root.join("角色"),
+        wb_root.join("历史"),
+        wb_root.join("设定"),
+    ];
+    let mut cursor = file_path.parent();
+    while let Some(dir) = cursor {
+        if dir == wb_root || dir == canonical_root || !dir.starts_with(&wb_root) {
+            break;
+        }
+        if fixed_dirs.iter().any(|fixed| fixed == dir) {
+            break;
+        }
+        let is_empty = fs::read_dir(dir)
+            .map(|mut it| it.next().is_none())
+            .unwrap_or(false);
+        if !is_empty {
+            break;
+        }
+        if fs::remove_dir(dir).is_err() {
+            break;
+        }
+        cursor = dir.parent();
+    }
+}
+
+/// 预检旧角色卡导入当前作品时的同名冲突与已有存档状态（零写盘）。
+pub fn workspace_preview_card_import(
+    app_data_dir: &str,
+    card_path: &str,
+    target_dir: &str,
+    world_id: Option<&str>,
+) -> Result<String, String> {
+    let unpacked = read_and_unpack_card(card_path)?;
+    let target = Path::new(target_dir.trim());
+    let existing = collect_existing_for_merge(target)?;
+    let (save_count, has_progress_save) = match existing.canonical_root.as_deref() {
+        Some(root) => query_target_save_stats(app_data_dir, root, world_id),
+        None => (0, false),
+    };
+
+    let payload = json!({
+        "existingFiles": existing.existing_files,
+        "existingSourcePaths": existing.existing_source_paths,
+        "unpacked": unpacked,
+        "mode": "preview",
+        "saveCount": save_count,
+    });
+    let payload_raw =
+        serde_json::to_string(&payload).map_err(|e| format!("序列化预检参数失败：{e}"))?;
+    let plan_raw = engine::plan_workspace_card_import(payload_raw)?;
+    let mut plan: Value =
+        serde_json::from_str(&plan_raw).map_err(|e| format!("解析预检结果失败：{e}"))?;
+    if let Some(obj) = plan.as_object_mut() {
+        obj.insert("saveCount".to_string(), json!(save_count));
+        obj.insert("hasProgressSave".to_string(), json!(has_progress_save));
+    }
+    serde_json::to_string(&plan).map_err(|e| format!("序列化预检结果失败：{e}"))
+}
+
+/// 按显式模式（`direct` / `merge_skip` / `merge_rename` / `overwrite`）将角色卡写入目标工作区。
+pub fn workspace_import_card_with_mode(
+    card_path: &str,
+    target_dir: &str,
+    options_json: &str,
+) -> Result<String, String> {
+    let options: Value = if options_json.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(options_json).map_err(|e| format!("解析导入选项 JSON 失败：{e}"))?
+    };
+    let mode = options
+        .get("mode")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("merge_skip");
+    if !matches!(mode, "direct" | "merge_skip" | "merge_rename" | "overwrite") {
+        return Err(format!("不支持的角色卡导入模式：{mode}"));
+    }
+
+    let unpacked = read_and_unpack_card(card_path)?;
+    let target = Path::new(target_dir.trim());
+    fs::create_dir_all(target).map_err(|e| format!("创建目标项目目录失败：{e}"))?;
+    let canonical_root =
+        fs::canonicalize(target).map_err(|e| format!("规范化目标项目目录失败：{e}"))?;
+    let existing = collect_existing_for_merge(&canonical_root)?;
+    let existing_has_worldbook = existing
+        .existing_files
+        .keys()
+        .any(|k| k.starts_with("世界书/"));
+
+    let payload = json!({
+        "existingFiles": existing.existing_files,
+        "existingSourcePaths": existing.existing_source_paths,
+        "unpacked": unpacked,
+        "mode": mode,
+        "saveCount": 0,
+    });
+    let payload_raw =
+        serde_json::to_string(&payload).map_err(|e| format!("序列化合并参数失败：{e}"))?;
+    let plan_raw = engine::plan_workspace_card_import(payload_raw)?;
+    let plan: Value =
+        serde_json::from_str(&plan_raw).map_err(|e| format!("解析合并计划失败：{e}"))?;
+
+    let writes_obj = plan["writes"]
+        .as_object()
+        .ok_or_else(|| "合并计划缺少 writes 字段".to_string())?;
+    let deletes_arr = plan["deletes"]
+        .as_array()
+        .ok_or_else(|| "合并计划缺少 deletes 字段".to_string())?;
+
+    // 先全量校验删除与写入路径边界，再执行任何磁盘变更
+    let mut validated_deletes = Vec::with_capacity(deletes_arr.len());
+    for raw in deletes_arr {
+        let Some(rel) = raw.as_str() else {
+            continue;
+        };
+        let norm = validate_rel_path(rel)?;
+        if !norm.starts_with("世界书/") {
+            return Err(format!("安全拦截：禁止在导入合并时删除非世界书文件 {norm}"));
+        }
+        let (safe_norm, target_path) = resolve_safe_target(&canonical_root, &norm)?;
+        validated_deletes.push((safe_norm, target_path));
+    }
+
+    let mut validated_writes = Vec::with_capacity(writes_obj.len());
+    for (raw_rel, val) in writes_obj {
+        let Some(text) = val.as_str() else {
+            continue;
+        };
+        let norm_rel = normalize_card_import_rel(raw_rel)?;
+        if norm_rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+            let _ = resolve_contained_target(&canonical_root, &norm_rel)?;
+        } else {
+            let _ = resolve_managed_target(&canonical_root, &norm_rel, false)?;
+        }
+        validated_writes.push((norm_rel, text.as_bytes().to_vec()));
+    }
+
+    let mut deleted_count = 0usize;
+    for (_, target_path) in &validated_deletes {
+        if target_path.is_file() {
+            fs::remove_file(target_path)
+                .map_err(|e| format!("删除被替换的旧文件失败 {}：{e}", target_path.display()))?;
+            cleanup_empty_worldbook_parents(&canonical_root, target_path);
+            deleted_count += 1;
+        }
+    }
+
+    let mut written_count = 0usize;
+    let mut has_worldbook_files = existing_has_worldbook;
+    for (norm_rel, bytes) in &validated_writes {
+        if norm_rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+            atomic_write_contained(&canonical_root, norm_rel, bytes)?;
+        } else {
+            atomic_write_bytes(&canonical_root, norm_rel, bytes)?;
+        }
+        if norm_rel.starts_with("世界书/") {
+            has_worldbook_files = true;
+        }
+        written_count += 1;
+    }
+    if has_worldbook_files {
+        storage::ensure_worldbook_fixed_roots(&canonical_root)?;
+    }
+
+    let title = plan
+        .get("cardTitle")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("导入角色卡");
+    let display_root = strip_windows_verbatim_prefix(&canonical_root);
+    serde_json::to_string(&json!({
+        "ok": true,
+        "rootPath": display_root.to_string_lossy().to_string(),
+        "title": title,
+        "cardForm": plan.get("cardForm").cloned().unwrap_or(json!("single_character")),
+        "mode": mode,
+        "archivePrefix": plan.get("archivePrefix").cloned().unwrap_or(json!("来源资料/原卡拆包")),
+        "fileCount": written_count,
+        "deletedCount": deleted_count,
+        "stats": plan.get("stats").cloned().unwrap_or_else(|| json!({})),
+    }))
+    .map_err(|e| format!("序列化导入结果失败：{e}"))
+}
+
+/// 将旧角色卡（`.png` / `.json`）拆包写入目标本地项目目录（严格路径校验 + 原子落盘）。
+pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Result<String, String> {
+    let unpacked = read_and_unpack_card(card_path)?;
     let files_obj = unpacked["files"]
         .as_object()
         .ok_or_else(|| "角色卡解包结果缺少 files 字段".to_string())?;
@@ -1555,20 +1829,7 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
         let Some(text) = val.as_str() else {
             continue;
         };
-        let checked_raw = validate_rel_path(raw_rel)?;
-        let norm_rel = if checked_raw == "卡面.yaml"
-            || checked_raw == "yggdrasill.yaml"
-            || checked_raw.starts_with("世界书/")
-            || checked_raw.starts_with("外观/")
-            || checked_raw.starts_with("小说/")
-            || checked_raw.starts_with("规范/")
-            || checked_raw.starts_with("地图/")
-            || checked_raw.starts_with("来源资料/")
-        {
-            checked_raw
-        } else {
-            format!("世界书/{checked_raw}")
-        };
+        let norm_rel = normalize_card_import_rel(raw_rel)?;
         if norm_rel.starts_with(SOURCE_MATERIALS_PREFIX) {
             atomic_write_contained(&canonical_root, &norm_rel, text.as_bytes())?;
         } else {

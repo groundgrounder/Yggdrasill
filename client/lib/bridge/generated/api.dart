@@ -821,6 +821,28 @@ Future<ExportPackageResult> workspaceExportZip({
   outputPath: outputPath,
 );
 
+Future<String> workspacePreviewCardImport({
+  required String appDataDir,
+  required String cardPath,
+  required String targetDir,
+  String? worldId,
+}) => RustLib.instance.api.crateApiWorkspacePreviewCardImport(
+  appDataDir: appDataDir,
+  cardPath: cardPath,
+  targetDir: targetDir,
+  worldId: worldId,
+);
+
+Future<String> workspaceImportCardWithMode({
+  required String cardPath,
+  required String targetDir,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiWorkspaceImportCardWithMode(
+  cardPath: cardPath,
+  targetDir: targetDir,
+  optionsJson: optionsJson,
+);
+
 Future<String> workspaceImportCardIntoDir({
   required String cardPath,
   required String targetDir,
