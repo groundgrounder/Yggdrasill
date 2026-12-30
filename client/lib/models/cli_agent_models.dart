@@ -1718,6 +1718,7 @@ LlmStreamRequest buildRoleLlmStreamRequest({
   LlmResponseMode responseMode = LlmResponseMode.text,
   String? jsonSchemaName,
   String? jsonSchemaJson,
+  String? sessionId,
 }) {
   final target = resolveRoleTarget(
     settings: settings,
@@ -1751,6 +1752,7 @@ LlmStreamRequest buildRoleLlmStreamRequest({
       extraHeaders: extraHeaders,
     );
   }
+  final trimmedSessionId = sessionId?.trim() ?? '';
   return LlmStreamRequest(
     requestId: requestId,
     endpointUrl: target.apiProfile.baseUrl.trim(),
@@ -1763,6 +1765,8 @@ LlmStreamRequest buildRoleLlmStreamRequest({
     responseMode: responseMode,
     jsonSchemaName: jsonSchemaName,
     jsonSchemaJson: jsonSchemaJson,
-    extraHeaders: const <(String, String)>[],
+    extraHeaders: trimmedSessionId.isNotEmpty
+        ? <(String, String)>[('x-session-id', trimmedSessionId)]
+        : const <(String, String)>[],
   );
 }

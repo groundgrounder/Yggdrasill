@@ -1353,6 +1353,7 @@ class _NovelPageState extends State<NovelPage> {
         messages: ctx.messages,
         temperature: _settings.primaryModel.temperature ?? 0.8,
         responseMode: LlmResponseMode.text,
+        sessionId: 'novel:${widget.worldId}:${chapter.id}',
       );
 
       final buf = StringBuffer();

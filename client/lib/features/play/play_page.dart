@@ -744,6 +744,7 @@ class _PlayPageState extends State<PlayPage> {
               isDesktop: isDesktop,
               messages: messages,
               responseMode: LlmResponseMode.text,
+              sessionId: 'play:${widget.worldId}:${_session?.activeSaveId ?? ""}',
             ),
           )
           .listen(
@@ -948,6 +949,7 @@ class _PlayPageState extends State<PlayPage> {
                 LlmMessage(role: 'user', content: userPrompt),
               ],
               responseMode: LlmResponseMode.text,
+              sessionId: 'play:${widget.worldId}:${_session?.activeSaveId ?? ""}',
             ),
           )
           .listen(
@@ -1149,6 +1151,8 @@ class _PlayPageState extends State<PlayPage> {
                   responseMode: responseMode,
                   jsonSchemaName: 'ygg_bookkeeper',
                   jsonSchemaJson: useGuide ? null : schemaJson,
+                  sessionId:
+                      'play-bk:${widget.worldId}:${_session?.activeSaveId ?? ""}',
                 ),
               )
               .listen(

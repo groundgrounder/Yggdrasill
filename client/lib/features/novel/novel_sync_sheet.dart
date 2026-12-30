@@ -137,6 +137,8 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
       var allBusinessFailures = true;
       NovelSyncProposalResultModel? lastPreview;
       const maxAttempts = 3;
+      final runSessionId =
+          'novel-sync:${widget.worldId}:${DateTime.now().microsecondsSinceEpoch}';
       for (var attempt = 0; attempt < maxAttempts; attempt++) {
         setState(() => _phase = _SyncPhase.extracting);
         final stream = NovelJsonResponseStream(
@@ -154,6 +156,7 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
             responseMode: responseMode,
             jsonSchemaName: 'novel_sync_proposal',
             jsonSchemaJson: prompt.schemaJson,
+            sessionId: runSessionId,
           ),
         );
         _responseStream = stream;

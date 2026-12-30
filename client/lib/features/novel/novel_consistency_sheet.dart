@@ -107,6 +107,8 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
     var messages = baseMessages;
     var sawTruncation = false;
     const maxAttempts = 3;
+    final runSessionId =
+        'novel-consistency:${widget.report.worldlineId ?? ""}:${DateTime.now().microsecondsSinceEpoch}';
     try {
       for (var attempt = 0; attempt < maxAttempts; attempt++) {
         final stream = NovelJsonResponseStream(
@@ -124,6 +126,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
             responseMode: responseMode,
             jsonSchemaName: 'novel_consistency_check',
             jsonSchemaJson: widget.report.deepCheckSchemaJson,
+            sessionId: runSessionId,
           ),
         );
         _responseStream = stream;

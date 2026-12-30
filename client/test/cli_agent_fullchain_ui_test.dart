@@ -1817,4 +1817,161 @@ void main() {
       },
     );
   });
+
+  group('Direct API x-session-id routing', () {
+    AppSettings configuredApiSettings() => const AppSettings(
+      themeMode: 'light',
+      themePreset: 'gallery',
+      fontSize: 16,
+      lineHeight: 1.75,
+      primaryModel: ModelProfile(
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'sk-primary',
+        model: 'primary-model',
+        availableModels: <String>['primary-model'],
+      ),
+      separateBookkeeper: true,
+      bookkeeperModel: ModelProfile(
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'sk-keeper',
+        model: 'keeper-model',
+        availableModels: <String>['keeper-model'],
+      ),
+      bookkeeperResponseMode: 'prompt_json',
+      recentLocalProjects: <RecentLocalProject>[],
+      allowEditBuiltinSkills: false,
+    );
+
+    test('buildRoleLlmStreamRequest sets x-session-id only for direct API mode', () {
+      final settings = configuredApiSettings();
+      const apiCliConfig = CliAgentsConfigModel(
+        primaryBackend: kCliBackendApi,
+        bookkeeperBackend: kCliBackendApi,
+        primaryCli: CliAgentProfileModel(presetId: 'agy', adapter: kCliAdapterAcp),
+        bookkeeperCli: CliAgentProfileModel(presetId: 'omp', adapter: kCliAdapterAcp),
+      );
+      const cliBothConfig = CliAgentsConfigModel(
+        primaryBackend: kCliBackendCli,
+        bookkeeperBackend: kCliBackendCli,
+        primaryCli: CliAgentProfileModel(
+          presetId: 'agy',
+          adapter: kCliAdapterAcp,
+          model: 'gemini-2.5-pro',
+        ),
+        bookkeeperCli: CliAgentProfileModel(
+          presetId: 'omp',
+          adapter: kCliAdapterAcp,
+          model: 'omp-fast',
+        ),
+      );
+
+      final withSession = buildRoleLlmStreamRequest(
+        requestId: 'r1',
+        settings: settings,
+        cliConfig: apiCliConfig,
+        appDataDir: '/tmp/app-data',
+        isDesktop: true,
+        messages: const <LlmMessage>[LlmMessage(role: 'user', content: 'hi')],
+        sessionId: '  novel:w1:ch1  ',
+      );
+      expect(withSession.extraHeaders, <(String, String)>[
+        ('x-session-id', 'novel:w1:ch1'),
+      ]);
+
+      final withoutSession = buildRoleLlmStreamRequest(
+        requestId: 'r2',
+        settings: settings,
+        cliConfig: apiCliConfig,
+        appDataDir: '/tmp/app-data',
+        isDesktop: true,
+        messages: const <LlmMessage>[LlmMessage(role: 'user', content: 'hi')],
+      );
+      expect(withoutSession.extraHeaders, isEmpty);
+
+      final blankSession = buildRoleLlmStreamRequest(
+        requestId: 'r3',
+        settings: settings,
+        cliConfig: apiCliConfig,
+        appDataDir: '/tmp/app-data',
+        isDesktop: true,
+        messages: const <LlmMessage>[LlmMessage(role: 'user', content: 'hi')],
+        sessionId: '   ',
+      );
+      expect(blankSession.extraHeaders, isEmpty);
+
+      final cliRequest = buildRoleLlmStreamRequest(
+        requestId: 'r4',
+        settings: settings,
+        cliConfig: cliBothConfig,
+        appDataDir: '/tmp/app-data',
+        isDesktop: true,
+        messages: const <LlmMessage>[LlmMessage(role: 'user', content: 'hi')],
+        sessionId: 'novel:w1:ch1',
+      );
+      expect(cliRequest.endpointUrl, 'ygg-cli://primary');
+      expect(cliRequest.extraHeaders, <(String, String)>[
+        ('x-ygg-app-data-dir', '/tmp/app-data'),
+      ]);
+    });
+
+    testWidgets(
+      'PlayPage sends stable and distinct x-session-id headers for primary and bookkeeper in API mode',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1280, 860);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final gw = _FullChainCliGateway()
+          ..nextLlmText = '雾港钟声响起。'
+          ..nextLlmJson = '{"keep":{},"growth":[]}';
+
+        await tester.pumpWidget(
+          _wrap(
+            PlayPage(
+              gateway: gw,
+              appDataDir: '/tmp/app-data',
+              worldId: 'w1',
+              settings: configuredApiSettings(),
+              onSettingsUpdated: (_) {},
+              themeMode: ThemeMode.light,
+              onToggleTheme: () {},
+              initialSession: _samplePlaySession(),
+            ),
+            platform: TargetPlatform.macOS,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('play-input-field')),
+          '走向灯塔',
+        );
+        await tester.tap(find.byKey(const Key('play-send-button')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('play-input-field')),
+          '推开木门',
+        );
+        await tester.tap(find.byKey(const Key('play-send-button')));
+        await tester.pumpAndSettle();
+
+        expect(gw.llmRequests.length, 4);
+        expect(gw.llmRequests[0].endpointUrl, 'https://api.example.com/v1');
+        expect(gw.llmRequests[0].extraHeaders, <(String, String)>[
+          ('x-session-id', 'play:w1:main'),
+        ]);
+        expect(gw.llmRequests[1].extraHeaders, <(String, String)>[
+          ('x-session-id', 'play-bk:w1:main'),
+        ]);
+        expect(gw.llmRequests[2].extraHeaders, <(String, String)>[
+          ('x-session-id', 'play:w1:main'),
+        ]);
+        expect(gw.llmRequests[3].extraHeaders, <(String, String)>[
+          ('x-session-id', 'play-bk:w1:main'),
+        ]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
 }
