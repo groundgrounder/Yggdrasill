@@ -19,11 +19,10 @@ use crate::{
 use super::{
     config::{self, WebDavConfig},
     crypto,
+    pack::{self, PackCodec},
     webdav::{self, WebDav},
     SyncProgress,
 };
-
-const CHECKPOINT_EVERY: usize = 64;
 
 type Manifest = BTreeMap<String, FileEntry>;
 type Index = BTreeMap<String, WorkEntry>;
@@ -36,6 +35,8 @@ struct FileEntry {
     encrypted: bool,
     updated_at: String,
     deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pack: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -413,6 +414,8 @@ struct SyncScope<'a> {
     label: Option<&'a str>,
     base_dir: String,
     aad_prefix: String,
+    pack_aad_prefix: String,
+    slot_for: fn(&str) -> (String, PackCodec),
     validate: fn(&str) -> Result<(), String>,
     is_work: bool,
 }
@@ -426,9 +429,39 @@ impl SyncScope<'_> {
         format!("{}/files/{path}", self.base_dir)
     }
 
+    fn remote_pack(&self, pack_rel: &str) -> String {
+        format!("{}/{pack_rel}", self.base_dir)
+    }
+
+    fn remote_entry_object(&self, path: &str, entry: &FileEntry) -> Result<String, String> {
+        if let Some(pack_rel) = entry.pack.as_deref() {
+            pack::validate_pack_rel(pack_rel)?;
+            Ok(self.remote_pack(pack_rel))
+        } else {
+            Ok(self.remote_file(path))
+        }
+    }
+
     fn aad(&self, path: &str) -> String {
         format!("{}{path}", self.aad_prefix)
     }
+
+    fn pack_aad(&self, pack_rel: &str) -> String {
+        format!("{}{pack_rel}", self.pack_aad_prefix)
+    }
+}
+
+fn validate_manifest_entries(
+    manifest: &Manifest,
+    validate: fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    for (path, entry) in manifest {
+        validate(path)?;
+        if let Some(pack_rel) = entry.pack.as_deref() {
+            pack::validate_pack_rel(pack_rel)?;
+        }
+    }
+    Ok(())
 }
 
 fn emit_progress(
@@ -445,6 +478,18 @@ fn emit_progress(
     });
 }
 
+enum FetchTask {
+    Pack {
+        pack_rel: String,
+        encrypted: bool,
+        entries: Vec<(String, FileEntry)>,
+    },
+    Legacy {
+        path: String,
+        entry: FileEntry,
+    },
+}
+
 async fn prefetch_remote_files(
     dav: &WebDav,
     passphrase: &str,
@@ -452,34 +497,105 @@ async fn prefetch_remote_files(
     items: Vec<(String, FileEntry)>,
     on_progress: &(dyn Fn(SyncProgress) + Send + Sync),
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    let total = items.len() as u32;
+    let mut pack_groups: BTreeMap<String, (bool, Vec<(String, FileEntry)>)> = BTreeMap::new();
+    let mut legacy_items = Vec::new();
+    for (path, entry) in items {
+        if let Some(pack_rel) = entry.pack.clone() {
+            pack::validate_pack_rel(&pack_rel)?;
+            let group = pack_groups
+                .entry(pack_rel)
+                .or_insert_with(|| (entry.encrypted, Vec::new()));
+            if group.0 != entry.encrypted {
+                return Err("sync_remote_pack_invalid".into());
+            }
+            group.1.push((path, entry));
+        } else {
+            legacy_items.push((path, entry));
+        }
+    }
+    let mut tasks = Vec::with_capacity(pack_groups.len() + legacy_items.len());
+    for (pack_rel, (encrypted, entries)) in pack_groups {
+        tasks.push(FetchTask::Pack {
+            pack_rel,
+            encrypted,
+            entries,
+        });
+    }
+    for (path, entry) in legacy_items {
+        tasks.push(FetchTask::Legacy { path, entry });
+    }
+
+    let total = tasks.len() as u32;
     let mut completed = 0u32;
     let mut fetched = BTreeMap::new();
     emit_progress(on_progress, scope, completed, total);
-    let mut st = stream::iter(items.into_iter().map(|(path, entry)| {
-        let remote = scope.remote_file(&path);
-        let aad = scope.aad(&path);
+    let mut st = stream::iter(tasks.into_iter().map(|task| {
         let passphrase = passphrase.to_string();
         async move {
-            let data = dav
-                .get_bytes(&remote)
-                .await?
-                .ok_or("sync_remote_file_missing")?;
-            let plain = check_remote_bytes_async(
-                passphrase,
-                aad,
-                data,
-                entry.encrypted,
-                entry.plain_sha256,
-            )
-            .await?;
-            Ok::<_, String>((path, plain))
+            match task {
+                FetchTask::Pack {
+                    pack_rel,
+                    encrypted,
+                    entries,
+                } => {
+                    let remote = scope.remote_pack(&pack_rel);
+                    let aad = scope.pack_aad(&pack_rel);
+                    let raw = dav
+                        .get_bytes(&remote)
+                        .await?
+                        .ok_or("sync_remote_file_missing")?;
+                    let mut unpacked = pack::decode_remote_pack_async(
+                        raw,
+                        encrypted,
+                        passphrase,
+                        aad,
+                        scope.validate,
+                    )
+                    .await?;
+                    let mut extracted = Vec::with_capacity(entries.len());
+                    for (path, entry) in entries {
+                        let plain = unpacked.remove(&path).ok_or("sync_remote_file_missing")?;
+                        extracted.push((path, entry.plain_sha256, plain));
+                    }
+                    let verified = tokio::task::spawn_blocking(move || {
+                        let mut out = Vec::with_capacity(extracted.len());
+                        for (path, expected, plain) in extracted {
+                            if sha256_bytes_hex(&plain) != expected {
+                                return Err("sync_remote_hash_mismatch".to_string());
+                            }
+                            out.push((path, plain));
+                        }
+                        Ok::<_, String>(out)
+                    })
+                    .await
+                    .map_err(|_| "sync_local_task_failed".to_string())??;
+                    Ok::<_, String>(verified)
+                }
+                FetchTask::Legacy { path, entry } => {
+                    let remote = scope.remote_file(&path);
+                    let aad = scope.aad(&path);
+                    let data = dav
+                        .get_bytes(&remote)
+                        .await?
+                        .ok_or("sync_remote_file_missing")?;
+                    let plain = check_remote_bytes_async(
+                        passphrase,
+                        aad,
+                        data,
+                        entry.encrypted,
+                        entry.plain_sha256,
+                    )
+                    .await?;
+                    Ok(vec![(path, plain)])
+                }
+            }
         }
     }))
     .buffer_unordered(webdav::CONCURRENCY);
     while let Some(res) = st.next().await {
-        let (path, plain) = res?;
-        fetched.insert(path, plain);
+        for (path, plain) in res? {
+            fetched.insert(path, plain);
+        }
         completed += 1;
         emit_progress(on_progress, scope, completed, total);
         dav.renew_lock_if_needed().await?;
@@ -487,106 +603,309 @@ async fn prefetch_remote_files(
     Ok(fetched)
 }
 
-async fn publish_changes(
+struct PackUpload {
+    pack_rel: String,
+    codec: PackCodec,
+    encrypted: bool,
+    files: Files,
+}
+
+struct PackPublishPlan {
+    next_manifest: Manifest,
+    packs_to_upload: Vec<PackUpload>,
+    stale_remote_objects: BTreeSet<String>,
+    is_whole_work_delete: bool,
+}
+
+fn plan_pack_publish(
+    scope: &SyncScope<'_>,
+    current_manifest: &Manifest,
+    resulting: &Hashes,
+    final_files: &Files,
+    scope_encrypted: bool,
+) -> Result<PackPublishPlan, String> {
+    let now = storage::now_iso_utc();
+    let is_whole_work_delete =
+        scope.is_work && !resulting.contains_key("meta.json") && resulting.is_empty();
+    let mut next_manifest = Manifest::new();
+    let mut packs_to_upload = Vec::new();
+    let mut next_active_packs = BTreeSet::new();
+
+    if is_whole_work_delete {
+        let existing_tombstone = current_manifest.len() == 1
+            && current_manifest
+                .get("meta.json")
+                .is_some_and(|e| e.deleted && e.pack.is_none());
+        let meta_entry = if existing_tombstone {
+            current_manifest["meta.json"].clone()
+        } else {
+            FileEntry {
+                plain_sha256: String::new(),
+                encrypted: false,
+                updated_at: now,
+                deleted: true,
+                pack: None,
+            }
+        };
+        next_manifest.insert("meta.json".into(), meta_entry);
+    } else {
+        let mut slots: BTreeMap<String, (PackCodec, Hashes)> = BTreeMap::new();
+        for (path, hash) in resulting {
+            let (slot, codec) = (scope.slot_for)(path);
+            let entry = slots.entry(slot).or_insert_with(|| (codec, Hashes::new()));
+            entry.1.insert(path.clone(), hash.clone());
+        }
+
+        let mut active_by_pack: BTreeMap<&str, usize> = BTreeMap::new();
+        for entry in current_manifest.values() {
+            if !entry.deleted {
+                if let Some(pack_rel) = entry.pack.as_deref() {
+                    *active_by_pack.entry(pack_rel).or_default() += 1;
+                }
+            }
+        }
+
+        for (slot, (codec, slot_hashes)) in slots {
+            let pack_rel = pack::compute_pack_rel(&slot, scope_encrypted, &slot_hashes);
+            let slot_already_packed = slot_hashes.iter().all(|(path, hash)| {
+                active(current_manifest.get(path)).is_some_and(|entry| {
+                    entry.plain_sha256 == *hash
+                        && entry.encrypted == scope_encrypted
+                        && entry.pack.as_deref() == Some(pack_rel.as_str())
+                })
+            }) && active_by_pack
+                .get(pack_rel.as_str())
+                .is_some_and(|count| *count == slot_hashes.len());
+
+            if slot_already_packed {
+                for path in slot_hashes.keys() {
+                    next_manifest.insert(path.clone(), current_manifest[path].clone());
+                }
+            } else {
+                let mut pack_files = Files::new();
+                for (path, hash) in &slot_hashes {
+                    let bytes = final_files
+                        .get(path)
+                        .ok_or("sync_local_read_failed")?
+                        .clone();
+                    pack_files.insert(path.clone(), bytes);
+                    let updated_at = active(current_manifest.get(path))
+                        .filter(|prev| {
+                            prev.plain_sha256 == *hash && prev.encrypted == scope_encrypted
+                        })
+                        .map(|prev| prev.updated_at.clone())
+                        .unwrap_or_else(|| now.clone());
+                    next_manifest.insert(
+                        path.clone(),
+                        FileEntry {
+                            plain_sha256: hash.clone(),
+                            encrypted: scope_encrypted,
+                            updated_at,
+                            deleted: false,
+                            pack: Some(pack_rel.clone()),
+                        },
+                    );
+                }
+                packs_to_upload.push(PackUpload {
+                    pack_rel: pack_rel.clone(),
+                    codec,
+                    encrypted: scope_encrypted,
+                    files: pack_files,
+                });
+            }
+            next_active_packs.insert(pack_rel);
+        }
+
+        for (path, old_entry) in current_manifest {
+            if resulting.contains_key(path) {
+                continue;
+            }
+            if old_entry.deleted && old_entry.pack.is_none() {
+                next_manifest.insert(path.clone(), old_entry.clone());
+            } else {
+                next_manifest.insert(
+                    path.clone(),
+                    FileEntry {
+                        plain_sha256: String::new(),
+                        encrypted: false,
+                        updated_at: now.clone(),
+                        deleted: true,
+                        pack: None,
+                    },
+                );
+            }
+        }
+    }
+
+    let mut stale_remote_objects = BTreeSet::new();
+    for (old_path, old_entry) in current_manifest {
+        if old_entry.deleted {
+            continue;
+        }
+        if let Some(old_pack) = old_entry.pack.as_deref() {
+            if !next_active_packs.contains(old_pack) {
+                stale_remote_objects.insert(scope.remote_pack(old_pack));
+            }
+        } else {
+            stale_remote_objects.insert(scope.remote_file(old_path));
+        }
+    }
+
+    Ok(PackPublishPlan {
+        next_manifest,
+        packs_to_upload,
+        stale_remote_objects,
+        is_whole_work_delete,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn publish_packs(
     dav: &mut WebDav,
     passphrase: &str,
     report: &mut SyncRunReport,
     scope: &SyncScope<'_>,
     manifest: &mut Manifest,
-    mut changes: Vec<RemoteChange>,
+    mut plan: PackPublishPlan,
+    logical_uploads: u32,
+    logical_deletes: u32,
     on_progress: &(dyn Fn(SyncProgress) + Send + Sync),
 ) -> Result<(), String> {
-    let total = changes.len() as u32;
+    let manifest_changed = plan.next_manifest != *manifest;
+    if plan.packs_to_upload.is_empty() && !manifest_changed && plan.stale_remote_objects.is_empty()
+    {
+        return Ok(());
+    }
+
+    let old_meta_remote = if plan.is_whole_work_delete {
+        match active(manifest.get("meta.json")) {
+            Some(entry) => {
+                let remote = scope.remote_entry_object("meta.json", entry)?;
+                plan.stale_remote_objects.remove(&remote);
+                Some(remote)
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
+
+    let total = (usize::from(old_meta_remote.is_some())
+        + plan.packs_to_upload.len()
+        + plan.stale_remote_objects.len()) as u32;
     let mut completed = 0u32;
-    let mut since_checkpoint = 0usize;
 
     let mut dirs = BTreeSet::new();
     dirs.insert(scope.base_dir.clone());
-    for change in &changes {
-        if change.bytes.is_some() {
-            let target = scope.remote_file(&change.path);
-            let parent = target.rsplit_once('/').ok_or("sync_remote_path_invalid")?.0;
-            dirs.insert(parent.to_string());
-        }
+    if !plan.packs_to_upload.is_empty() {
+        dirs.insert(format!("{}/packs", scope.base_dir));
     }
     dav.ensure_dirs(dirs).await?;
 
-    let pending = Pending {
-        entries: changes
-            .iter()
-            .map(|change| (change.path.clone(), change.entry.clone()))
-            .collect(),
-    };
     let pending_path = scope.meta_path("pending.json");
     let manifest_path = scope.meta_path("manifest.json");
-    dav.put_json(&pending_path, &pending).await?;
-    emit_progress(on_progress, scope, completed, total);
-
-    // 整部作品删除时必须先单独完成 DELETE meta.json 并落入 manifest，防止中途断网后留下残缺作品
-    if scope.is_work {
-        if let Some(meta_idx) = changes
-            .iter()
-            .position(|change| change.path == "meta.json" && change.entry.deleted)
-        {
-            let meta_change = changes.remove(meta_idx);
-            dav.delete(&scope.remote_file(&meta_change.path)).await?;
-            report.deleted += 1;
-            manifest.insert(meta_change.path, meta_change.entry);
-            completed += 1;
-            since_checkpoint += 1;
-            emit_progress(on_progress, scope, completed, total);
-            dav.renew_lock_if_needed().await?;
-        }
+    let wrote_pending = manifest_changed || !plan.packs_to_upload.is_empty();
+    if wrote_pending {
+        let pending = Pending {
+            entries: plan
+                .next_manifest
+                .iter()
+                .filter(|(path, entry)| manifest.get(*path) != Some(*entry))
+                .map(|(path, entry)| (path.clone(), entry.clone()))
+                .collect(),
+        };
+        dav.put_json(&pending_path, &pending).await?;
+    }
+    if total > 0 {
+        emit_progress(on_progress, scope, completed, total);
     }
 
-    {
+    // 整部作品删除时须在提交 manifest 墓碑前先单独 DELETE 旧 meta 对象，防止中断后留下可复活作品
+    if let Some(meta_remote) = old_meta_remote {
+        if dav.is_cancelled() {
+            return Err("sync_cancelled".into());
+        }
+        dav.delete(&meta_remote).await?;
+        completed += 1;
+        emit_progress(on_progress, scope, completed, total);
+        dav.renew_lock_if_needed().await?;
+    }
+
+    if !plan.packs_to_upload.is_empty() {
         let dav_ref: &WebDav = dav;
-        let mut st = stream::iter(changes.into_iter().map(|change| {
-            let target = scope.remote_file(&change.path);
-            let aad = scope.aad(&change.path);
+        let mut st = stream::iter(plan.packs_to_upload.into_iter().map(|upload| {
+            let target = scope.remote_pack(&upload.pack_rel);
+            let aad = scope.pack_aad(&upload.pack_rel);
             let passphrase = passphrase.to_string();
             async move {
                 if dav_ref.is_cancelled() {
                     return Err("sync_cancelled".to_string());
                 }
-                if let Some(bytes) = change.bytes {
-                    let content = if change.entry.encrypted {
-                        serde_json::to_vec(&crypto::encrypt_async(passphrase, aad, bytes).await?)
-                            .map_err(|_| "sync_remote_json_invalid")?
-                    } else {
-                        bytes
-                    };
-                    dav_ref.put_bytes(&target, content).await?;
-                    Ok::<_, String>((change.path, change.entry, true))
-                } else {
-                    dav_ref.delete(&target).await?;
-                    Ok((change.path, change.entry, false))
-                }
+                let content = pack::encode_remote_pack_async(
+                    upload.codec,
+                    upload.files,
+                    upload.encrypted,
+                    passphrase,
+                    aad,
+                )
+                .await?;
+                dav_ref.put_bytes(&target, content).await
             }
         }))
         .buffer_unordered(webdav::CONCURRENCY);
-
         while let Some(res) = st.next().await {
-            let (path, entry, was_upload) = res?;
-            if was_upload {
-                report.uploaded += 1;
-            } else {
-                report.deleted += 1;
-            }
-            manifest.insert(path, entry);
+            res?;
             completed += 1;
-            since_checkpoint += 1;
             emit_progress(on_progress, scope, completed, total);
-            if since_checkpoint >= CHECKPOINT_EVERY && completed < total {
-                dav_ref.put_json(&manifest_path, manifest).await?;
-                since_checkpoint = 0;
-            }
             dav_ref.renew_lock_if_needed().await?;
         }
     }
 
-    dav.put_json(&manifest_path, manifest).await?;
-    dav.delete(&pending_path).await
+    if manifest_changed {
+        dav.put_json(&manifest_path, &plan.next_manifest).await?;
+        *manifest = plan.next_manifest;
+        report.uploaded += logical_uploads;
+        report.deleted += logical_deletes;
+    }
+    if wrote_pending {
+        dav.delete(&pending_path).await?;
+    }
+
+    if !plan.stale_remote_objects.is_empty() {
+        let dav_ref: &WebDav = dav;
+        let mut st = stream::iter(
+            plan.stale_remote_objects
+                .into_iter()
+                .map(|target| async move {
+                    if dav_ref.is_cancelled() {
+                        return Err("sync_cancelled".to_string());
+                    }
+                    dav_ref.delete(&target).await
+                }),
+        )
+        .buffer_unordered(webdav::CONCURRENCY);
+        while let Some(res) = st.next().await {
+            res?;
+            completed += 1;
+            emit_progress(on_progress, scope, completed, total);
+            dav_ref.renew_lock_if_needed().await?;
+        }
+    }
+    Ok(())
+}
+
+enum RecoveryTask {
+    Pack {
+        pack_rel: String,
+        encrypted: bool,
+        manifest_refs_pack: bool,
+        items: Vec<(String, FileEntry)>,
+    },
+    Legacy {
+        path: String,
+        next: FileEntry,
+        prev: Option<FileEntry>,
+    },
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -601,117 +920,257 @@ async fn recover_pending_entries(
     baseline: &Hashes,
     on_progress: &(dyn Fn(SyncProgress) + Send + Sync),
 ) -> Result<(), String> {
-    for path in entries.keys() {
-        (scope.validate)(path)?;
-    }
-    let remaining: Vec<(String, FileEntry, Option<FileEntry>)> = entries
-        .into_iter()
-        .filter(|(path, next)| manifest.get(path) != Some(next))
-        .map(|(path, next)| {
+    validate_manifest_entries(&entries, scope.validate)?;
+    let mut pack_groups: BTreeMap<String, (bool, Vec<(String, FileEntry)>)> = BTreeMap::new();
+    let mut legacy_items = Vec::new();
+    for (path, next) in entries {
+        if manifest.get(&path) == Some(&next) {
+            continue;
+        }
+        if let Some(pack_rel) = next.pack.clone() {
+            let group = pack_groups
+                .entry(pack_rel)
+                .or_insert_with(|| (next.encrypted, Vec::new()));
+            if group.0 != next.encrypted {
+                return Err("sync_remote_pack_invalid".into());
+            }
+            group.1.push((path, next));
+        } else {
             let prev = manifest.get(&path).cloned();
-            (path, next, prev)
-        })
-        .collect();
-    let total = remaining.len() as u32;
+            legacy_items.push((path, next, prev));
+        }
+    }
+
+    let mut tasks = Vec::with_capacity(pack_groups.len() + legacy_items.len());
+    for (pack_rel, (encrypted, items)) in pack_groups {
+        let manifest_refs_pack = manifest
+            .values()
+            .any(|entry| !entry.deleted && entry.pack.as_deref() == Some(pack_rel.as_str()));
+        tasks.push(RecoveryTask::Pack {
+            pack_rel,
+            encrypted,
+            manifest_refs_pack,
+            items,
+        });
+    }
+    for (path, next, prev) in legacy_items {
+        tasks.push(RecoveryTask::Legacy { path, next, prev });
+    }
+
+    let total = tasks.len() as u32;
     let mut completed = 0u32;
     if total > 0 {
         emit_progress(on_progress, scope, completed, total);
     }
+    let prev_pack_cache: tokio::sync::Mutex<BTreeMap<String, Option<Files>>> =
+        tokio::sync::Mutex::new(BTreeMap::new());
+    let prev_pack_cache_ref = &prev_pack_cache;
 
-    let mut st = stream::iter(remaining.into_iter().map(|(path, next, prev)| {
-        let remote = scope.remote_file(&path);
-        let aad = scope.aad(&path);
+    let mut st = stream::iter(tasks.into_iter().map(|task| {
         let passphrase = passphrase.to_string();
         async move {
             if dav.is_cancelled() {
                 return Err("sync_cancelled".to_string());
             }
-            let bytes = dav.get_bytes(&remote).await?;
-            let next_matched = match (bytes.as_deref(), active(Some(&next))) {
-                (None, None) => true,
-                (Some(raw), Some(entry)) => check_remote_bytes_async(
-                    passphrase.clone(),
-                    aad.clone(),
-                    raw.to_vec(),
-                    entry.encrypted,
-                    entry.plain_sha256.clone(),
-                )
-                .await
-                .is_ok(),
-                _ => false,
-            };
-            if next_matched {
-                return Ok::<_, String>(Some((path, next)));
-            }
-            let prev_matched = match (bytes.as_deref(), active(prev.as_ref())) {
-                (None, None) => true,
-                (Some(raw), Some(entry)) => check_remote_bytes_async(
-                    passphrase.clone(),
-                    aad.clone(),
-                    raw.to_vec(),
-                    entry.encrypted,
-                    entry.plain_sha256.clone(),
-                )
-                .await
-                .is_ok(),
-                _ => false,
-            };
-            if prev_matched {
-                return Ok(None);
-            }
-            if !next.deleted {
-                if active(prev.as_ref()).is_none() {
-                    if bytes.is_some() {
-                        dav.delete(&remote).await?;
-                    }
-                    return Ok(None);
-                }
-                if let Some(local_raw) = local_files.get(&path) {
-                    let payload = local_raw.clone();
-                    let hash_input = payload.clone();
-                    let local_sha =
-                        tokio::task::spawn_blocking(move || sha256_bytes_hex(&hash_input))
-                            .await
-                            .map_err(|_| "sync_local_task_failed".to_string())?;
-                    let content = if next.encrypted {
-                        serde_json::to_vec(&crypto::encrypt_async(passphrase, aad, payload).await?)
-                            .map_err(|_| "sync_remote_json_invalid")?
-                    } else {
-                        payload
+            match task {
+                RecoveryTask::Pack {
+                    pack_rel,
+                    encrypted,
+                    manifest_refs_pack,
+                    items,
+                } => {
+                    let remote = scope.remote_pack(&pack_rel);
+                    let aad = scope.pack_aad(&pack_rel);
+                    let bytes = dav.get_bytes(&remote).await?;
+                    let group_matched = match bytes.clone() {
+                        Some(raw) => match pack::decode_remote_pack_async(
+                            raw,
+                            encrypted,
+                            passphrase,
+                            aad,
+                            scope.validate,
+                        )
+                        .await
+                        {
+                            Ok(unpacked) => {
+                                if items.iter().any(|(_, next)| next.deleted) {
+                                    false
+                                } else {
+                                    let checks: Vec<(String, Option<Vec<u8>>)> = items
+                                        .iter()
+                                        .map(|(path, next)| {
+                                            (next.plain_sha256.clone(), unpacked.get(path).cloned())
+                                        })
+                                        .collect();
+                                    tokio::task::spawn_blocking(move || {
+                                        checks.into_iter().all(|(expected, data)| {
+                                            data.is_some_and(|plain| {
+                                                sha256_bytes_hex(&plain) == expected
+                                            })
+                                        })
+                                    })
+                                    .await
+                                    .map_err(|_| "sync_local_task_failed".to_string())?
+                                }
+                            }
+                            Err(_) => false,
+                        },
+                        None => false,
                     };
-                    dav.put_bytes(&remote, content).await?;
-                    return Ok(Some((
-                        path,
-                        FileEntry {
-                            plain_sha256: local_sha,
-                            encrypted: next.encrypted,
-                            updated_at: storage::now_iso_utc(),
-                            deleted: false,
-                        },
-                    )));
-                }
-                if baseline.contains_key(&path) {
-                    if bytes.is_some() {
-                        dav.delete(&remote).await?;
+                    if group_matched {
+                        return Ok::<_, String>(items);
                     }
-                    return Ok(Some((
-                        path,
-                        FileEntry {
-                            plain_sha256: String::new(),
-                            encrypted: false,
-                            updated_at: storage::now_iso_utc(),
-                            deleted: true,
-                        },
-                    )));
+                    if !manifest_refs_pack {
+                        if bytes.is_some() {
+                            dav.delete(&remote).await?;
+                        }
+                        return Ok(Vec::new());
+                    }
+                    let recoverable = items.iter().all(|(path, _)| {
+                        local_files.contains_key(path) || baseline.contains_key(path)
+                    });
+                    if recoverable {
+                        Ok(Vec::new())
+                    } else {
+                        Err("sync_remote_hash_mismatch".into())
+                    }
+                }
+                RecoveryTask::Legacy { path, next, prev } => {
+                    let remote = scope.remote_file(&path);
+                    let aad = scope.aad(&path);
+                    let bytes = dav.get_bytes(&remote).await?;
+                    let next_matched = match (bytes.as_deref(), active(Some(&next))) {
+                        (None, None) => true,
+                        (Some(raw), Some(entry)) => check_remote_bytes_async(
+                            passphrase.clone(),
+                            aad.clone(),
+                            raw.to_vec(),
+                            entry.encrypted,
+                            entry.plain_sha256.clone(),
+                        )
+                        .await
+                        .is_ok(),
+                        _ => false,
+                    };
+                    if next_matched {
+                        return Ok(vec![(path, next)]);
+                    }
+                    let prev_matched = match active(prev.as_ref()) {
+                        None => bytes.is_none(),
+                        Some(entry) => {
+                            if let Some(prev_pack) = entry.pack.as_deref() {
+                                let cached = {
+                                    let mut cache = prev_pack_cache_ref.lock().await;
+                                    if let Some(existing) = cache.get(prev_pack) {
+                                        existing.clone()
+                                    } else {
+                                        let loaded = match dav
+                                            .get_bytes(&scope.remote_pack(prev_pack))
+                                            .await?
+                                        {
+                                            Some(raw) => pack::decode_remote_pack_async(
+                                                raw,
+                                                entry.encrypted,
+                                                passphrase.clone(),
+                                                scope.pack_aad(prev_pack),
+                                                scope.validate,
+                                            )
+                                            .await
+                                            .ok(),
+                                            None => None,
+                                        };
+                                        cache.insert(prev_pack.to_string(), loaded.clone());
+                                        loaded
+                                    }
+                                };
+                                match cached.and_then(|mut files| files.remove(&path)) {
+                                    Some(plain) => {
+                                        let expected = entry.plain_sha256.clone();
+                                        tokio::task::spawn_blocking(move || {
+                                            sha256_bytes_hex(&plain) == expected
+                                        })
+                                        .await
+                                        .map_err(|_| "sync_local_task_failed".to_string())?
+                                    }
+                                    None => false,
+                                }
+                            } else if let Some(raw) = bytes.as_deref() {
+                                check_remote_bytes_async(
+                                    passphrase.clone(),
+                                    aad.clone(),
+                                    raw.to_vec(),
+                                    entry.encrypted,
+                                    entry.plain_sha256.clone(),
+                                )
+                                .await
+                                .is_ok()
+                            } else {
+                                false
+                            }
+                        }
+                    };
+                    if prev_matched {
+                        return Ok(Vec::new());
+                    }
+                    if !next.deleted {
+                        if active(prev.as_ref()).is_none() {
+                            if bytes.is_some() {
+                                dav.delete(&remote).await?;
+                            }
+                            return Ok(Vec::new());
+                        }
+                        if let Some(local_raw) = local_files.get(&path) {
+                            let payload = local_raw.clone();
+                            let hash_input = payload.clone();
+                            let local_sha =
+                                tokio::task::spawn_blocking(move || sha256_bytes_hex(&hash_input))
+                                    .await
+                                    .map_err(|_| "sync_local_task_failed".to_string())?;
+                            let content = if next.encrypted {
+                                serde_json::to_vec(
+                                    &crypto::encrypt_async(passphrase, aad, payload).await?,
+                                )
+                                .map_err(|_| "sync_remote_json_invalid")?
+                            } else {
+                                payload
+                            };
+                            dav.put_bytes(&remote, content).await?;
+                            return Ok(vec![(
+                                path,
+                                FileEntry {
+                                    plain_sha256: local_sha,
+                                    encrypted: next.encrypted,
+                                    updated_at: storage::now_iso_utc(),
+                                    deleted: false,
+                                    pack: None,
+                                },
+                            )]);
+                        }
+                        if baseline.contains_key(&path) {
+                            if bytes.is_some() {
+                                dav.delete(&remote).await?;
+                            }
+                            return Ok(vec![(
+                                path,
+                                FileEntry {
+                                    plain_sha256: String::new(),
+                                    encrypted: false,
+                                    updated_at: storage::now_iso_utc(),
+                                    deleted: true,
+                                    pack: None,
+                                },
+                            )]);
+                        }
+                    }
+                    Err("sync_remote_hash_mismatch".into())
                 }
             }
-            Err("sync_remote_hash_mismatch".into())
         }
     }))
     .buffer_unordered(webdav::CONCURRENCY);
 
     while let Some(res) = st.next().await {
-        if let Some((path, next)) = res? {
+        for (path, next) in res? {
             manifest.insert(path, next);
         }
         completed += 1;
@@ -740,12 +1199,6 @@ struct Pending {
     entries: Manifest,
 }
 
-struct RemoteChange {
-    path: String,
-    entry: FileEntry,
-    bytes: Option<Vec<u8>>,
-}
-
 impl WorkSync<'_> {
     fn scope<'a>(&self, label: Option<&'a str>) -> SyncScope<'a> {
         SyncScope {
@@ -753,6 +1206,8 @@ impl WorkSync<'_> {
             label,
             base_dir: format!("works/{}", self.id),
             aad_prefix: format!("{}:{}/", crypto::WORK_FILE, self.id),
+            pack_aad_prefix: format!("{}:{}/", crypto::WORK_PACK, self.id),
+            slot_for: pack::work_slot_for_path,
             validate: validate_path,
             is_work: true,
         }
@@ -814,6 +1269,7 @@ impl WorkSync<'_> {
                     encrypted: false,
                     updated_at: now.clone(),
                     deleted: true,
+                    pack: None,
                 },
             );
             self.dav
@@ -881,9 +1337,7 @@ impl WorkSync<'_> {
         } else {
             Manifest::new()
         };
-        for path in manifest.keys() {
-            validate_path(path)?;
-        }
+        validate_manifest_entries(&manifest, validate_path)?;
         if self.index_entry.is_some() {
             if !have_local && files.is_empty() {
                 let pending = self
@@ -891,9 +1345,7 @@ impl WorkSync<'_> {
                     .get_json::<Pending>(&self.work_path("pending.json"))
                     .await?;
                 if let Some(pending) = &pending {
-                    for path in pending.entries.keys() {
-                        validate_path(path)?;
-                    }
+                    validate_manifest_entries(&pending.entries, validate_path)?;
                 }
                 // 情形 1：无基线本地主动删作，直接清理远端残余并写入删除墓碑
                 if self.locally_deleted && !had_world {
@@ -902,31 +1354,14 @@ impl WorkSync<'_> {
                         .await;
                 }
                 // 情形 2：远端从未提交有效 meta.json 的断传半成品，跳过大文件 GET 风暴直接清理
-                if active(manifest.get("meta.json")).is_none() {
-                    let meta_valid = if let Some(meta_entry) = pending
-                        .as_ref()
-                        .and_then(|p| active(p.entries.get("meta.json")))
-                    {
-                        match self.dav.get_bytes(&self.remote_file("meta.json")).await? {
-                            Some(raw) => check_remote_bytes_async(
-                                self.config.passphrase.clone(),
-                                scope.aad("meta.json"),
-                                raw,
-                                meta_entry.encrypted,
-                                meta_entry.plain_sha256.clone(),
-                            )
-                            .await
-                            .is_ok(),
-                            None => false,
-                        }
-                    } else {
-                        false
-                    };
-                    if !meta_valid {
-                        return self
-                            .purge_remote_work(&scope, &title, &manifest, pending.as_ref())
-                            .await;
-                    }
+                if active(manifest.get("meta.json")).is_none()
+                    && !self
+                        .has_uploaded_pending_meta(&scope, pending.as_ref())
+                        .await?
+                {
+                    return self
+                        .purge_remote_work(&scope, &title, &manifest, pending.as_ref())
+                        .await;
                 }
                 self.recover_pending_loaded(&scope, &mut manifest, &files, base, pending)
                     .await?;
@@ -939,7 +1374,8 @@ impl WorkSync<'_> {
             self.dav.note_file_parent(&self.work_path("manifest.json"));
             for (path, entry) in &manifest {
                 if !entry.deleted {
-                    self.dav.note_file_parent(&self.remote_file(path));
+                    self.dav
+                        .note_file_parent(&scope.remote_entry_object(path, entry)?);
                 }
             }
         }
@@ -986,6 +1422,11 @@ impl WorkSync<'_> {
             || manifest
                 .values()
                 .any(|entry| !entry.deleted && entry.encrypted);
+        let scope_encrypted = if self.config.encrypt_works {
+            true
+        } else {
+            self.encryption_change.unwrap_or(inherited_encryption)
+        };
 
         let mut to_fetch = Vec::new();
         for path in &paths {
@@ -1013,8 +1454,10 @@ impl WorkSync<'_> {
             .await?
         };
 
-        let mut changes = Vec::new();
-        let mut copies = BTreeMap::new();
+        let mut final_files = files.clone();
+        let mut logical_upload_paths = BTreeSet::new();
+        let mut logical_delete_paths = BTreeSet::new();
+        let mut copies = BTreeSet::new();
         let mut resulting = local.clone();
         let touched = local != remote;
         for path in paths {
@@ -1026,14 +1469,7 @@ impl WorkSync<'_> {
             let b = effective_base.get(&path).map(String::as_str);
             let remote_entry = active(manifest.get(&path));
             let action = compare(l, b, r);
-            let should_encrypt = if self.config.encrypt_works {
-                true
-            } else {
-                self.encryption_change.unwrap_or_else(|| {
-                    remote_entry.map_or(inherited_encryption, |entry| entry.encrypted)
-                })
-            };
-            let reencrypt = remote_entry.is_some_and(|entry| entry.encrypted != should_encrypt);
+            let reencrypt = remote_entry.is_some_and(|entry| entry.encrypted != scope_encrypted);
             if action == Action::Equal && !reencrypt && path != "meta.json" {
                 continue;
             }
@@ -1073,22 +1509,12 @@ impl WorkSync<'_> {
                     .map_err(|_| "sync_local_task_failed".to_string())??;
                     let prior = active(manifest.get(&candidate));
                     if prior.is_none_or(|entry| {
-                        entry.plain_sha256 != hash || entry.encrypted != should_encrypt
+                        entry.plain_sha256 != hash || entry.encrypted != scope_encrypted
                     }) {
-                        copies.insert(
-                            candidate.clone(),
-                            RemoteChange {
-                                path: candidate.clone(),
-                                entry: FileEntry {
-                                    plain_sha256: hash.clone(),
-                                    encrypted: should_encrypt,
-                                    updated_at: storage::now_iso_utc(),
-                                    deleted: false,
-                                },
-                                bytes: Some(copy),
-                            },
-                        );
+                        logical_upload_paths.insert(candidate.clone());
+                        copies.insert(candidate.clone());
                     }
+                    final_files.insert(candidate.clone(), copy);
                     resulting.insert(candidate.clone(), hash);
                     self.report.conflicts.push(SyncConflict {
                         work_id: Some(self.id.into()),
@@ -1145,23 +1571,26 @@ impl WorkSync<'_> {
                 .map_err(|_| "sync_local_task_failed".to_string())??;
                 if let Some(hash) = &next_hash {
                     resulting.insert(path.clone(), hash.clone());
+                    if let Some(data) = bytes.clone() {
+                        final_files.insert(path.clone(), data);
+                    }
                     self.report.downloaded += 1;
                 } else {
                     resulting.remove(&path);
+                    final_files.remove(&path);
                     self.report.deleted += 1;
                 }
+            } else if let Some(data) = bytes.clone() {
+                final_files.insert(path.clone(), data);
             }
-            if r != next_hash.as_deref() || bytes.is_some() && reencrypt {
-                changes.push(RemoteChange {
-                    path,
-                    entry: FileEntry {
-                        deleted: bytes.is_none(),
-                        plain_sha256: next_hash.unwrap_or_default(),
-                        encrypted: should_encrypt && bytes.is_some(),
-                        updated_at: storage::now_iso_utc(),
-                    },
-                    bytes,
-                });
+            if !copies.contains(&path)
+                && (r != next_hash.as_deref() || bytes.is_some() && reencrypt)
+            {
+                if bytes.is_some() {
+                    logical_upload_paths.insert(path);
+                } else if remote_entry.is_some() {
+                    logical_delete_paths.insert(path);
+                }
             }
         }
 
@@ -1184,22 +1613,27 @@ impl WorkSync<'_> {
             self.dav.put_json("index.json", index).await?;
             self.index_entry = Some(entry);
         }
-        changes.retain(|change| !copies.contains_key(&change.path));
-        let changes = copies.into_values().chain(changes).collect::<Vec<_>>();
-        if !changes.is_empty() {
-            let publish_label = (!title.is_empty()).then_some(title.as_str());
-            let publish_scope = self.scope(publish_label);
-            publish_changes(
-                self.dav,
-                &self.config.passphrase,
-                self.report,
-                &publish_scope,
-                &mut manifest,
-                changes,
-                self.on_progress,
-            )
-            .await?;
-        }
+        let publish_label = (!title.is_empty()).then_some(title.as_str());
+        let publish_scope = self.scope(publish_label);
+        let plan = plan_pack_publish(
+            &publish_scope,
+            &manifest,
+            &resulting,
+            &final_files,
+            scope_encrypted,
+        )?;
+        publish_packs(
+            self.dav,
+            &self.config.passphrase,
+            self.report,
+            &publish_scope,
+            &mut manifest,
+            plan,
+            logical_upload_paths.len() as u32,
+            logical_delete_paths.len() as u32,
+            self.on_progress,
+        )
+        .await?;
         let entry = self.index_entry.as_ref().map(|entry| {
             if entry.title == title && entry.deleted == deleted && !touched {
                 entry.clone()
@@ -1217,6 +1651,56 @@ impl WorkSync<'_> {
         Ok((entry, resulting))
     }
 
+    async fn has_uploaded_pending_meta(
+        &self,
+        scope: &SyncScope<'_>,
+        pending: Option<&Pending>,
+    ) -> Result<bool, String> {
+        let Some(meta_entry) = pending
+            .as_ref()
+            .and_then(|p| active(p.entries.get("meta.json")))
+        else {
+            return Ok(false);
+        };
+        if let Some(pack_rel) = meta_entry.pack.as_deref() {
+            pack::validate_pack_rel(pack_rel)?;
+            let Some(raw) = self.dav.get_bytes(&scope.remote_pack(pack_rel)).await? else {
+                return Ok(false);
+            };
+            let Ok(mut unpacked) = pack::decode_remote_pack_async(
+                raw,
+                meta_entry.encrypted,
+                self.config.passphrase.clone(),
+                scope.pack_aad(pack_rel),
+                scope.validate,
+            )
+            .await
+            else {
+                return Ok(false);
+            };
+            let Some(plain) = unpacked.remove("meta.json") else {
+                return Ok(false);
+            };
+            let expected = meta_entry.plain_sha256.clone();
+            tokio::task::spawn_blocking(move || sha256_bytes_hex(&plain) == expected)
+                .await
+                .map_err(|_| "sync_local_task_failed".to_string())
+        } else {
+            match self.dav.get_bytes(&self.remote_file("meta.json")).await? {
+                Some(raw) => Ok(check_remote_bytes_async(
+                    self.config.passphrase.clone(),
+                    scope.aad("meta.json"),
+                    raw,
+                    meta_entry.encrypted,
+                    meta_entry.plain_sha256.clone(),
+                )
+                .await
+                .is_ok()),
+                None => Ok(false),
+            }
+        }
+    }
+
     async fn purge_remote_work(
         &mut self,
         scope: &SyncScope<'_>,
@@ -1224,31 +1708,40 @@ impl WorkSync<'_> {
         manifest: &Manifest,
         pending: Option<&Pending>,
     ) -> Result<(Option<WorkEntry>, Hashes), String> {
-        let mut paths: BTreeSet<String> = manifest
+        let mut meta_targets = BTreeSet::new();
+        let mut targets = BTreeSet::new();
+        for (path, entry) in manifest
             .iter()
             .chain(pending.into_iter().flat_map(|p| p.entries.iter()))
-            .filter(|(_, entry)| !entry.deleted)
-            .map(|(path, _)| path.clone())
-            .collect();
-        let total = paths.len() as u32;
+        {
+            if entry.deleted {
+                continue;
+            }
+            let remote = scope.remote_entry_object(path, entry)?;
+            if path == "meta.json" {
+                meta_targets.insert(remote);
+            } else {
+                targets.insert(remote);
+            }
+        }
+        for meta_remote in &meta_targets {
+            targets.remove(meta_remote);
+        }
+        let total = (meta_targets.len() + targets.len()) as u32;
         let mut completed = 0u32;
         if total > 0 {
             emit_progress(self.on_progress, scope, completed, total);
         }
-        if paths.remove("meta.json") {
+        for meta_remote in meta_targets {
             if self.dav.is_cancelled() {
                 return Err("sync_cancelled".into());
             }
-            self.dav.delete(&self.remote_file("meta.json")).await?;
+            self.dav.delete(&meta_remote).await?;
             completed += 1;
             self.report.deleted += 1;
             emit_progress(self.on_progress, scope, completed, total);
             self.dav.renew_lock_if_needed().await?;
         }
-        let targets: Vec<String> = paths
-            .into_iter()
-            .map(|path| self.remote_file(&path))
-            .collect();
         {
             let dav_ref: &WebDav = self.dav;
             let mut st = stream::iter(targets.into_iter().map(|target| async move {
@@ -1275,6 +1768,7 @@ impl WorkSync<'_> {
                 encrypted: false,
                 updated_at: now.clone(),
                 deleted: true,
+                pack: None,
             },
         );
         if !manifest.is_empty() || pending.is_some() {
@@ -1326,37 +1820,74 @@ impl WorkSync<'_> {
         let Some(pending) = pending else {
             return Ok(());
         };
-        for path in pending.entries.keys() {
-            validate_path(path)?;
-        }
+        validate_manifest_entries(&pending.entries, validate_path)?;
         if pending
             .entries
             .get("meta.json")
             .is_some_and(|entry| entry.deleted)
         {
-            let mut any_deleted_missing = self
-                .dav
-                .get_bytes(&self.remote_file("meta.json"))
-                .await?
-                .is_none();
+            let meta_remote = match manifest.get("meta.json") {
+                Some(entry) if !entry.deleted => scope.remote_entry_object("meta.json", entry)?,
+                _ => self.remote_file("meta.json"),
+            };
+            let mut to_delete = BTreeSet::new();
+            for (path, entry) in manifest.iter() {
+                if !entry.deleted {
+                    to_delete.insert(scope.remote_entry_object(path, entry)?);
+                }
+            }
+            for (path, next) in &pending.entries {
+                if next.deleted {
+                    let remote = match manifest.get(path) {
+                        Some(prev) if !prev.deleted => scope.remote_entry_object(path, prev)?,
+                        _ => scope.remote_entry_object(path, next)?,
+                    };
+                    to_delete.insert(remote);
+                }
+            }
+            let mut any_deleted_missing = self.dav.get_bytes(&meta_remote).await?.is_none();
             if !any_deleted_missing {
-                for (path, next) in &pending.entries {
-                    if next.deleted && self.dav.get_bytes(&self.remote_file(path)).await?.is_none()
-                    {
+                for remote in &to_delete {
+                    if remote != &meta_remote && self.dav.get_bytes(remote).await?.is_none() {
                         any_deleted_missing = true;
                         break;
                     }
                 }
             }
             if any_deleted_missing {
-                let mut ordered: Vec<_> = pending.entries.into_iter().collect();
-                ordered.sort_by_key(|(path, _)| path != "meta.json");
-                for (path, next) in ordered {
-                    if next.deleted {
-                        self.dav.delete(&self.remote_file(&path)).await?;
-                        manifest.insert(path, next);
+                to_delete.remove(&meta_remote);
+                self.dav.delete(&meta_remote).await?;
+                {
+                    let dav_ref: &WebDav = self.dav;
+                    let mut st = stream::iter(to_delete.into_iter().map(|remote| async move {
+                        if dav_ref.is_cancelled() {
+                            return Err("sync_cancelled".to_string());
+                        }
+                        dav_ref.delete(&remote).await
+                    }))
+                    .buffer_unordered(webdav::CONCURRENCY);
+                    while let Some(res) = st.next().await {
+                        res?;
+                        dav_ref.renew_lock_if_needed().await?;
                     }
                 }
+                let updated_at = pending
+                    .entries
+                    .get("meta.json")
+                    .map(|e| e.updated_at.clone())
+                    .unwrap_or_else(storage::now_iso_utc);
+                let mut tombstone = Manifest::new();
+                tombstone.insert(
+                    "meta.json".into(),
+                    FileEntry {
+                        plain_sha256: String::new(),
+                        encrypted: false,
+                        updated_at,
+                        deleted: true,
+                        pack: None,
+                    },
+                );
+                *manifest = tombstone;
                 self.dav
                     .put_json(&self.work_path("manifest.json"), manifest)
                     .await?;
@@ -1538,6 +2069,8 @@ impl AgentSync<'_> {
             label: None,
             base_dir: "agent".into(),
             aad_prefix: format!("{}:", crypto::AGENT_FILE),
+            pack_aad_prefix: format!("{}:", crypto::AGENT_PACK),
+            slot_for: pack::content_slot_for_path,
             validate: validate_agent_path,
             is_work: false,
         }
@@ -1545,10 +2078,6 @@ impl AgentSync<'_> {
 
     fn agent_path(&self, path: &str) -> String {
         format!("agent/{path}")
-    }
-
-    fn remote_file(&self, path: &str) -> String {
-        format!("agent/files/{path}")
     }
 
     async fn run(&mut self, baseline: &Hashes) -> Result<Hashes, String> {
@@ -1565,9 +2094,7 @@ impl AgentSync<'_> {
             .get_json::<Manifest>(&self.agent_path("manifest.json"))
             .await?
             .unwrap_or_default();
-        for path in manifest.keys() {
-            validate_agent_path(path)?;
-        }
+        validate_manifest_entries(&manifest, validate_agent_path)?;
         let scope = self.scope();
         self.recover_pending(&scope, &mut manifest, &files, baseline)
             .await?;
@@ -1575,7 +2102,8 @@ impl AgentSync<'_> {
             self.dav.note_file_parent(&self.agent_path("manifest.json"));
             for (path, entry) in &manifest {
                 if !entry.deleted {
-                    self.dav.note_file_parent(&self.remote_file(path));
+                    self.dav
+                        .note_file_parent(&scope.remote_entry_object(path, entry)?);
                 }
             }
         }
@@ -1596,6 +2124,11 @@ impl AgentSync<'_> {
             || manifest
                 .values()
                 .any(|entry| !entry.deleted && entry.encrypted);
+        let scope_encrypted = if self.config.encrypt_works {
+            true
+        } else {
+            self.encryption_change.unwrap_or(inherited_encryption)
+        };
 
         let mut to_fetch = Vec::new();
         for path in &paths {
@@ -1623,8 +2156,10 @@ impl AgentSync<'_> {
             .await?
         };
 
-        let mut changes = Vec::new();
-        let mut copies = BTreeMap::new();
+        let mut final_files = files.clone();
+        let mut logical_upload_paths = BTreeSet::new();
+        let mut logical_delete_paths = BTreeSet::new();
+        let mut copies = BTreeSet::new();
         let mut resulting = local.clone();
 
         for path in paths {
@@ -1636,14 +2171,7 @@ impl AgentSync<'_> {
             let b = baseline.get(&path).map(String::as_str);
             let remote_entry = active(manifest.get(&path));
             let action = compare(l, b, r);
-            let should_encrypt = if self.config.encrypt_works {
-                true
-            } else {
-                self.encryption_change.unwrap_or_else(|| {
-                    remote_entry.map_or(inherited_encryption, |entry| entry.encrypted)
-                })
-            };
-            let reencrypt = remote_entry.is_some_and(|entry| entry.encrypted != should_encrypt);
+            let reencrypt = remote_entry.is_some_and(|entry| entry.encrypted != scope_encrypted);
             if action == Action::Equal && !reencrypt {
                 continue;
             }
@@ -1673,22 +2201,12 @@ impl AgentSync<'_> {
                 .map_err(|_| "sync_local_task_failed".to_string())??;
                 let prior = active(manifest.get(&candidate));
                 if prior.is_none_or(|entry| {
-                    entry.plain_sha256 != hash || entry.encrypted != should_encrypt
+                    entry.plain_sha256 != hash || entry.encrypted != scope_encrypted
                 }) {
-                    copies.insert(
-                        candidate.clone(),
-                        RemoteChange {
-                            path: candidate.clone(),
-                            entry: FileEntry {
-                                plain_sha256: hash.clone(),
-                                encrypted: should_encrypt,
-                                updated_at: storage::now_iso_utc(),
-                                deleted: false,
-                            },
-                            bytes: Some(copy),
-                        },
-                    );
+                    logical_upload_paths.insert(candidate.clone());
+                    copies.insert(candidate.clone());
                 }
+                final_files.insert(candidate.clone(), copy);
                 resulting.insert(candidate.clone(), hash);
                 self.report.conflicts.push(SyncConflict {
                     work_id: None,
@@ -1722,40 +2240,42 @@ impl AgentSync<'_> {
                 .map_err(|_| "sync_local_task_failed".to_string())??;
                 if let Some(hash) = &next_hash {
                     resulting.insert(path.clone(), hash.clone());
+                    if let Some(data) = bytes.clone() {
+                        final_files.insert(path.clone(), data);
+                    }
                     self.report.downloaded += 1;
                 } else {
                     resulting.remove(&path);
+                    final_files.remove(&path);
                     self.report.deleted += 1;
                 }
+            } else if let Some(data) = bytes.clone() {
+                final_files.insert(path.clone(), data);
             }
-            if r != next_hash.as_deref() || bytes.is_some() && reencrypt {
-                changes.push(RemoteChange {
-                    path,
-                    entry: FileEntry {
-                        deleted: bytes.is_none(),
-                        plain_sha256: next_hash.unwrap_or_default(),
-                        encrypted: should_encrypt && bytes.is_some(),
-                        updated_at: storage::now_iso_utc(),
-                    },
-                    bytes,
-                });
+            if !copies.contains(&path)
+                && (r != next_hash.as_deref() || bytes.is_some() && reencrypt)
+            {
+                if bytes.is_some() {
+                    logical_upload_paths.insert(path);
+                } else if remote_entry.is_some() {
+                    logical_delete_paths.insert(path);
+                }
             }
         }
 
-        changes.retain(|change| !copies.contains_key(&change.path));
-        let changes = copies.into_values().chain(changes).collect::<Vec<_>>();
-        if !changes.is_empty() {
-            publish_changes(
-                self.dav,
-                &self.config.passphrase,
-                self.report,
-                &scope,
-                &mut manifest,
-                changes,
-                self.on_progress,
-            )
-            .await?;
-        }
+        let plan = plan_pack_publish(&scope, &manifest, &resulting, &final_files, scope_encrypted)?;
+        publish_packs(
+            self.dav,
+            &self.config.passphrase,
+            self.report,
+            &scope,
+            &mut manifest,
+            plan,
+            logical_upload_paths.len() as u32,
+            logical_delete_paths.len() as u32,
+            self.on_progress,
+        )
+        .await?;
         Ok(resulting)
     }
 
@@ -1918,6 +2438,8 @@ impl NormsSync<'_> {
             label: None,
             base_dir: "norms".into(),
             aad_prefix: format!("{}:", crypto::NORMS_FILE),
+            pack_aad_prefix: format!("{}:", crypto::NORMS_PACK),
+            slot_for: pack::content_slot_for_path,
             validate: validate_global_norms_path,
             is_work: false,
         }
@@ -1925,10 +2447,6 @@ impl NormsSync<'_> {
 
     fn norms_path(&self, path: &str) -> String {
         format!("norms/{path}")
-    }
-
-    fn remote_file(&self, path: &str) -> String {
-        format!("norms/files/{path}")
     }
 
     async fn run(&mut self, baseline: &Hashes) -> Result<Hashes, String> {
@@ -1945,9 +2463,7 @@ impl NormsSync<'_> {
             .get_json::<Manifest>(&self.norms_path("manifest.json"))
             .await?
             .unwrap_or_default();
-        for path in manifest.keys() {
-            validate_global_norms_path(path)?;
-        }
+        validate_manifest_entries(&manifest, validate_global_norms_path)?;
         let scope = self.scope();
         self.recover_pending(&scope, &mut manifest, &files, baseline)
             .await?;
@@ -1955,7 +2471,8 @@ impl NormsSync<'_> {
             self.dav.note_file_parent(&self.norms_path("manifest.json"));
             for (path, entry) in &manifest {
                 if !entry.deleted {
-                    self.dav.note_file_parent(&self.remote_file(path));
+                    self.dav
+                        .note_file_parent(&scope.remote_entry_object(path, entry)?);
                 }
             }
         }
@@ -1976,6 +2493,11 @@ impl NormsSync<'_> {
             || manifest
                 .values()
                 .any(|entry| !entry.deleted && entry.encrypted);
+        let scope_encrypted = if self.config.encrypt_works {
+            true
+        } else {
+            self.encryption_change.unwrap_or(inherited_encryption)
+        };
 
         let mut to_fetch = Vec::new();
         for path in &paths {
@@ -2003,8 +2525,10 @@ impl NormsSync<'_> {
             .await?
         };
 
-        let mut changes = Vec::new();
-        let mut copies = BTreeMap::new();
+        let mut final_files = files.clone();
+        let mut logical_upload_paths = BTreeSet::new();
+        let mut logical_delete_paths = BTreeSet::new();
+        let mut copies = BTreeSet::new();
         let mut resulting = local.clone();
 
         for path in paths {
@@ -2016,14 +2540,7 @@ impl NormsSync<'_> {
             let b = baseline.get(&path).map(String::as_str);
             let remote_entry = active(manifest.get(&path));
             let action = compare(l, b, r);
-            let should_encrypt = if self.config.encrypt_works {
-                true
-            } else {
-                self.encryption_change.unwrap_or_else(|| {
-                    remote_entry.map_or(inherited_encryption, |entry| entry.encrypted)
-                })
-            };
-            let reencrypt = remote_entry.is_some_and(|entry| entry.encrypted != should_encrypt);
+            let reencrypt = remote_entry.is_some_and(|entry| entry.encrypted != scope_encrypted);
             if action == Action::Equal && !reencrypt {
                 continue;
             }
@@ -2053,22 +2570,12 @@ impl NormsSync<'_> {
                 .map_err(|_| "sync_local_task_failed".to_string())??;
                 let prior = active(manifest.get(&candidate));
                 if prior.is_none_or(|entry| {
-                    entry.plain_sha256 != hash || entry.encrypted != should_encrypt
+                    entry.plain_sha256 != hash || entry.encrypted != scope_encrypted
                 }) {
-                    copies.insert(
-                        candidate.clone(),
-                        RemoteChange {
-                            path: candidate.clone(),
-                            entry: FileEntry {
-                                plain_sha256: hash.clone(),
-                                encrypted: should_encrypt,
-                                updated_at: storage::now_iso_utc(),
-                                deleted: false,
-                            },
-                            bytes: Some(copy),
-                        },
-                    );
+                    logical_upload_paths.insert(candidate.clone());
+                    copies.insert(candidate.clone());
                 }
+                final_files.insert(candidate.clone(), copy);
                 resulting.insert(candidate.clone(), hash);
                 self.report.conflicts.push(SyncConflict {
                     work_id: None,
@@ -2102,40 +2609,42 @@ impl NormsSync<'_> {
                 .map_err(|_| "sync_local_task_failed".to_string())??;
                 if let Some(hash) = &next_hash {
                     resulting.insert(path.clone(), hash.clone());
+                    if let Some(data) = bytes.clone() {
+                        final_files.insert(path.clone(), data);
+                    }
                     self.report.downloaded += 1;
                 } else {
                     resulting.remove(&path);
+                    final_files.remove(&path);
                     self.report.deleted += 1;
                 }
+            } else if let Some(data) = bytes.clone() {
+                final_files.insert(path.clone(), data);
             }
-            if r != next_hash.as_deref() || bytes.is_some() && reencrypt {
-                changes.push(RemoteChange {
-                    path,
-                    entry: FileEntry {
-                        deleted: bytes.is_none(),
-                        plain_sha256: next_hash.unwrap_or_default(),
-                        encrypted: should_encrypt && bytes.is_some(),
-                        updated_at: storage::now_iso_utc(),
-                    },
-                    bytes,
-                });
+            if !copies.contains(&path)
+                && (r != next_hash.as_deref() || bytes.is_some() && reencrypt)
+            {
+                if bytes.is_some() {
+                    logical_upload_paths.insert(path);
+                } else if remote_entry.is_some() {
+                    logical_delete_paths.insert(path);
+                }
             }
         }
 
-        changes.retain(|change| !copies.contains_key(&change.path));
-        let changes = copies.into_values().chain(changes).collect::<Vec<_>>();
-        if !changes.is_empty() {
-            publish_changes(
-                self.dav,
-                &self.config.passphrase,
-                self.report,
-                &scope,
-                &mut manifest,
-                changes,
-                self.on_progress,
-            )
-            .await?;
-        }
+        let plan = plan_pack_publish(&scope, &manifest, &resulting, &final_files, scope_encrypted)?;
+        publish_packs(
+            self.dav,
+            &self.config.passphrase,
+            self.report,
+            &scope,
+            &mut manifest,
+            plan,
+            logical_upload_paths.len() as u32,
+            logical_delete_paths.len() as u32,
+            self.on_progress,
+        )
+        .await?;
         Ok(resulting)
     }
 
