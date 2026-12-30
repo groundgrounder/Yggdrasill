@@ -7,9 +7,12 @@ import {fileURLToPath} from 'node:url';
 import {runNorms} from '../cli/norms.mjs';
 import {
   buildStPresetConvertPrompt,
+  detectStPresetConflicts,
   mergeStPresetEntriesMarkdown,
   parseSillyTavernPreset,
   parseStPresetConvertResponse,
+  purifyStPresetBody,
+  splitStPresetEntriesDrafts,
   ST_PRESET_MAX_BYTES,
 } from '../core/st-preset.mjs';
 import {validatePresetName} from '../core/norms.mjs';
@@ -436,7 +439,7 @@ test('酒馆角色宏保留预览、导出替换、AI 兜底替换与 60 字符�
   const merged = mergeStPresetEntriesMarkdown(parsed, {category: '文本规范'});
   assert.equal(validatePresetName(merged.name, {allowReserved: false}), merged.name);
   assert.equal(merged.name.endsWith('.'), false);
-  assert.equal(merged.body, '尊重 玩家 与 玩家、玩家 的选择；角色 和 角色、角色 各自行动；保留 {{getvar::keep_me}}。');
+  assert.equal(merged.body, '尊重玩家与玩家、玩家的选择；角色和角色、角色各自行动；保留 {{getvar::keep_me}}。');
   assert.ok(merged.warnings.some(w => w.includes('已将酒馆角色宏替换为纯文本')));
   assert.ok(merged.warnings.some(w => w.includes('其他 {{...}} 宏占位符')));
 
@@ -510,4 +513,322 @@ test('酒馆角色宏保留预览、导出替换、AI 兜底替换与 60 字符�
     const m = mergeStPresetEntriesMarkdown(p, {category: '文本规范'});
     assert.equal(validatePresetName(m.name, {allowReserved: false}), m.name, `tricky=${tricky}`);
   }
+});
+
+function buildModularSyntheticStPreset() {
+  return {
+    name: '模块化合成预设',
+    prompts: [
+      {identifier: 'slot-user', name: '<user>', role: 'system', content: '以下为玩家设定内容：'},
+      {identifier: 'slot-info', name: '<info>', role: 'system', content: '<!-- 资料槽位 -->\n世界与背景资料开始：'},
+      {identifier: 'slot-char', name: '<character>', role: 'system', content: '角色资料槽位：'},
+      {identifier: 'slot-history', name: '<history>', role: 'system', content: '历史对话上下文：'},
+      {identifier: 'slot-order-open', name: '<Order>', role: 'system', content: '按顺序装配指令。'},
+      {identifier: 'slot-order-close', name: '</Order>', role: 'system', content: '指令装配结束。'},
+      {identifier: 'slot-slash', name: '/', role: 'system', content: '剧情截断提示，仅用于分隔上文。'},
+      {identifier: 'slot-keep-list', name: '<Rule>', role: 'system', content: '- 第一条有效规则。\n- 第二条有效规则。\n- 第三条有效规则。'},
+      {identifier: 'stub-reply-dir', name: '回复桩一', role: 'assistant', content: '【Reply directly】'},
+      {identifier: 'stub-reply', name: '回复桩二', role: 'assistant', content: '【reply】'},
+      {identifier: 'stub-zh', name: '回复桩三', role: 'assistant', content: '直接输出正文。'},
+      {
+        identifier: 'shell-script',
+        name: '🎨 文风前端插件',
+        role: 'system',
+        content: '文风说明。<script>console.log(1)</script> 调用 STscript("/sendas name=a") 与 /trigger。',
+      },
+      {
+        identifier: 'shell-time',
+        name: '🕰 时间框',
+        role: 'system',
+        content: 'TimeFormat：请将时间与地点状态栏置于输出最前端。',
+      },
+      {
+        identifier: 'shell-summary',
+        name: '📝 总结-当前楼层',
+        role: 'system',
+        content: 'Summary-format：生成本楼层前情提要。',
+      },
+      {
+        identifier: 'shell-options',
+        name: '🗳 行动选项',
+        role: 'system',
+        content: '文末固定附四个选项与行动方案以及tips。',
+      },
+      {
+        identifier: 'shell-plugin',
+        name: '📞 语音扩展',
+        role: 'system',
+        content: '启用实时语音互动插件。',
+      },
+      {
+        identifier: 'shell-assembly',
+        name: '装配头',
+        role: 'system',
+        content: '<!-- progress 1/3 -->\n开始读取有效信息。',
+      },
+      {
+        identifier: 'base-anti',
+        name: '🛡️ 去八股规范（精简',
+        role: 'system',
+        content: '{\n<!-- 内部注释 -->\n\u00a0\u00a0<Rule>\n#总原则\n\u00a0\u00a0###使用要点\n使用<WritingStyle></WritingStyle>要求的文字风格。\n- "避免空洞修饰。"\n- “禁用破折号。”\n– 统一列表符号。\n。"\n"\n}\n如果 Role_{{user}} 与 Role_user 交谈，请读取 {latest message} 和 User\'content\'，保持 {{user}} A 与 {{char}} 对话。',
+      },
+      {
+        identifier: 'agency-strict',
+        name: '玩家防抢话',
+        role: 'system',
+        content: '防抢话规则：严禁代替玩家发言或决定，将行动完全留给玩家，不代写玩家。',
+      },
+      {
+        identifier: 'agency-imp',
+        name: '扩写抢话',
+        role: 'system',
+        content: '允许抢话并充分扩写玩家输入与言行细节。',
+      },
+      {
+        identifier: 'sw-pov-1',
+        name: '视角：第一人称',
+        role: 'system',
+        content: '全程采用第一人称叙述，避免第三人称。',
+      },
+      {
+        identifier: 'sw-pov-3',
+        name: '视角：第三人称',
+        role: 'system',
+        content: '全程采用第三人称叙述，禁用第一人称。',
+      },
+      {
+        identifier: 'sw-len-1',
+        name: '字数档位 A',
+        role: 'system',
+        content: '<word_count>min: 1200, max: 1600</word_count>',
+      },
+      {
+        identifier: 'sw-len-2',
+        name: '字数档位 B',
+        role: 'system',
+        content: '每轮不少于 800 字。',
+      },
+      {
+        identifier: 'style-1',
+        name: '🖋 冷峻写实文风',
+        role: 'system',
+        content: '<WritingStyle>以冷峻白描推进场景，多用短句动词，约 1000 字。</WritingStyle>',
+      },
+      {
+        identifier: 'style-2',
+        name: '◆ 古典散文文风',
+        role: 'system',
+        content: '语感清雅克制，善用留白与器物细节。',
+      },
+      {
+        identifier: 'style-dup',
+        name: '◆ 古典散文文风',
+        role: 'system',
+        content: '第二份同名散文文风变体，侧重长短句节奏。',
+      },
+      {
+        identifier: 'narrator-1',
+        name: '旁白：评书客',
+        role: 'system',
+        content: '开场与转场简短提点局势。',
+      },
+    ],
+    prompt_order: [
+      {
+        character_id: 100001,
+        order: [
+          {identifier: 'slot-user', enabled: true},
+          {identifier: 'slot-info', enabled: true},
+          {identifier: 'slot-char', enabled: true},
+          {identifier: 'slot-history', enabled: true},
+          {identifier: 'slot-order-open', enabled: true},
+          {identifier: 'slot-order-close', enabled: true},
+          {identifier: 'slot-slash', enabled: true},
+          {identifier: 'slot-keep-list', enabled: true},
+          {identifier: 'stub-reply-dir', enabled: true},
+          {identifier: 'stub-reply', enabled: true},
+          {identifier: 'stub-zh', enabled: true},
+          {identifier: 'shell-script', enabled: true},
+          {identifier: 'shell-time', enabled: true},
+          {identifier: 'shell-summary', enabled: true},
+          {identifier: 'shell-options', enabled: true},
+          {identifier: 'shell-plugin', enabled: true},
+          {identifier: 'shell-assembly', enabled: true},
+          {identifier: 'base-anti', enabled: true},
+          {identifier: 'agency-strict', enabled: true},
+          {identifier: 'agency-imp', enabled: false},
+          {identifier: 'sw-pov-1', enabled: false},
+          {identifier: 'sw-pov-3', enabled: true},
+          {identifier: 'sw-len-1', enabled: true},
+          {identifier: 'sw-len-2', enabled: false},
+          {identifier: 'style-1', enabled: true},
+          {identifier: 'style-2', enabled: true},
+          {identifier: 'style-dup', enabled: false},
+          {identifier: 'narrator-1', enabled: true},
+        ],
+      },
+    ],
+  };
+}
+
+test('槽位壳/回复桩过滤、酒馆外壳默认跳过、元数据提取与开关分组', () => {
+  const parsed = parseSillyTavernPreset(buildModularSyntheticStPreset());
+  const byReason = Object.fromEntries(parsed.filteredEntries.map(e => [e.id, e.noiseReason]));
+  for (const id of ['slot-user', 'slot-info', 'slot-char', 'slot-history', 'slot-order-open', 'slot-order-close', 'slot-slash']) {
+    assert.equal(byReason[id], 'slot_wrapper', `expected slot_wrapper for ${id}`);
+  }
+  for (const id of ['stub-reply-dir', 'stub-reply', 'stub-zh']) {
+    assert.equal(byReason[id], 'prefill_stub', `expected prefill_stub for ${id}`);
+  }
+  // 多条列表规则的标签名条目不被误过滤为 slot_wrapper
+  assert.equal(parsed.enabledEntries.some(e => e.id === 'slot-keep-list'), true);
+
+  for (const id of ['shell-script', 'shell-time', 'shell-summary', 'shell-options', 'shell-plugin', 'shell-assembly']) {
+    const entry = parsed.enabledEntries.find(e => e.id === id);
+    assert.ok(entry, `missing ${id}`);
+    assert.equal(entry.categoryHint, '酒馆外壳', `expected shell for ${id}`);
+    assert.equal(entry.defaultSelected, false, `expected defaultSelected=false for ${id}`);
+  }
+
+  const baseAnti = parsed.enabledEntries.find(e => e.id === 'base-anti');
+  assert.equal(baseAnti.defaultSelected, true);
+  assert.equal(baseAnti.extractedMeta.cleanName, '去八股规范（精简）');
+  assert.equal(validatePresetName(baseAnti.extractedMeta.cleanName, {allowReserved: false}), baseAnti.extractedMeta.cleanName);
+
+  assert.equal(parsed.enabledEntries.find(e => e.id === 'agency-strict').switchGroup, 'agency_strict');
+  assert.equal(parsed.disabledEntries.find(e => e.id === 'agency-imp').switchGroup, 'agency_impersonate');
+  assert.equal(parsed.disabledEntries.find(e => e.id === 'sw-pov-1').extractedMeta.pov, '第一人称');
+  assert.equal(parsed.disabledEntries.find(e => e.id === 'sw-pov-1').switchGroup, 'pov');
+  assert.equal(parsed.enabledEntries.find(e => e.id === 'sw-pov-3').extractedMeta.pov, '第三人称');
+  assert.equal(parsed.enabledEntries.find(e => e.id === 'sw-len-1').extractedMeta.length, '1200–1600 字');
+  assert.equal(parsed.enabledEntries.find(e => e.id === 'sw-len-1').switchGroup, 'length');
+  assert.equal(parsed.disabledEntries.find(e => e.id === 'sw-len-2').extractedMeta.length, '不少于 800 字');
+  assert.equal(parsed.enabledEntries.find(e => e.id === 'style-1').switchGroup, 'style');
+  assert.equal(parsed.enabledEntries.find(e => e.id === 'style-1').extractedMeta.length, '约 1000 字');
+  assert.equal(parsed.enabledEntries.find(e => e.id === 'style-2').extractedMeta.cleanName, '古典散文文风');
+});
+
+test('purifyStPresetBody 净版提纯与标题降级及占位符清理', () => {
+  const dirty = [
+    '{',
+    '<!-- 进度注释 -->',
+    '\u00a0\u00a0<WritingStyle>',
+    '#一级标题',
+    '###使用要点',
+    '使用<WritingStyle></WritingStyle>要求的文字风格。',
+    '- "避免空洞修饰。"',
+    '-“禁用破折号。”',
+    '– 统一短横。',
+    '— 统一破折号列表。',
+    '."',
+    '。"',
+    '}',
+    '如果 Role_{{user}} 和 Role_user 与 {{user}} A 交谈，读取 {latest message} 与 User\'content\'。',
+    '<request>保持<Knowledge_Limit>角色</Knowledge_Limit>知情边界。</request>',
+    '{{getvar::keep_macro}}',
+    '}',
+  ].join('\n');
+
+  const clean = purifyStPresetBody(dirty, {demoteHeadings: true});
+  assert.equal(clean.includes('<!--'), false);
+  assert.equal(clean.includes('<WritingStyle>'), false);
+  assert.equal(clean.includes('<request>'), false);
+  assert.equal(clean.includes('<Knowledge_Limit>'), false);
+  assert.equal(clean.includes('使用要求的文字风格'), false);
+  assert.equal(clean.includes('\u00a0'), false);
+  assert.match(clean, /^### 一级标题$/mu);
+  assert.match(clean, /^##### 使用要点$/mu);
+  assert.match(clean, /^- 避免空洞修饰。$/mu);
+  assert.match(clean, /^- 禁用破折号。$/mu);
+  assert.match(clean, /^- 统一短横。$/mu);
+  assert.match(clean, /^- 统一破折号列表。$/mu);
+  assert.equal(clean.split('\n').some(l => l.trim() === '。"' || l.trim() === '}'), false);
+  assert.match(clean, /如果玩家和玩家与玩家 A 交谈，读取最新一轮输入与玩家输入。/u);
+  assert.match(clean, /保持角色知情边界。/u);
+  assert.match(clean, /\{\{getvar::keep_macro\}\}/u);
+  assert.equal(clean.startsWith('{'), false);
+});
+
+test('detectStPresetConflicts 与离线多预设分拆及 CLI --save --split', async t => {
+  const parsed = parseSillyTavernPreset(buildModularSyntheticStPreset());
+  const allEntries = [...parsed.enabledEntries, ...parsed.disabledEntries];
+
+  // 默认勾选集：无抢话冲突、无多人称、无多字数（style-1 有 约 1000 字，sw-len-1 有 1200–1600 字 => length 冲突）
+  const defaultConflicts = parsed.conflicts;
+  assert.equal(defaultConflicts.some(c => c.type === 'length'), true);
+  assert.equal(defaultConflicts.some(c => c.type === 'agency'), false);
+  assert.equal(defaultConflicts.some(c => c.type === 'pov'), false);
+
+  // 全部勾选（单文件模式）应检出 4 类冲突
+  const allConflicts = detectStPresetConflicts(allEntries, {singleFileMode: true});
+  const types = new Set(allConflicts.map(c => c.type));
+  assert.deepEqual([...types].sort(), ['agency', 'length', 'multi_style_single', 'pov']);
+
+  // 默认拆分：自动跳过酒馆外壳，产出 1 份底座文本规范 + 2 份独立文风 + 1 份旁白
+  const splitDefault = splitStPresetEntriesDrafts(parsed, {name: '净版底座'});
+  assert.equal(splitDefault.ok, true);
+  assert.equal(splitDefault.mode, 'split');
+  const baseDraft = splitDefault.drafts.find(d => d.category === '文本规范');
+  const styleDrafts = splitDefault.drafts.filter(d => d.category === '文风');
+  const narratorDraft = splitDefault.drafts.find(d => d.category === '旁白');
+  assert.ok(baseDraft);
+  assert.equal(baseDraft.name, '净版底座');
+  assert.equal(baseDraft.body.includes('STscript'), false);
+  assert.equal(baseDraft.body.includes('TimeFormat'), false);
+  assert.equal(styleDrafts.length, 2);
+  assert.equal(styleDrafts[0].pov, '第三人称');
+  assert.equal(styleDrafts[0].length, '约 1000 字');
+  assert.equal(styleDrafts[1].pov, '第三人称');
+  assert.equal(styleDrafts[1].length, '1200–1600 字');
+  assert.ok(narratorDraft);
+
+  // 显式全选含同名文风时自动去重命名；includeShell: true 可纳入外壳
+  const splitWithDup = splitStPresetEntriesDrafts(parsed, {
+    selectedIds: ['style-2', 'style-dup'],
+  });
+  assert.deepEqual(splitWithDup.drafts.map(d => d.name), ['古典散文文风', '古典散文文风-2']);
+
+  const splitWithShell = splitStPresetEntriesDrafts(parsed, {includeShell: true});
+  assert.match(splitWithShell.drafts.find(d => d.category === '文本规范').body, /STscript/u);
+
+  // AI 整理提示词输入块同样经过净版提纯
+  const prompt = buildStPresetConvertPrompt(parsed, {selectedIds: ['base-anti']});
+  assert.equal(prompt.messages[1].content.includes('<WritingStyle>'), false);
+  assert.equal(prompt.messages[1].content.includes('<!--'), false);
+  assert.equal(prompt.messages[1].content.includes('Role_user'), false);
+
+  // CLI --save --split 原子写入多份预设
+  const tmp = await makeTempDir(t);
+  const projectDir = path.join(tmp, 'proj-split');
+  await fs.mkdir(projectDir, {recursive: true});
+  const presetFile = path.join(tmp, 'modular-st.json');
+  await fs.writeFile(presetFile, JSON.stringify(buildModularSyntheticStPreset()), 'utf8');
+
+  const io1 = makeIo();
+  const code1 = await runNorms([
+    'import-st', projectDir, '--file', presetFile, '--save', '--split', '--name', '底座规范', '--json',
+  ], {cwd: tmp, ...io1.io});
+  assert.equal(code1, 0, io1.err());
+  const out1 = JSON.parse(io1.out());
+  assert.equal(out1.ok, true);
+  assert.equal(out1.mode, 'split');
+  assert.equal(out1.savedFiles.length, 4);
+  assert.equal(out1.conflicts.some(c => c.type === 'length'), true);
+  const baseMd = await fs.readFile(path.join(projectDir, '规范/文本规范/底座规范.md'), 'utf8');
+  assert.equal(baseMd.includes('STscript'), false);
+  const styleMd = await fs.readFile(path.join(projectDir, '规范/文风/古典散文文风.md'), 'utf8');
+  assert.match(styleMd, /人称: 第三人称/u);
+  assert.match(styleMd, /篇幅: 1200–1600 字/u);
+
+  // 未加 --force 重复保存应拒绝
+  const ioDup = makeIo();
+  assert.equal(await runNorms([
+    'import-st', projectDir, '--file', presetFile, '--save', '--split', '--name', '底座规范', '--json',
+  ], {cwd: tmp, ...ioDup.io}), 1);
+
+  // 加 --force 允许覆写
+  const ioForce = makeIo();
+  assert.equal(await runNorms([
+    'import-st', projectDir, '--file', presetFile, '--save', '--split', '--name', '底座规范', '--force', '--json',
+  ], {cwd: tmp, ...ioForce.io}), 0, ioForce.err());
 });

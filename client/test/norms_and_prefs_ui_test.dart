@@ -804,6 +804,73 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   }) async {
     final payload = jsonDecode(payloadJson) as Map<String, dynamic>;
     final opts = payload['options'] as Map<String, dynamic>? ?? const {};
+    if (opts['splitByCategory'] == true) {
+      final parsed = payload['parsed'] as Map<String, dynamic>? ?? const {};
+      final pool = <Map<String, dynamic>>[
+        for (final k in const ['enabledEntries', 'disabledEntries', 'filteredEntries'])
+          if (parsed[k] is List)
+            for (final item in parsed[k] as List)
+              if (item is Map) Map<String, dynamic>.from(item),
+      ];
+      final selectedIds = (opts['selectedIds'] as List?)
+              ?.map((e) => e.toString())
+              .toSet() ??
+          const <String>{};
+      final chosen = pool
+          .where((e) => selectedIds.contains(e['id']?.toString()))
+          .toList();
+      final styles = chosen
+          .where(
+            (e) =>
+                e['switchGroup'] == 'style' || e['categoryHint'] == '文风',
+          )
+          .toList();
+      final styleIds = styles.map((e) => e['id']?.toString()).toSet();
+      final bases = chosen
+          .where((e) => !styleIds.contains(e['id']?.toString()))
+          .toList();
+      final drafts = <Map<String, dynamic>>[];
+      if (bases.isNotEmpty) {
+        drafts.add(<String, dynamic>{
+          'slot': 'textNorms',
+          'enabled': true,
+          'category': kNormsCategoryText,
+          'name': stSourceName,
+          'title': stSourceName,
+          'summary': '拆分底座',
+          'body': bases.map((e) => e['cleanedContent']).join('\n\n'),
+        });
+      }
+      for (var i = 0; i < styles.length; i++) {
+        final s = styles[i];
+        final meta = s['extractedMeta'] is Map
+            ? Map<String, dynamic>.from(s['extractedMeta'] as Map)
+            : const <String, dynamic>{};
+        final name = (meta['cleanName']?.toString().isNotEmpty == true
+                ? meta['cleanName']
+                : s['name'])
+            .toString();
+        drafts.add(<String, dynamic>{
+          'slot': styles.length == 1 ? 'style' : 'style-${i + 1}',
+          'enabled': true,
+          'category': kNormsCategoryStyle,
+          'name': name,
+          'title': name,
+          'summary': '拆分文风',
+          'pov': meta['pov']?.toString() ?? '',
+          'length': meta['length']?.toString() ?? '',
+          'body': s['cleanedContent']?.toString() ?? '',
+        });
+      }
+      return jsonEncode(<String, dynamic>{
+        'ok': true,
+        'mode': 'split',
+        'drafts': drafts,
+        'conflicts': const <dynamic>[],
+        'selectedCount': chosen.length,
+        'warnings': const <String>[],
+      });
+    }
     final cat = (opts['category'] ?? kNormsCategoryText).toString();
     final providedName = opts['name']?.toString();
     if (providedName != null &&
@@ -1836,6 +1903,8 @@ void main() {
     expect(find.byKey(const Key('st-ai-unconfigured-banner')), findsOneWidget);
 
     await _tapVisible(tester, const Key('st-switch-offline-btn'));
+    expect(find.byKey(const Key('st-offline-submode-segmented')), findsOneWidget);
+    await _tapVisible(tester, const Key('st-offline-submode-single'));
     expect(find.byKey(const Key('st-offline-body-field')), findsOneWidget);
     final offlineDefaultCb = tester.widget<CheckboxListTile>(
       find.byKey(const Key('st-offline-set-default-checkbox')),
@@ -1931,6 +2000,7 @@ void main() {
     await _tapVisible(tester, const Key('st-import-pick-file-btn'));
     await _tapVisible(tester, const Key('st-import-next-btn'));
     await _tapVisible(tester, const Key('st-switch-offline-btn'));
+    await _tapVisible(tester, const Key('st-offline-submode-single'));
 
     final nameField = tester.widget<TextField>(
       find.byKey(const Key('st-offline-name-field')),
@@ -1938,5 +2008,259 @@ void main() {
     expect(nameField.controller?.text, 'builtinv1.2');
     expect(find.textContaining('非法预设名'), findsNothing);
     expect(find.byKey(const Key('st-offline-body-field')), findsOneWidget);
+  });
+
+  testWidgets('酒馆外壳默认不勾选与实时互斥提醒及离线按分类拆分保存', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(980, 960);
+    addTearDown(tester.view.reset);
+
+    final gw = _ModularStTestGateway();
+    Future<StPresetPickedFile?> pickModular() async => StPresetPickedFile(
+      name: 'modular.json',
+      bytes: Uint8List.fromList(utf8.encode('{}')),
+    );
+
+    await tester.pumpWidget(
+      _wrapApp(
+        Scaffold(
+          body: Center(
+            child: NormsPresetEditorDialog(
+              key: const ValueKey<String>('st-modular-editor'),
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              worldId: 'w1',
+              pickStPresetFile: pickModular,
+              asDialog: true,
+            ),
+          ),
+        ),
+        brightness: Brightness.light,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _tapVisible(tester, const Key('norms-import-st-btn'));
+    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+
+    // 酒馆外壳默认跳过提示可见且外壳复选框未勾选
+    expect(find.byKey(const Key('st-shell-skipped-banner')), findsOneWidget);
+    final shellCb = tester.widget<Checkbox>(
+      find.byKey(const Key('st-entry-check-e-shell')),
+    );
+    expect(shellCb.value, isFalse);
+    expect(find.byKey(const Key('st-conflict-banner')), findsNothing);
+
+    // 折叠区展示 slot_wrapper 与 prefill_stub 新噪声标签
+    await _tapVisible(tester, const Key('st-filtered-section-toggle'));
+    expect(find.text('槽位壳'), findsWidgets);
+    expect(find.text('回复桩'), findsWidgets);
+
+    // 勾选冲突条目（抢话 vs 防抢话），实时展示互斥提醒横幅并点出条目名
+    await _tapVisible(tester, const Key('st-disabled-section-toggle'));
+    await _tapVisible(tester, const Key('st-entry-check-e-imp'));
+    expect(find.byKey(const Key('st-conflict-banner')), findsOneWidget);
+    expect(find.textContaining('扩写抢话'), findsWidgets);
+    expect(find.textContaining('防抢话底座'), findsWidgets);
+    await _tapVisible(tester, const Key('st-entry-check-e-imp'));
+    expect(find.byKey(const Key('st-conflict-banner')), findsNothing);
+
+    // 进入第 2 步离线模式：默认按分类拆分，切至单文件展示多文风冲突且保留手改
+    await _tapVisible(tester, const Key('st-import-next-btn'));
+    expect(find.byKey(const Key('st-ai-unconfigured-banner')), findsOneWidget);
+    await _tapVisible(tester, const Key('st-switch-offline-btn'));
+
+    expect(find.byKey(const Key('st-draft-card-textNorms')), findsOneWidget);
+    expect(find.byKey(const Key('st-draft-card-style-1')), findsOneWidget);
+    expect(find.byKey(const Key('st-draft-card-style-2')), findsOneWidget);
+
+    await _tapVisible(tester, const Key('st-offline-submode-single'));
+    expect(find.byKey(const Key('st-conflict-banner')), findsOneWidget);
+    await _enterVisible(
+      tester,
+      const Key('st-offline-body-field'),
+      '单文件手改内容。',
+    );
+
+    await _tapVisible(tester, const Key('st-offline-submode-split'));
+    final defaultCb = tester.widget<CheckboxListTile>(
+      find.byKey(const Key('st-offline-set-default-checkbox')),
+    );
+    expect(defaultCb.value, isFalse);
+    await _tapVisible(tester, const Key('st-offline-set-default-checkbox'));
+
+    // 先切回单文件确认手改保护未被冲掉，再切回拆分保存
+    await _tapVisible(tester, const Key('st-offline-submode-single'));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('st-offline-body-field')))
+          .controller
+          ?.text,
+      '单文件手改内容。',
+    );
+    await _tapVisible(tester, const Key('st-offline-submode-split'));
+    await _tapVisible(tester, const Key('st-offline-save-btn'));
+
+    expect(
+      gw.savedPresetCalls.any(
+        (c) => c['category'] == '文本规范' && c['name'] == '模块化合成',
+      ),
+      isTrue,
+    );
+    expect(
+      gw.savedPresetCalls.any(
+        (c) => c['category'] == '文风' && c['name'] == '冷峻写实',
+      ),
+      isTrue,
+    );
+    expect(
+      gw.savedPresetCalls.any(
+        (c) => c['category'] == '文风' && c['name'] == '古典散文',
+      ),
+      isTrue,
+    );
+    expect(gw.defaultTextNorms, '模块化合成');
+    expect(gw.defaultStylePreset, '冷峻写实');
+  });
+}
+
+class _ModularStTestGateway extends _NormsTestGateway {
+  _ModularStTestGateway() {
+    stShouldUseUnconfiguredSettings = true;
+    stSourceName = '模块化合成';
+  }
+
+  @override
+  Future<String> normsParseStPreset({
+    String? sourcePath,
+    String? fileName,
+    Uint8List? rawBytes,
+  }) async => jsonEncode(<String, dynamic>{
+    'ok': true,
+    'enabledEntries': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'e-base',
+        'name': '防抢话底座',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 0,
+        'cleanedContent': '防抢话，不代写玩家。',
+        'charCount': 10,
+        'preview': '防抢话，不代写玩家。',
+        'categoryHint': '文本规范',
+        'defaultSelected': true,
+        'switchGroup': 'agency_strict',
+        'extractedMeta': <String, String>{'cleanName': '防抢话底座', 'pov': '', 'length': ''},
+        'flags': <String, bool>{},
+      },
+      <String, dynamic>{
+        'id': 'e-shell',
+        'name': '时间框插件',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 1,
+        'cleanedContent': 'TimeFormat 置于输出最前端。',
+        'charCount': 18,
+        'preview': 'TimeFormat 置于输出最前端。',
+        'categoryHint': '酒馆外壳',
+        'defaultSelected': false,
+        'switchGroup': null,
+        'extractedMeta': <String, String>{'cleanName': '时间框插件', 'pov': '', 'length': ''},
+        'flags': <String, bool>{'hasHtml': true},
+      },
+      <String, dynamic>{
+        'id': 'e-style-1',
+        'name': '冷峻写实',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 2,
+        'cleanedContent': '冷峻短句推进场景。',
+        'charCount': 9,
+        'preview': '冷峻短句推进场景。',
+        'categoryHint': '文风',
+        'defaultSelected': true,
+        'switchGroup': 'style',
+        'extractedMeta': <String, String>{'cleanName': '冷峻写实', 'pov': '第三人称', 'length': '800–1200 字'},
+        'flags': <String, bool>{},
+      },
+      <String, dynamic>{
+        'id': 'e-style-2',
+        'name': '古典散文',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 3,
+        'cleanedContent': '清雅克制，留白为要。',
+        'charCount': 10,
+        'preview': '清雅克制，留白为要。',
+        'categoryHint': '文风',
+        'defaultSelected': true,
+        'switchGroup': 'style',
+        'extractedMeta': <String, String>{'cleanName': '古典散文', 'pov': '第三人称', 'length': '800–1200 字'},
+        'flags': <String, bool>{},
+      },
+    ],
+    'disabledEntries': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'e-imp',
+        'name': '扩写抢话',
+        'role': 'system',
+        'enabled': false,
+        'orderIndex': 4,
+        'cleanedContent': '允许抢话并充分扩写玩家输入。',
+        'charCount': 14,
+        'preview': '允许抢话并充分扩写玩家输入。',
+        'categoryHint': '扮演规则',
+        'defaultSelected': false,
+        'switchGroup': 'agency_impersonate',
+        'extractedMeta': <String, String>{'cleanName': '扩写抢话', 'pov': '', 'length': ''},
+        'flags': <String, bool>{},
+      },
+    ],
+    'filteredEntries': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'f-slot',
+        'name': '<user>',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 5,
+        'cleanedContent': '玩家资料槽位。',
+        'charCount': 7,
+        'preview': '玩家资料槽位。',
+        'categoryHint': '酒馆外壳',
+        'noiseReason': 'slot_wrapper',
+        'flags': <String, bool>{},
+      },
+      <String, dynamic>{
+        'id': 'f-stub',
+        'name': '回复桩',
+        'role': 'assistant',
+        'enabled': true,
+        'orderIndex': 6,
+        'cleanedContent': '【Reply directly】',
+        'charCount': 16,
+        'preview': '【Reply directly】',
+        'categoryHint': '酒馆外壳',
+        'noiseReason': 'prefill_stub',
+        'flags': <String, bool>{},
+      },
+    ],
+    'filteredBreakdown': <String, int>{'slot_wrapper': 1, 'prefill_stub': 1},
+    'conflicts': const <dynamic>[],
+    'sampling': const <String, dynamic>{},
+    'summary': <String, dynamic>{
+      'sourceName': stSourceName,
+      'totalPrompts': 7,
+      'enabledCount': 4,
+      'disabledCount': 1,
+      'filteredCount': 2,
+      'enabledTotalChars': 47,
+      'unwrappedVarCount': 0,
+      'hasExtensions': false,
+      'regexScriptCount': 0,
+      'strippedExtensionsBytes': 0,
+      'warnings': const <String>[],
+    },
   });
 }

@@ -1017,10 +1017,7 @@ fn prepare_turn_context_allows_st_macro_literals_and_converts_role_macros() {
     .unwrap();
     let merged: Value = serde_json::from_str(&merged_raw).unwrap();
     assert_eq!(merged["name"], "builtinv1.2");
-    assert_eq!(
-        merged["body"],
-        "请尊重 玩家 与 玩家，让 角色 与 角色 自主行动。"
-    );
+    assert_eq!(merged["body"], "请尊重玩家与玩家，让角色与角色自主行动。");
     assert!(!merged["warnings"].as_array().unwrap().is_empty());
 }
 
