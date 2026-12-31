@@ -76,15 +76,15 @@
   <text x="42" y="302" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10" font-weight="500">Inheritance</text>
   <line x1="118" y1="289" x2="118" y2="307" stroke="#141413" stroke-opacity="0.12" stroke-width="1"/>
   <rect x="132" y="286" width="204" height="24" rx="3" fill="#141413" fill-opacity="0.018" stroke="#141413" stroke-opacity="0.12" stroke-width="1"/>
-  <text x="234" y="301.8" text-anchor="middle" fill="#141413" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">支线.yaml or session.json</text>
+  <text x="234" y="301.8" text-anchor="middle" fill="#141413" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">branch.yaml or session.json</text>
   <line x1="340" y1="298" x2="364" y2="298" stroke="#141413" stroke-opacity="0.62" stroke-width="1.15"/>
   <path d="M368,298 L364,295.12 L364,300.88 Z" fill="#141413" fill-opacity="0.62"/>
   <rect x="372" y="286" width="98" height="24" rx="3" fill="#141413" fill-opacity="0.018" stroke="#141413" stroke-opacity="0.12" stroke-width="1"/>
-  <text x="421" y="301.8" text-anchor="middle" fill="#141413" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">书目.yaml</text>
+  <text x="421" y="301.8" text-anchor="middle" fill="#141413" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">book.yaml</text>
   <line x1="474" y1="298" x2="498" y2="298" stroke="#141413" stroke-opacity="0.62" stroke-width="1.15"/>
   <path d="M502,298 L498,295.12 L498,300.88 Z" fill="#141413" fill-opacity="0.62"/>
-  <rect x="506" y="286" width="126" height="24" rx="3" fill="#141413" fill-opacity="0.018" stroke="#141413" stroke-opacity="0.12" stroke-width="1"/>
-  <text x="569" y="301.8" text-anchor="middle" fill="#141413" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">规范/配置.yaml</text>
-  <line x1="648" y1="289" x2="648" y2="307" stroke="#141413" stroke-opacity="0.12" stroke-width="1"/>
-  <text x="664" y="302" fill="#595853" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Omit or set inherit to fall back</text>
+  <rect x="506" y="286" width="162" height="24" rx="3" fill="#141413" fill-opacity="0.018" stroke="#141413" stroke-opacity="0.12" stroke-width="1"/>
+  <text x="587" y="301.8" text-anchor="middle" fill="#141413" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">guidelines/config.yaml</text>
+  <line x1="680" y1="289" x2="680" y2="307" stroke="#141413" stroke-opacity="0.12" stroke-width="1"/>
+  <text x="692" y="302" fill="#595853" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Omit or inherit to fall back</text>
 </svg>

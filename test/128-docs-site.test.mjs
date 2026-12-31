@@ -210,14 +210,37 @@ test('docs-site-3：数据包收录 55 篇双语文档（zh 28 + en 28 共享 CH
   ]) {
     assert.equal(navById.get(docId), expectedLabel, `${docId} 导航名应消歧为 ${expectedLabel}`);
   }
-  for (const locale of [data.locales.zh, data.locales.en]) {
+  const expectedSandboxNames = [
+    'worldbook/',
+    'novel/',
+    'guidelines/',
+    'saves/',
+    'maps/',
+    'appearance/',
+    'card.yaml',
+    'yggdrasill.yaml',
+  ];
+  const legacyDiskPaths = ['世界书/', '小说/', '规范/', '地图/', '外观/', '卡面.yaml', '规范/配置.yaml'];
+  for (const [localeName, locale] of [['zh', data.locales.zh], ['en', data.locales.en]]) {
+    assert.deepEqual(
+      locale.sandboxModules.map(m => m.name),
+      expectedSandboxNames,
+      `${localeName} sandbox module names should use canonical English disk paths`,
+    );
     for (const mod of locale.sandboxModules) {
       assert.ok(mod.tag && mod.brief, `模块 ${mod.id} 应提供 tag 与 brief`);
+      for (const legacy of legacyDiskPaths) {
+        assert.equal(mod.name.includes(legacy), false, `${localeName} module ${mod.id} name leaked ${legacy}`);
+        assert.equal(mod.structure.includes(legacy), false, `${localeName} module ${mod.id} structure leaked ${legacy}`);
+      }
     }
     const moduleIds = new Set(locale.sandboxModules.map(m => m.id));
     for (const step of locale.routingSteps) {
       assert.ok(step.brief, `路由工序 ${step.id} 应提供 brief`);
       assert.ok(Array.isArray(step.modules) && step.modules.length > 0, `路由工序 ${step.id} 应提供非空 modules`);
+      for (const legacy of legacyDiskPaths) {
+        assert.equal(step.io.includes(legacy), false, `${localeName} routing step ${step.id} io leaked ${legacy}`);
+      }
       for (const modId of step.modules) {
         assert.ok(moduleIds.has(modId), `路由工序 ${step.id} 引用了未知模块 ${modId}`);
       }
