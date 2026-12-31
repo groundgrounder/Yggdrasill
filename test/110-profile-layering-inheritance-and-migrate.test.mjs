@@ -22,20 +22,22 @@ import {createBookkeeper} from '../adapter/bookkeeper.mjs';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const FOG_ROOT = path.join(REPO, 'test', 'fixtures', '雾港', '世界书');
-const SANGUO_ROOT = path.join(REPO, 'examples', '三国演义', '世界书');
+const SANGUO_ROOT = path.join(REPO, 'examples', 'three-kingdoms', 'worldbook');
 
 async function copyWorldbook(t, source) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ygg-prof-01-'));
   t.after(async () => { await fs.rm(dir, {recursive: true, force: true}); });
   const target = path.join(dir, '世界书');
   await fs.cp(source, target, {recursive: true});
-  const mapsSource = path.join(path.dirname(source), '地图');
-  try {
-    if ((await fs.lstat(mapsSource)).isDirectory()) {
-      await fs.cp(mapsSource, path.join(dir, '地图'), {recursive: true});
+  for (const mapDirName of ['maps', '地图']) {
+    const mapsSource = path.join(path.dirname(source), mapDirName);
+    try {
+      if ((await fs.lstat(mapsSource)).isDirectory()) {
+        await fs.cp(mapsSource, path.join(dir, mapDirName), {recursive: true});
+      }
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
     }
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
   }
   return target;
 }
@@ -608,21 +610,32 @@ async function assertLosslessMigration(t, sourceRoot, label, {preFormat = false,
 async function buildLegacySingleLayerCopy(t, sourceRoot) {
   const root = await copyWorldbook(t, sourceRoot);
   const compiled = await compileWorldbook(root, {fs, path});
+  const isEn = await fs.access(path.join(root, 'characters')).then(() => true, () => false);
+  const basicName = isEn ? 'basic-info.txt' : '基本信息.txt';
   for (const group of compiled.catalog.groups) {
     if (!hasGroupBasicInfo(group)) continue;
     for (const profile of group.档案) {
       const merged = resolveEffectiveBasicInfo(group, profile.id, compiled.decl);
       if (merged) {
-        await fs.writeFile(path.join(root, profile.目录, '基本信息.txt'), stringifyYaml(merged));
+        const diskDir = isEn
+          ? path.join('characters', group.id, 'profiles', profile.id)
+          : profile.目录;
+        await fs.writeFile(path.join(root, diskDir, basicName), stringifyYaml(merged));
       }
     }
-    await fs.rm(path.join(root, group.基本信息文件), {force: true});
+    const groupBasicDisk = isEn
+      ? path.join('characters', group.id, 'basic-info.txt')
+      : group.基本信息文件;
+    await fs.rm(path.join(root, groupBasicDisk), {force: true});
+    const groupFileDisk = isEn
+      ? path.join('characters', group.id, 'group.yaml')
+      : group.文件;
     const groupYaml = structuredClone(group.内容);
     for (const reg of groupYaml.档案 ?? []) {
       const effectiveAbility = resolveEffectiveInitialAbility(group, reg.档案ID, compiled.decl);
       if (Object.keys(effectiveAbility).length > 0) reg.初始能力 = effectiveAbility;
     }
-    await fs.writeFile(path.join(root, group.文件), stringifyYaml(groupYaml));
+    await fs.writeFile(path.join(root, groupFileDisk), stringifyYaml(groupYaml));
   }
   await formatWorldbook(root, {write: true});
   return root;

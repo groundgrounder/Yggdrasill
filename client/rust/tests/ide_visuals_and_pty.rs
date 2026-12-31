@@ -56,7 +56,7 @@ fn load_project_files_json(dir: &Path) -> String {
 #[test]
 fn test_visuals_what_if_and_context_preview_on_sanguo_and_wugang() {
     // 1. 真三国（752 文件）
-    let sanguo_dir = repo_root().join("examples").join("三国演义");
+    let sanguo_dir = repo_root().join("examples").join("three-kingdoms");
     let sanguo_json = load_project_files_json(&sanguo_dir);
 
     let sanguo_vis_raw = engine::ide_build_world_visuals(sanguo_json.clone(), "{}".to_string())
@@ -515,8 +515,8 @@ fn test_local_project_play_hot_reload_and_direct_novel_isolation() {
 
 #[test]
 fn test_world_map_visuals_on_sanguo_and_wugang_unmodified() {
-    // 1. 示范《三国演义》：含 设定/空间.yaml 与示范底图字段
-    let sanguo_dir = repo_root().join("examples").join("三国演义");
+    // 1. 示范《三国演义》：含 settings/space.yaml 与示范底图字段
+    let sanguo_dir = repo_root().join("examples").join("three-kingdoms");
     let sanguo_json = load_project_files_json(&sanguo_dir);
     let sanguo_vis: Value = serde_json::from_str(
         &engine::ide_build_world_visuals(sanguo_json, "{}".to_string())

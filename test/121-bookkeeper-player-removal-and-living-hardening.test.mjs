@@ -178,7 +178,7 @@ test('历史自建存档的保留 ID 仍可通过底层协议逐楼重放', asyn
 test('三国演义的榜前长叹预览命中涿县、刘备与张飞', async t => {
   const templates = Object.fromEntries(await Promise.all(TEMPLATE_NAMES.map(async name =>
     [name, await fs.readFile(path.join(repo, 'templates', name + '.txt'), 'utf8')])));
-  const result = await previewContextCore(path.join(repo, 'examples/三国演义/世界书'), {
+  const result = await previewContextCore(path.join(repo, 'examples/three-kingdoms/worldbook'), {
     fs, path, templates, 方案: '榜前长叹', 地点: '涿县', 在场: ['刘备', '张飞'], raw: true,
   });
   assert.equal(result.输入.方案, '榜前长叹');

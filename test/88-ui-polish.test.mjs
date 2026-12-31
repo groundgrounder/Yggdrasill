@@ -12,7 +12,7 @@ import {
   permissionNode, upgradeNode, settingsNode,
 } from '../adapter/ui.mjs';
 
-const sanguoRoot = path.join(project, 'examples/三国演义/世界书');
+const sanguoRoot = path.join(project, 'examples/three-kingdoms/worldbook');
 
 const FORBIDDEN_METHODS = new Set([
   'html', 'removeClass', 'toggleClass', 'prepend', 'find',

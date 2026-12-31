@@ -11,7 +11,7 @@ import {createWorldTreeView, filterTreeSnapshot, FOG_HINT_TEXT} from '../adapter
 import {renderWorldTree, TREE_CSS} from '../adapter/tree-ui.mjs';
 import {installStyle, panelNode, settingsNode, REVEAL_CONFIRM_COPY} from '../adapter/ui.mjs';
 
-const sanguoRoot = path.join(project, 'examples/三国演义/世界书');
+const sanguoRoot = path.join(project, 'examples/three-kingdoms/worldbook');
 
 const FORBIDDEN_METHODS = new Set([
   'html', 'removeClass', 'toggleClass', 'prepend', 'find',
@@ -534,7 +534,7 @@ test('YG-TREE-VIEW-01-A4：全貌模式三大视图、实时状态叠加（已�
   assert.match(entriesPane.text(), /装备/);
 });
 
-test('YG-TREE-VIEW-01-A4：大卡 examples/三国演义（150 事件 / 37 角色组 / 86 条目）迷雾与全貌无错渲染', async t => {
+test('YG-TREE-VIEW-01-A4：大卡 examples/three-kingdoms（150 事件 / 37 角色组 / 86 条目）迷雾与全貌无错渲染', async t => {
   const {find} = makeStrictDomMock(t);
   const {catalog, decl} = await compileWorldbook(sanguoRoot, {fs, path});
   const protocol = createProtocol({catalog, decl});

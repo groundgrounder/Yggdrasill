@@ -36,13 +36,13 @@ async function project(root) {
     }
   }
   for (const entry of await fs.readdir(root, {withFileTypes: true})) {
-    if (['世界书', '外观'].includes(entry.name)) await read(entry.name);
-    if (entry.name === '卡面.yaml') files[entry.name] = await fs.readFile(path.join(root, entry.name), 'utf8');
+    if (['世界书', 'worldbook', '外观', 'appearance'].includes(entry.name)) await read(entry.name);
+    if (entry.name === '卡面.yaml' || entry.name === 'card.yaml') files[entry.name] = await fs.readFile(path.join(root, entry.name), 'utf8');
   }
   return files;
 }
 
-const sanguoFiles = await project(path.join(repo, 'examples/三国演义'));
+const sanguoFiles = await project(path.join(repo, 'examples/three-kingdoms'));
 const promptFor = (base, extra = {}) => buildPlayBookkeeperPrompt({...base, narration, living: true, ...extra});
 const commit = (base, keepJson, extra = {}) => commitPlayTurn({...base, narration, keepJson, nowIso: iso, ...extra});
 const newSituation = /移交唯一自定义装备或物品给他人时/u;
@@ -276,19 +276,19 @@ test('三国演义编译缓存比较实际路径和内容，失败不污染，�
   assert.equal(Object.keys(sanguoFiles).length, 755);
   const first = await compilePlayFiles(sanguoFiles);
   const reordered = Object.fromEntries(Object.entries(sanguoFiles).reverse());
-  const second = await compilePlayFiles({...reordered, '卡面.yaml': '名称: 临时卡面\n'});
+  const second = await compilePlayFiles({...reordered, 'card.yaml': 'name: 临时卡面\n'});
   assert.equal(second.catalog, first.catalog);
   assert.equal(second.decl, first.decl);
   assert.notEqual(second.mount, first.mount);
-  assert.equal(await second.mount.fs.readFile('/项目/卡面.yaml'), '名称: 临时卡面\n');
-  const file = Object.keys(sanguoFiles).find(key => key.startsWith('世界书/世界概况/') && key.endsWith('.txt'));
+  assert.equal(await second.mount.fs.readFile('/项目/card.yaml'), 'name: 临时卡面\n');
+  const file = Object.keys(sanguoFiles).find(key => key.startsWith('worldbook/overview/') && key.endsWith('.txt'));
   const changed = {...sanguoFiles, [file]: sanguoFiles[file] + '\n# 更新\n'};
   const changedRuntime = await compilePlayFiles(changed);
   assert.notEqual(changedRuntime.catalog, first.catalog);
-  const withAdded = {...changed, '世界书/世界概况/缓存测试.txt': '背景概况: 新增说明。\n'};
+  const withAdded = {...changed, 'worldbook/overview/缓存测试.txt': '背景概况: 新增说明。\n'};
   const added = await compilePlayFiles(withAdded);
-  const moved = {...withAdded, '世界书/世界概况/改名测试.txt': withAdded['世界书/世界概况/缓存测试.txt']};
-  delete moved['世界书/世界概况/缓存测试.txt'];
+  const moved = {...withAdded, 'worldbook/overview/改名测试.txt': withAdded['worldbook/overview/缓存测试.txt']};
+  delete moved['worldbook/overview/缓存测试.txt'];
   assert.notEqual((await compilePlayFiles(moved)).decl, added.decl);
   await assert.rejects(compilePlayFiles({...sanguoFiles, [file]: '坏文件: ['}), {stage: 'worldbook'});
   assert.equal((await compilePlayFiles(sanguoFiles)).catalog, first.catalog);
@@ -296,8 +296,8 @@ test('三国演义编译缓存比较实际路径和内容，失败不污染，�
   assert.equal((await compilePlayFiles(sanguoFiles)).catalog, first.catalog);
   assert.equal((await compilePlayFiles(withAdded)).catalog, added.catalog);
   assert.notEqual((await compilePlayFiles(changed)).catalog, changedRuntime.catalog);
-  const worldbookFiles = await first.mount.fs.readdir(WORLDBOOK_ROOT);
-  assert.ok(worldbookFiles.some(entry => entry.name === '角色'));
+  const worldbookFiles = await first.mount.fs.readdir('/项目/worldbook');
+  assert.ok(worldbookFiles.some(entry => entry.name === 'characters'));
 });
 
 test('记账请求剥离辅助标签，楼层和消息保留原始输入及正文', async () => {

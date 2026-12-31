@@ -5999,11 +5999,11 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final tianxiaSvg = File('../examples/三国演义/地图/天下.svg').readAsStringSync();
-      final siliSvg = File('../examples/三国演义/地图/司隶.svg').readAsStringSync();
-      final youzhouSvg = File('../examples/三国演义/地图/幽州.svg').readAsStringSync();
-      final luoyangSvg = File('../examples/三国演义/地图/洛阳.svg').readAsStringSync();
-      final zhuojunSvg = File('../examples/三国演义/地图/涿郡.svg').readAsStringSync();
+      final tianxiaSvg = File('../examples/three-kingdoms/maps/天下.svg').readAsStringSync();
+      final siliSvg = File('../examples/three-kingdoms/maps/司隶.svg').readAsStringSync();
+      final youzhouSvg = File('../examples/three-kingdoms/maps/幽州.svg').readAsStringSync();
+      final luoyangSvg = File('../examples/three-kingdoms/maps/洛阳.svg').readAsStringSync();
+      final zhuojunSvg = File('../examples/three-kingdoms/maps/涿郡.svg').readAsStringSync();
       final files = <String, String>{
         '世界书/设定/空间.yaml': '基准单位: 步\n',
         '地图/天下.svg': tianxiaSvg,

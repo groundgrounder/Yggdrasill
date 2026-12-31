@@ -40,8 +40,8 @@ test('SIMPLIFY-01-A1：移除 .omp 与已迁出 .agents/skills，且公开文档
 
 test('SIMPLIFY-01-A2：ygg pack 参数解析、cwd 相对路径、缺省 卡面.yaml、打包产物与旧入口清理', async t => {
   assert.deepEqual(parsePackArgs([]), {project: null, face: null, prepareOnly: false, compatible: [], help: false});
-  assert.deepEqual(parsePackArgs(['examples/三国演义', '--face', 'custom.yaml', '--prepare-only', '--compatible', 'a'.repeat(64)]),
-    {project: 'examples/三国演义', face: 'custom.yaml', prepareOnly: true, compatible: ['a'.repeat(64)], help: false});
+  assert.deepEqual(parsePackArgs(['examples/three-kingdoms', '--face', 'custom.yaml', '--prepare-only', '--compatible', 'a'.repeat(64)]),
+    {project: 'examples/three-kingdoms', face: 'custom.yaml', prepareOnly: true, compatible: ['a'.repeat(64)], help: false});
   assert.throws(() => parsePackArgs(['--未知']), /未知选项/);
   assert.throws(() => parsePackArgs(['--compatible', 'bad']), /64 位/);
   assert.throws(() => parsePackArgs(['a', 'b']), /多余的项目目录/);
@@ -64,7 +64,7 @@ test('SIMPLIFY-01-A2：ygg pack 参数解析、cwd 相对路径、缺省 卡面.
   assert.match(cwdPrepare.stdout, /bundle\.generated\.json：/u);
 
   // 打包公开示例《三国演义》，验证产出且无 /作者资料/ 泄露
-  const sanguoPack = await spawnNode(cliEntry, ['pack', 'examples/三国演义'], project);
+  const sanguoPack = await spawnNode(cliEntry, ['pack', 'examples/three-kingdoms'], project);
   assert.equal(sanguoPack.code, 0, sanguoPack.stderr);
   assert.match(sanguoPack.stdout, /卡 .*三国演义·第一至三回\.json/u);
   const cardPath = path.join(project, 'adapter', 'dist', '三国演义·第一至三回.json');

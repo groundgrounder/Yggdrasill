@@ -59,7 +59,7 @@ test('YG-TREE-01-A2：规范正本与检查规则表完整覆盖五条红线及�
   assert.match(text, /条件确认/u, 'docs/写作规范.md 应包含条件确认口径');
   assert.match(text, /仅作候选/u, 'docs/写作规范.md 应包含仅作候选口径');
   assert.match(text, /主类型/u, 'docs/写作规范.md 应包含主类型归类口径');
-  assert.match(text, /01月01日/u, 'docs/写作规范.md 应包含禁编造 01月01日 口径');
+  assert.match(text, /01-01/u, 'docs/写作规范.md 应包含禁编造 01-01 口径');
 
   const rulesDoc = await fs.readFile(path.join(project, 'docs/参考/检查规则.md'), 'utf8');
   assert.match(

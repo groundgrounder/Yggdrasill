@@ -427,7 +427,7 @@ test('YG-FIX-08-A3b：点名与候选前置严格高于近期动态，且无动�
   assert.deepEqual(fogBaseline.context.事件.已确认经历.map(item => item.事件ID), ['拜师', '夜间值守', '学徒守灯']);
   assert.ok(fogBaseline.audit.经历.选入.every(item => item.理由 !== '近期动态'));
 
-  const sanguoRoot = path.join(project, 'examples/三国演义/世界书');
+  const sanguoRoot = path.join(project, 'examples/three-kingdoms/worldbook');
   const sanguoLoaded = await loadRouting(sanguoRoot);
   const sanguoState = W(
     sanguoLoaded.protocol,

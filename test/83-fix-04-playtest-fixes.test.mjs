@@ -8,7 +8,7 @@ import {openingNode} from '../adapter/opening-ui.mjs';
 import {packCard} from '../adapter/pack.mjs';
 import {HOST_FUNCTIONS} from '../adapter/settings.mjs';
 
-const sanguoRoot = path.join(project, 'examples/三国演义/世界书');
+const sanguoRoot = path.join(project, 'examples/three-kingdoms/worldbook');
 const wugangProject = path.join(project, 'test/fixtures/雾港');
 const quiet = {write() {}};
 

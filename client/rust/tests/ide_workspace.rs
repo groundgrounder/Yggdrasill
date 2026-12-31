@@ -128,9 +128,12 @@ fn test_open_real_sanguo_and_wugang_and_ide_inspect() {
     let app_data = tmp.join("app_data");
     fs::create_dir_all(&app_data).unwrap();
 
-    // 1. 复制真实 examples/三国演义/ 副本并从项目根打开
+    // 1. 复制真实 examples/three-kingdoms/ 副本并从项目根打开
     let sanguo_copy = tmp.join("sanguo_copy");
-    copy_dir_recursive(&repo_root().join("examples").join("三国演义"), &sanguo_copy);
+    copy_dir_recursive(
+        &repo_root().join("examples").join("three-kingdoms"),
+        &sanguo_copy,
+    );
 
     let opened_raw =
         workspace::workspace_open_local(app_data.to_str().unwrap(), sanguo_copy.to_str().unwrap())
@@ -140,7 +143,7 @@ fn test_open_real_sanguo_and_wugang_and_ide_inspect() {
     let files_map = opened["files"].as_object().unwrap();
     let wb_count = files_map
         .keys()
-        .filter(|k| k.starts_with("世界书/"))
+        .filter(|k| k.starts_with("worldbook/"))
         .count();
     assert_eq!(wb_count, 752, "三国演义世界书文件数应为 752");
 

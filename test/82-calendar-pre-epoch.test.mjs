@@ -8,7 +8,7 @@ import {samplingYears} from '../checker/rules/sampling.mjs';
 import {createOpeningDraft} from '../adapter/opening.mjs';
 import {openingNode} from '../adapter/opening-ui.mjs';
 
-const sanguoRoot = path.join(project, 'examples/三国演义/世界书');
+const sanguoRoot = path.join(project, 'examples/three-kingdoms/worldbook');
 
 function makeDomMock(t) {
   const saved = Object.getOwnPropertyDescriptor(globalThis, '$');

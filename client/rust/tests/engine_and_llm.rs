@@ -46,7 +46,11 @@ fn load_project_text_files(project_dir: &Path) -> BTreeMap<String, String> {
                     .expect("计算相对路径失败")
                     .to_string_lossy()
                     .replace('\\', "/");
-                if rel.starts_with("世界书/")
+                if rel.starts_with("worldbook/")
+                    || rel.starts_with("author/")
+                    || (rel.starts_with("maps/") && rel.to_ascii_lowercase().ends_with(".svg"))
+                    || rel == "card.yaml"
+                    || rel.starts_with("世界书/")
                     || rel.starts_with("作者资料/")
                     || (rel.starts_with("地图/") && rel.to_ascii_lowercase().ends_with(".svg"))
                     || rel == "卡面.yaml"
@@ -118,7 +122,7 @@ fn test_wugang_fixture_check_and_route() {
 
 #[test]
 fn test_sanguo_example_check_and_route() {
-    let example_dir = repo_root().join("examples/三国演义");
+    let example_dir = repo_root().join("examples/three-kingdoms");
     let files = load_project_text_files(&example_dir);
     let files_json = serde_json::to_string(&files).unwrap();
 

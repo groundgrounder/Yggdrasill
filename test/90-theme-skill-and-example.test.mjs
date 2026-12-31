@@ -44,9 +44,9 @@ css: |
 });
 
 test('YG-THEME-02：《三国演义》示范主题校验、打包内嵌与世界书哈希逐字节不变式', async t => {
-  const sanguoDir = path.join(project, 'examples', '三国演义');
-  const rawYaml = parseYaml(await fs.readFile(path.join(sanguoDir, '外观', '主题.yaml'), 'utf8'));
-  const rawCss = await fs.readFile(path.join(sanguoDir, '外观', '样式.css'), 'utf8');
+  const sanguoDir = path.join(project, 'examples', 'three-kingdoms');
+  const rawYaml = parseYaml(await fs.readFile(path.join(sanguoDir, 'appearance', 'theme.yaml'), 'utf8'));
+  const rawCss = await fs.readFile(path.join(sanguoDir, 'appearance', 'theme.css'), 'utf8');
   const validated = validateThemeEntry({...rawYaml, css: rawCss});
   assert.equal(validated.id, 'sanguo-scroll');
   assert.equal(validated.default, true);
@@ -64,7 +64,7 @@ test('YG-THEME-02：《三国演义》示范主题校验、打包内嵌与世界
   const quiet = {write: () => {}};
   const resWith = await packCard({
     projectDir: sanguoDir,
-    faceFile: path.join(sanguoDir, '卡面.yaml'),
+    faceFile: path.join(sanguoDir, 'card.yaml'),
     prepareOnly: true,
     repo: project,
     adapterDir: outWith,
@@ -77,14 +77,14 @@ test('YG-THEME-02：《三国演义》示范主题校验、打包内嵌与世界
   assert.equal(sanguoTheme.default, true);
   assert.equal(sanguoTheme.source, 'card');
   assert.equal(sanguoTheme.base, 'classic');
-  assert.equal(Object.keys(bundleWith.files).some(file => file.includes('外观')), false, 'bundle.files 不得包含 外观');
+  assert.equal(Object.keys(bundleWith.files).some(file => file.includes('appearance') || file.includes('外观')), false, 'bundle.files 不得包含 appearance/外观');
 
-  // 2. 复制三国项目并删去 外观/ 后再次打包，世界书哈希须逐字节一致
+  // 2. 复制三国项目并删去 appearance/ 后再次打包，世界书哈希须逐字节一致
   await fs.cp(sanguoDir, clonedProj, {recursive: true});
-  await fs.rm(path.join(clonedProj, '外观'), {recursive: true, force: true});
+  await fs.rm(path.join(clonedProj, 'appearance'), {recursive: true, force: true});
   const resWithout = await packCard({
     projectDir: clonedProj,
-    faceFile: path.join(clonedProj, '卡面.yaml'),
+    faceFile: path.join(clonedProj, 'card.yaml'),
     prepareOnly: true,
     repo: project,
     adapterDir: outWithout,

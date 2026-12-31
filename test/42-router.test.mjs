@@ -267,7 +267,7 @@ test('ROUTE-F09a-2：玩家最优先，完整名额耗尽后按码点降为精�
 });
 
 test('ROUTE-F09a-3：三国 12 人同场默认分级压缩、提及优先且顺序与人员不丢', async () => {
-  const root = path.join(project, 'examples/三国演义/世界书'), ids = ['刘备', '关羽', '张飞', '曹操', '袁绍', '袁术', '吕布', '董卓', '孙坚', '卢植', '皇甫嵩'];
+  const root = path.join(project, 'examples/three-kingdoms/worldbook'), ids = ['刘备', '关羽', '张飞', '曹操', '袁绍', '袁术', '吕布', '董卓', '孙坚', '卢植', '皇甫嵩'];
   const send = (protocol, router, text = []) => route(router, W(protocol, S(protocol, null, {开局时间: '中平001年04月02日'}),
     {当前地点: {地标: '涿县', 场景: '张榜处'}, 在场: Object.fromEntries(ids.map(id => [id, true]))}).state, text);
   const loaded = await loadRouting(root), tight = send(loaded.protocol, loaded.router);

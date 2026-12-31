@@ -33,7 +33,7 @@ const EXPECTED_SETTINGS_KEYS = {
   'calendar.yaml': ['prefix', 'year_digits', 'months', 'days_per_month', 'format'],
   'character-types.yaml': ['packs', 'categories'],
   'event-types.yaml': ['main_types', 'world_event', 'tags', 'outcomes'],
-  'libraries.yaml': ['locations', 'equipment', '势力', 'skills'],
+  'libraries.yaml': ['locations', 'equipment', 'factions', 'skills'],
   'plot-flags.yaml': null,
   'ranks.yaml': ['Prowess', 'Mastery'],
   'session-vars.yaml': ['vocab', 'character'],
@@ -102,10 +102,11 @@ test('examples/camelot uses canonical English disk structure, ISO dates, and cle
     }
   }
 
-  // Zero CJK date literals anywhere in examples/camelot
+  // Zero CJK characters anywhere in examples/camelot
   for (const rel of allFiles) {
+    assert.doesNotMatch(rel, /[\u4e00-\u9fff]/u, `CJK character found in path: ${rel}`);
     const text = await fs.readFile(path.join(camelotDir, rel), 'utf8');
-    assert.doesNotMatch(text, /[0-9]年|[0-9]月|[0-9]日/u, `non-ISO date found in ${rel}`);
+    assert.doesNotMatch(text, /[\u4e00-\u9fff]/u, `CJK character found in ${rel}`);
   }
 
   // All 64 persona taboos use clean English negations with zero temporary "不 " prefix

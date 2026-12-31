@@ -152,7 +152,7 @@ test('YG-SKILL-AUDIT-01-7：事件.世界事件含核心参与者 正反例与 t
   assertFindings(wugangCheck, [...FOG_HOIST_HINTS], '雾港无世界事件含核心参与者提示');
 });
 
-test('YG-SKILL-AUDIT-01-10：core/yaml 重复键严格拦截与 examples/三国演义 示范主题契约校验', async () => {
+test('YG-SKILL-AUDIT-01-10：core/yaml 重复键严格拦截与 examples/three-kingdoms 示范主题契约校验', async () => {
   const dupCases = [
     ['顶层重复键', 'id: dup-top\nname: 甲\nname: 乙\n'],
     ['嵌套 tokens 重复键', 'id: dup-tok\nname: 令牌重复\ntokens:\n  --ygg-accent: "#111"\n  --ygg-accent: "#222"\n'],
@@ -173,9 +173,9 @@ test('YG-SKILL-AUDIT-01-10：core/yaml 重复键严格拦截与 examples/三国�
     assert.equal(validated.id, raw.id ?? raw.ID);
   }
 
-  const sanguoThemeDir = path.join(project, 'examples/三国演义/外观');
-  const sanguoRaw = parseYaml(await fs.readFile(path.join(sanguoThemeDir, '主题.yaml'), 'utf8'));
-  const sanguoCss = await fs.readFile(path.join(sanguoThemeDir, '样式.css'), 'utf8');
+  const sanguoThemeDir = path.join(project, 'examples/three-kingdoms/appearance');
+  const sanguoRaw = parseYaml(await fs.readFile(path.join(sanguoThemeDir, 'theme.yaml'), 'utf8'));
+  const sanguoCss = await fs.readFile(path.join(sanguoThemeDir, 'theme.css'), 'utf8');
   const sanguoValidated = validateThemeEntry({...sanguoRaw, css: sanguoCss});
   assert.equal(sanguoValidated.id, 'sanguo-scroll');
   assert.equal(validateThemeCss(sanguoCss).ok, true);

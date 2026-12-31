@@ -6,7 +6,7 @@ import {formatYamlText} from '../core/format.mjs';
 import {resolveEffectiveBasicInfo, resolveEffectiveInitialAbility} from '../core/profiles.mjs';
 import {parseYaml, stringifyYaml} from '../core/yaml.mjs';
 
-const SANGUO_WORLDBOOK = path.join(project, 'examples', '三国演义', '世界书');
+const SANGUO_WORLDBOOK = path.join(project, 'examples', 'three-kingdoms', 'worldbook');
 const WUGANG_WORLDBOOK = path.join(project, 'test', 'fixtures', '雾港', '世界书');
 
 test('YG-PROF-02-1：旧单层模式（雾港）向后兼容，无组级基本信息且既有分期档案解析 100% 保持', async () => {
@@ -90,7 +90,7 @@ test('YG-PROF-02-3：临时副本合成两层全量继承与部分覆写初始�
   assert.deepEqual(resolveEffectiveInitialAbility(group, '林澜·守塔期', decl), {技艺: {灯语: '学徒'}});
 });
 
-test('YG-PROF-02-5：examples/三国演义/世界书 无损迁移验收（0 错误 54 提示、0 重复基线提示、幂等与 context 完整）', async () => {
+test('YG-PROF-02-5：examples/three-kingdoms/worldbook 无损迁移验收（0 错误 54 提示、0 重复基线提示、幂等与 context 完整）', async () => {
   const check = await checkWorldbook(SANGUO_WORLDBOOK, {sampling: false});
   assert.equal(check.errors.length, 0);
   assert.equal(check.hints.length, 54);

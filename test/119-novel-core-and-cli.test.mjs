@@ -14,7 +14,7 @@ import {createTempPackRepo} from './helpers.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fogProject = path.join(repo, 'test/fixtures/雾港');
-const sanguoProject = path.join(repo, 'examples/三国演义');
+const sanguoProject = path.join(repo, 'examples/three-kingdoms');
 const EXPECTED_PROGRAM_FINGERPRINT = 'a5403015ca338e1a83299a13561a9fc660cc5167ff4087685a23038b951b3960';
 
 async function makeTempDir(t, prefix = 'ygg-novel-test-') {
@@ -215,7 +215,7 @@ test('NOVEL-3：《三国演义》与《雾港》POV 零剧透上下文路由与
   const sanguoCopy = await copyProject(t, sanguoProject);
   await cli(['novel', 'init', sanguoCopy, '--title', '三国新传', '--style', '简练白话']);
   await fs.writeFile(
-    path.join(sanguoCopy, '小说/正文/001-榜前长叹.md'),
+    path.join(sanguoCopy, 'novel/chapters/001-榜前长叹.md'),
     corePure.stringifyNovelMarkdown(
       {
         标题: '榜前长叹',
@@ -233,7 +233,7 @@ test('NOVEL-3：《三国演义》与《雾港》POV 零剧透上下文路由与
     'utf8',
   );
 
-  const ctxRes = await cli(['novel', 'context', sanguoCopy, '正文/001-榜前长叹.md', '--json']);
+  const ctxRes = await cli(['novel', 'context', sanguoCopy, 'chapters/001-榜前长叹.md', '--json']);
   assert.equal(ctxRes.code, 0, ctxRes.stderr);
   const ctx = JSON.parse(ctxRes.stdout);
   assert.equal(ctx.ok, true);
@@ -605,9 +605,9 @@ test('NOVEL-6：端到端「写 ⇄ 玩」双向闭环（ygg novel play -> ygg p
   const savesDir = await makeTempDir(t, 'ygg-novel-saves-');
   await cli(['novel', 'init', sanguoCopy, '--title', '涿县初见传']);
 
-  const chRel = '正文/001-涿县酒肆.md';
+  const chRel = 'chapters/001-涿县酒肆.md';
   await fs.writeFile(
-    path.join(sanguoCopy, '小说', chRel),
+    path.join(sanguoCopy, 'novel', chRel),
     corePure.stringifyNovelMarkdown(
       {
         标题: '涿县酒肆',
@@ -665,7 +665,7 @@ test('NOVEL-6：端到端「写 ⇄ 玩」双向闭环（ygg novel play -> ygg p
   };
   await fs.writeFile(path.join(saveDir, 'floors/0001.json'), JSON.stringify(floor1, null, 2), 'utf8');
 
-  const adaptOutRel = '正文/002-酒肆结交.md';
+  const adaptOutRel = 'chapters/002-酒肆结交.md';
   const adaptRes = await cli([
     'novel', 'adapt', sanguoCopy,
     '--save', 'sanguo-try',
@@ -678,11 +678,11 @@ test('NOVEL-6：端到端「写 ⇄ 玩」双向闭环（ygg novel play -> ygg p
   assert.equal(adaptRes.code, 0, adaptRes.stderr);
   const adaptJson = JSON.parse(adaptRes.stdout);
   assert.equal(adaptJson.ok, true);
-  assert.equal(adaptJson.writtenChapterPath, `小说/${adaptOutRel}`);
+  assert.equal(adaptJson.writtenChapterPath, `novel/${adaptOutRel}`);
   assert.deepEqual(adaptJson.range, {fromFloor: 0, toFloor: 1});
   assert.ok(adaptJson.messages.length === 2);
 
-  const writtenMd = await fs.readFile(path.join(sanguoCopy, '小说', adaptOutRel), 'utf8');
+  const writtenMd = await fs.readFile(path.join(sanguoCopy, 'novel', adaptOutRel), 'utf8');
   const parsedAdapted = corePure.parseNovelMarkdown(writtenMd);
   assert.deepEqual(parsedAdapted.frontmatter.来源存档, {存档ID: 'sanguo-try', 楼层: [0, 1]});
   assert.equal(parsedAdapted.frontmatter.时间, '中平001年04月02日');

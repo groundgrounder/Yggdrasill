@@ -13,7 +13,7 @@ import {parseNovelMarkdown, scanNovelTree, stringifyNovelMarkdown} from '../core
 import {compilePlayFiles, mountFiles, WORLDBOOK_ROOT} from '../core/play/helpers.mjs';
 import {writableFields} from '../core/text.mjs';
 
-const project = fileURLToPath(new URL('../examples/三国演义/', import.meta.url));
+const project = fileURLToPath(new URL('../examples/three-kingdoms/', import.meta.url));
 const {files} = await readWorldbookFiles(fs, path, project);
 const chapterPath = '正文/001-桃园.md';
 const time = '中平001年04月03日';
@@ -101,7 +101,7 @@ test('真实三国世界书：跳过重复、清除杂项、保留有效变化�
   const peachFile = Object.keys(files).find(file => file.endsWith('/桃园.txt'));
   assert.equal(merged[peachFile], files[peachFile]);
   assert.ok(Object.keys(merged).some(file => file.endsWith('/涿县酒肆.txt')));
-  const event = parse(merged['世界书/历史/事件/酒肆相议/事件.txt']);
+  const event = parse(merged['worldbook/history/events/酒肆相议/event.txt']);
   assert.deepEqual(event.核心参与者, ['刘备', '张飞']);
   assert.deepEqual(event.触发时间, {最早: time, 最晚: time});
   assert.deepEqual(event.地点, ['涿县酒肆']);
@@ -110,7 +110,7 @@ test('真实三国世界书：跳过重复、清除杂项、保留有效变化�
     {路径: '角色.刘备.关系.张飞', 操作: '设定', 值: '结义'},
     {路径: '角色.刘备.体貌变化', 操作: '移除', 值: '脸颊尘灰'},
   ]);
-  const check = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(merged), sampling: false, checkBasemapFiles: false});
+  const check = await checkWorldbookCore('/项目/worldbook', {...mountFiles(merged), sampling: false, checkBasemapFiles: false});
   assert.deepEqual(check.errors, []);
 });
 
@@ -131,9 +131,9 @@ test('条目可回退库根并继续解析同轮父子，装备变化规范化�
   }, chapterOptions);
   assert.equal(result.ok, true, JSON.stringify(result.errors));
   assert.match(result.warnings.join('\n'), /已忽略不存在的上级「陌生郡县」/u);
-  assert.ok(result.writtenFiles['世界书/地点/青石渡口/青石渡口.txt']);
-  assert.ok(result.writtenFiles['世界书/地点/青石渡口/渡口茶棚.txt']);
-  const event = parse(result.writtenFiles['世界书/历史/事件/收整兵器/事件.txt']);
+  assert.ok(result.writtenFiles['worldbook/locations/青石渡口/青石渡口.txt']);
+  assert.ok(result.writtenFiles['worldbook/locations/青石渡口/渡口茶棚.txt']);
+  const event = parse(result.writtenFiles['worldbook/history/events/收整兵器/event.txt']);
   assert.deepEqual(event.核心参与者, ['吕布']);
   assert.deepEqual(event.分支[0].变化, [
     {路径: '角色.吕布.装备.方天画戟', 操作: '设定', 值: {状态: '完好', 位置: '鞍侧'}},

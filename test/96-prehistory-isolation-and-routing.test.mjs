@@ -12,7 +12,7 @@ import {panelNode, createStatusView} from '../adapter/ui.mjs';
 import {RECORD_FORMAT, createHistoryAudit, ownershipOf, storedManifest} from '../adapter/records.mjs';
 import {templates} from './router-helpers.mjs';
 
-const sanguoRoot = path.join(project, 'examples/三国演义/世界书');
+const sanguoRoot = path.join(project, 'examples/three-kingdoms/worldbook');
 
 const FORBIDDEN_METHODS = new Set([
   'html', 'removeClass', 'toggleClass', 'prepend', 'find',

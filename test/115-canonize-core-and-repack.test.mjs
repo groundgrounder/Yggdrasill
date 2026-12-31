@@ -20,6 +20,22 @@ import {dimensionKeys} from '../core/fields.mjs';
 import {formatAsYaml, formatYamlText, detectKind} from '../core/format-text.mjs';
 import * as diskFormatter from '../core/format.mjs';
 import {createProtocol, playerID} from '../core/protocol.mjs';
+import {
+  normalizeBasicInfo,
+  normalizeCard,
+  normalizeChain,
+  normalizeDeclaration,
+  normalizeEntry,
+  normalizeEvent,
+  normalizeGroup,
+  normalizeOpeningOptions,
+  normalizeOpeningPlan,
+  normalizePersona,
+  normalizePosition,
+  normalizeWorldbookPath,
+  normalizeWorldline,
+} from '../core/schema-i18n.mjs';
+import {stringifyYaml} from '../core/yaml.mjs';
 import {base64ToUtf8, crc32, digestWorldbookEntries, embedCardInPng, sha256Hex, utf8ToBase64} from '../core/sha256.mjs';
 import {parseYaml} from '../core/yaml.mjs';
 
@@ -27,7 +43,7 @@ const root = '/项目/世界书';
 const programFingerprint = digestEntries(await collectProgram(project));
 const baselineHashes = [
   '31745ccbec62ec3a775c33ff64cff7f72030aa3b0bd6325072a8cca8dba5988e',
-  '5ab62f8eb851222532bf7168874db660536f23da6b0fffb6a0d4b3d5a4361791',
+  '84c829065f8ce797aa58704abd79977e43d6fa138eaeea19a5e985b161df5fef',
 ];
 const encoder = new TextEncoder();
 const quiet = {write() {}};
@@ -37,16 +53,72 @@ const own = (value, key) => Object.hasOwn(value, key);
 
 async function publishedExample() {
   const entries = await fs.readdir(path.join(project, 'examples'), {withFileTypes: true});
-  const directories = entries.filter(entry => entry.isDirectory());
-  assert.equal(directories.length, 1, '应有一个公开示例');
-  return path.join(project, 'examples', directories[0].name);
+  const directories = entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
+  assert.ok(directories.includes('three-kingdoms'), '应包含公开示例 examples/three-kingdoms');
+  return path.join(project, 'examples', 'three-kingdoms');
+}
+
+async function readFace(folder) {
+  let raw;
+  try {
+    raw = await fs.readFile(path.join(folder, 'card.yaml'), 'utf8');
+  } catch {
+    raw = await fs.readFile(path.join(folder, '卡面.yaml'), 'utf8');
+  }
+  return normalizeCard(parseYaml(raw)).value;
+}
+
+function normalizeToLegacyZhFiles(entries) {
+  const out = {};
+  for (const entry of entries) {
+    if (!entry.路径.startsWith('/项目/worldbook/')) {
+      out[entry.路径] = entry.text;
+      continue;
+    }
+    const rel = entry.路径.slice('/项目/worldbook/'.length);
+    const {internalPath} = normalizeWorldbookPath(rel);
+    const parts = internalPath.split('/');
+    const fileName = parts.at(-1);
+    const dot = fileName.lastIndexOf('.');
+    const stem = dot >= 0 ? fileName.slice(0, dot) : fileName;
+    const ext = dot >= 0 ? fileName.slice(dot) : '';
+    let nextText = entry.text;
+    if (ext === '.yaml' || ext === '.txt') {
+      const top = parts[0];
+      const raw = parseYaml(entry.text);
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        let converted = null;
+        if (top === '设定' && parts.length === 2 && ext === '.yaml') converted = normalizeDeclaration(stem, raw).value;
+        else if (top === '角色' && parts.length === 3 && stem === '角色组') converted = normalizeGroup(raw).value;
+        else if (top === '角色' && parts.length === 3 && stem === '基本信息') converted = normalizeBasicInfo(raw).value;
+        else if (top === '角色' && parts.length === 5 && parts[2] === '档案' && stem === '基本信息') converted = normalizeBasicInfo(raw).value;
+        else if (top === '角色' && parts.length === 5 && parts[2] === '档案' && stem === '角色印象') converted = normalizePersona(raw).value;
+        else if (top === '历史' && parts[1] === '事件' && parts.length === 4 && stem === '事件') converted = normalizeEvent(raw).value;
+        else if (top === '历史' && parts[1] === '事件' && parts.length === 5 && parts[3] === '角色') converted = normalizePosition(raw).value;
+        else if (top === '历史' && parts[1] === '事件串' && parts.length === 3) converted = normalizeChain(raw).value;
+        else if (top === '历史' && parts[1] === '世界线' && parts.length === 3) converted = normalizeWorldline(raw).value;
+        else if (top === '历史' && parts.length === 2 && fileName === '开局选项.yaml') converted = normalizeOpeningOptions(raw).value;
+        else if (top === '历史' && parts[1] === '开局方案' && parts.length === 3) converted = normalizeOpeningPlan(raw).value;
+        else if (['地点', '装备', '技能'].includes(top) && ext === '.txt' && !(parts.length === 2 && (stem === top || stem === rel.split('/')[0]))) {
+          converted = normalizeEntry(raw, top).value;
+        }
+        if (converted) nextText = stringifyYaml(converted);
+      }
+    }
+    out[`${root}/${internalPath}`] = nextText;
+  }
+  return out;
 }
 
 async function readProject(folder) {
   const entries = await collectWorldbook(folder);
-  const files = Object.fromEntries(entries.map(entry => [entry.路径, entry.text]));
+  const hasEnWb = entries.some(entry => entry.路径.startsWith('/项目/worldbook/'));
+  // core/canonize.mjs is frozen inside the 67-file tavern fingerprint and targets legacy /项目/世界书/ paths.
+  const files = hasEnWb
+    ? normalizeToLegacyZhFiles(entries)
+    : Object.fromEntries(entries.map(entry => [entry.路径, entry.text]));
   const {catalog, decl} = await compileWorldbook(root, {fs: createMemFs(files), path: memPath});
-  const face = parseYaml(await fs.readFile(path.join(folder, '卡面.yaml'), 'utf8'));
+  const face = await readFace(folder);
   const bundle = {
     root, files, opening: face.开局, openingGreeting: face.开场白, openingCommands: face.开场命令,
     planOpenings: face.按方案 ?? {},

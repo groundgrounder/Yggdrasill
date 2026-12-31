@@ -45,9 +45,9 @@ test('test/fixtures/雾港/世界书 未声明空间时逐字节一致', async (
   assert.deepEqual(values.map(v => createHash('sha256').update(JSON.stringify(v)).digest('hex')), expected);
 });
 
-test('examples/三国演义/世界书 空间配置、CLI 查询、底图校验与路由切片正例契约', async () => {
-  const root = path.resolve(project, 'examples/三国演义/世界书');
-  const mapsDir = path.resolve(project, 'examples/三国演义/地图');
+test('examples/three-kingdoms/worldbook 空间配置、CLI 查询、底图校验与路由切片正例契约', async () => {
+  const root = path.resolve(project, 'examples/three-kingdoms/worldbook');
+  const mapsDir = path.resolve(project, 'examples/three-kingdoms/maps');
   const {router, state} = await scene(root, '洛阳');
   assert.equal(router.spatial.hasAnySpatialFields, true);
   assert.equal(router.spatial.hasSpatialRouting, true);

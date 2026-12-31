@@ -43,7 +43,7 @@ import {
 import {createTempPackRepo} from './helpers.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const sanguoDir = path.join(repo, 'examples/三国演义');
+const fogDir = path.join(repo, 'test/fixtures/雾港');
 
 async function makeTempDir(t, prefix = 'ygg-en-schema-02a-') {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
@@ -663,11 +663,11 @@ test('adapter pack + unpack roundtrip pure English project with zero author leak
   );
 });
 
-test('migrateProjectToEnglish: migrates examples/三国演义 copy cleanly (dry-run + write + check + pack)', async t => {
-  const copyDir = await makeTempDir(t, 'ygg-migrate-sanguo-');
+test('migrateProjectToEnglish: migrates test/fixtures/雾港 copy cleanly (dry-run + write + check + pack)', async t => {
+  const copyDir = await makeTempDir(t, 'ygg-migrate-fog-');
   const tmpRepo = await createTempPackRepo(t);
-  const outDir = await makeTempDir(t, 'ygg-migrate-sanguo-out-');
-  await fs.cp(sanguoDir, copyDir, {recursive: true});
+  const outDir = await makeTempDir(t, 'ygg-migrate-fog-out-');
+  await fs.cp(fogDir, copyDir, {recursive: true});
   const beforeFiles = await listAllFiles(copyDir);
 
   const dry = await migrateProjectToEnglish(copyDir, {write: false});
@@ -681,14 +681,9 @@ test('migrateProjectToEnglish: migrates examples/三国演义 copy cleanly (dry-
   assert.equal(applied.mode, 'write');
   assert.equal(await exists(path.join(copyDir, 'worldbook')), true);
   assert.equal(await exists(path.join(copyDir, 'card.yaml')), true);
-  assert.equal(await exists(path.join(copyDir, 'appearance/theme.yaml')), true);
-  assert.equal(await exists(path.join(copyDir, 'appearance/theme.css')), true);
-  assert.equal(await exists(path.join(copyDir, 'maps')), true);
   assert.equal(await exists(path.join(copyDir, 'author')), true);
   assert.equal(await exists(path.join(copyDir, '世界书')), false);
   assert.equal(await exists(path.join(copyDir, '卡面.yaml')), false);
-  assert.equal(await exists(path.join(copyDir, '外观')), false);
-  assert.equal(await exists(path.join(copyDir, '地图')), false);
   assert.equal(await exists(path.join(copyDir, '作者资料')), false);
 
   const check = await checkWorldbook(path.join(copyDir, 'worldbook'));

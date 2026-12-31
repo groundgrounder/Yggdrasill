@@ -23,7 +23,7 @@ import {createTempPackRepo} from './helpers.mjs';
 const execFileAsync = promisify(execFile);
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fixture = path.join(repo, 'test/fixtures/雾港');
-const example = path.join(repo, 'examples/三国演义');
+const example = path.join(repo, 'examples/three-kingdoms');
 const iso = '2026-01-02T03:04:05.000Z';
 const opening = {标题: '滨城', 开局时间: '纪元0001年01月01日', 开场白: '港边响起铃声。',
   玩家: {模式: '自建', 档案: {姓名: '小满'}}};
@@ -237,30 +237,30 @@ test('A1 只声明现有库，支持自由类型与声明中的条件字段', ()
 test('A2 雾港、三国演义动态声明与存档副本逐字节隔离', async t => {
   const cwd = await temporary(t);
   const cases = [
-    {id: 'fog', original: fixture, rolePackage: '雾港', category: '灯塔',
+    {id: 'fog', original: fixture, wbName: '世界书', historyDir: '历史', worldlinesDir: '世界线', rolePackage: '雾港', category: '灯塔',
       location: {id: '雁归海', 类型: '海域', 概况: '薄雾笼罩的海面。'},
       faction: {id: '云岬商会', 类型: '商会'}, gear: {id: '晴雨灯', 标签: '灯具', 简介: '耐潮的油灯。'},
-      gearFile: '装备/灯具/晴雨灯.txt'},
-    {id: 'history', original: example, rolePackage: '第一回群像', category: '结义兄弟',
+      gearFile: '装备/灯具/晴雨灯.txt', roleGroupFile: '角色'},
+    {id: 'history', original: example, wbName: 'worldbook', historyDir: 'history', worldlinesDir: 'worldlines', rolePackage: '第一回群像', category: '结义兄弟',
       location: {id: '芦岭', 类型: '山地', 概况: '山道两旁长满高芦。'},
       faction: {id: '南岭货行', 类型: '商旅'}, gear: {id: '铁盒', 类型: '器物', 简介: '锁扣上积了些尘土。'},
-      gearFile: '装备/器物/铁盒.txt'},
+      gearFile: 'equipment/器物/铁盒.txt', roleGroupFile: 'characters'},
   ];
   for (const item of cases) {
     const source = path.join(cwd, item.id);
     await fs.cp(item.original, source, {recursive: true});
-    await fs.mkdir(path.join(source, '世界书', '历史', '世界线'), {recursive: true});
+    await fs.mkdir(path.join(source, item.wbName, item.historyDir, item.worldlinesDir), {recursive: true});
     const before = await tree(source);
-    const {decl} = await compileWorldbook(path.join(source, '世界书'), {fs, path});
+    const {decl} = await compileWorldbook(path.join(source, item.wbName), {fs, path});
     const caps = play.extractLivingCapabilities(decl);
     assert.equal(caps.rolePackage, item.rolePackage);
     assert.equal(caps.roleCategory, item.category);
     assert.ok(caps.locations.types.includes(item.location.类型));
     assert.ok(caps.factions.types.includes(item.faction.类型));
-    const init = await command(cwd, 'card-init', item.id, '--source', path.join(source, '世界书'), '--living');
-    assert.equal(init.worldbookDir, path.join(cwd, 'saves', item.id, '世界书'));
-    assert.deepEqual(await tree(init.worldbookDir), await tree(path.join(source, '世界书')));
-    for (const name of ['卡面.yaml', 'yggdrasill.yaml', '外观']) {
+    const init = await command(cwd, 'card-init', item.id, '--source', path.join(source, item.wbName), '--living');
+    assert.equal(init.worldbookDir, path.join(cwd, 'saves', item.id, item.wbName));
+    assert.deepEqual(await tree(init.worldbookDir), await tree(path.join(source, item.wbName)));
+    for (const name of ['卡面.yaml', 'card.yaml', 'yggdrasill.yaml', '外观', 'appearance']) {
       assert.equal(await exists(path.join(source, name)), await exists(path.join(cwd, 'saves', item.id, name)));
     }
     await playFiles(cwd, keep({地点: {地标: item.location.id, 场景: '路边'}, 在场: [role.id],
@@ -269,9 +269,12 @@ test('A2 雾港、三国演义动态声明与存档副本逐字节隔离', async
     assert.ok(prompt.schema.properties.世界扩展.properties.新增地点.items.properties.类型.enum.includes(item.location.类型));
     assert.ok(!prompt.schema.properties.世界扩展.properties.新增装备.items.properties.说明);
     await command(cwd, 'commit', item.id, ...commitArgs);
-    const group = parseYaml(await fs.readFile(path.join(init.worldbookDir, '角色', role.id, '角色组.yaml'), 'utf8'));
-    assert.equal(group.角色包, item.rolePackage);
-    assert.equal(group.分类, item.category);
+    const groupFile = item.wbName === 'worldbook'
+      ? path.join(init.worldbookDir, 'characters', role.id, 'group.yaml')
+      : path.join(init.worldbookDir, '角色', role.id, '角色组.yaml');
+    const group = parseYaml(await fs.readFile(groupFile, 'utf8'));
+    assert.equal(group.角色包 ?? group.pack, item.rolePackage);
+    assert.equal(group.分类 ?? group.category, item.category);
     assert.ok(await exists(path.join(init.worldbookDir, item.gearFile)));
     const {summary} = await command(cwd, 'check', item.id);
     assert.equal(summary.错误, 0);
@@ -1929,7 +1932,7 @@ test('YG-PROTAG-ROLE-01：ygg check 覆盖 4 类非阻断创作防呆提示且�
 
   // 1. 《三国演义》与《雾港》零新增防呆提示
   for (const [label, wbPath, expectedTotalHints] of [
-    ['三国演义', path.join(example, '世界书'), 54],
+    ['三国演义', path.join(example, 'worldbook'), 54],
     ['雾港', path.join(fixture, '世界书'), 2],
   ]) {
     const res = await run(repo, ['check', wbPath, '--json']);
