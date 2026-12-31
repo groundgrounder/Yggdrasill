@@ -380,8 +380,8 @@ test('CLI ygg norms import-st 支持摘要、--prompt-only、--save/--force、�
     '--save', '--category', '文本规范', '--name', '酒馆直合', '--title', '直合测试', '--json',
   ], {cwd: tmp, ...s3.io});
   assert.equal(c3, 0, s3.err());
-  const savedMd = await fs.readFile(path.join(projectDir, '规范/文本规范/酒馆直合.md'), 'utf8');
-  assert.match(savedMd, /标题: 直合测试/u);
+  const savedMd = await fs.readFile(path.join(projectDir, 'guidelines/rules/酒馆直合.md'), 'utf8');
+  assert.match(savedMd, /title: 直合测试/u);
   assert.match(savedMd, /禁用破折号/u);
 
   const sDup = makeIo();
@@ -814,11 +814,11 @@ test('detectStPresetConflicts 与离线多预设分拆及 CLI --save --split', a
   assert.equal(out1.mode, 'split');
   assert.equal(out1.savedFiles.length, 4);
   assert.equal(out1.conflicts.some(c => c.type === 'length'), true);
-  const baseMd = await fs.readFile(path.join(projectDir, '规范/文本规范/底座规范.md'), 'utf8');
+  const baseMd = await fs.readFile(path.join(projectDir, 'guidelines/rules/底座规范.md'), 'utf8');
   assert.equal(baseMd.includes('STscript'), false);
-  const styleMd = await fs.readFile(path.join(projectDir, '规范/文风/古典散文文风.md'), 'utf8');
-  assert.match(styleMd, /人称: 第三人称/u);
-  assert.match(styleMd, /篇幅: 1200–1600 字/u);
+  const styleMd = await fs.readFile(path.join(projectDir, 'guidelines/styles/古典散文文风.md'), 'utf8');
+  assert.match(styleMd, /pov: 第三人称/u);
+  assert.match(styleMd, /length: 1200–1600 字/u);
 
   // 未加 --force 重复保存应拒绝
   const ioDup = makeIo();

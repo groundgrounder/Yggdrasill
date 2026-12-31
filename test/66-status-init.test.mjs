@@ -82,7 +82,7 @@ test('状态-3：半途项目按层判定并只读降级', async t => {
   for (const name of ['世界体系汇总.yaml', '人物总名单与分期方案.yaml', '全书年表与因果事件表.yaml', 'if分岔与开局提案.yaml'])
     await fs.writeFile(path.join(read, name), 'x\n');
   await fs.writeFile(path.join(read, '待作者拍板清单.md'), 'x\n');
-  const initialized = await run(runInit, [root, '--json']);
+  const initialized = await run(runInit, [root, '--legacy-zh', '--json']);
   assert.equal(initialized.status, 0, initialized.stderr);
   await fs.writeFile(path.join(root, '世界书', '世界概况', '总述.txt'), '世界背景\n');
   await fs.writeFile(path.join(root, '世界书', '扮演准则', '总则.txt'), '叙述准则\n');
@@ -148,7 +148,7 @@ test('状态-5：路径 B 仅 5 份全局总账判第 0 层完成', async t => {
 
 test('状态-6：刚 ygg init 完的项目跳过第 0 层判第 1 层', async t => {
   const root = await makeProject(t);
-  const initialized = await run(runInit, [root, '--json']);
+  const initialized = await run(runInit, [root, '--legacy-zh', '--json']);
   assert.equal(initialized.status, 0, initialized.stderr);
   const result = await run(runStatus, [root, '--json']);
   assert.equal(result.status, 0, result.stderr);
@@ -197,37 +197,60 @@ test('状态-8：扮演准则人设文件计入状态静态检查提示', async 
   assert.deepEqual(cli.value.静态检查, {错误: 0, 提示: expectedHints});
 });
 
-test('初始化-1：默认纪年脚手架并直接通过静态检查', async t => {
+test('初始化-1：默认英文纪年脚手架并直接通过静态检查，兼容 --legacy-zh', async t => {
   const root = await makeProject(t);
   const result = await run(runInit, [root, '--json']);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(Object.keys(result.value), ['项目目录', '世界书目录', '纪年', '已创建目录', '已写入文件', '跳过或覆盖说明', '异常']);
-  assert.deepEqual(result.value.纪年, {前缀: '纪元', 年位数: 4, 月数: 12, 每月天数: 30});
-  assert.deepEqual(result.value.已创建目录.sort(), ['世界书/扮演准则', '世界书/世界概况', '世界书/地点', '世界书/势力',
-    '世界书/历史/事件', '世界书/历史/事件串', '世界书/历史/开局方案', '世界书/设定', '世界书/角色',
-    '作者资料/出处', '作者资料/候选', '作者资料/归档', '作者资料/生成', '作者资料/暂存', '作者资料/通读/分卷', '来源资料'].sort());
-  assert.deepEqual(result.value.已写入文件, ['世界书/设定/纪年.yaml', '世界书/设定/事件分类.yaml',
-    '世界书/设定/本局变量.yaml', '世界书/设定/条目库.yaml']);
+  assert.deepEqual(result.value.纪年, {prefix: 'Y', year_digits: 4, months: 12, days_per_month: 30, format: 'iso'});
+  assert.deepEqual(result.value.已创建目录.sort(), [
+    'author/archive', 'author/candidates', 'author/generated', 'author/reading/volumes',
+    'author/sources', 'author/staging', 'reference',
+    'worldbook/characters', 'worldbook/factions', 'worldbook/history/arcs', 'worldbook/history/events',
+    'worldbook/history/opening-plans', 'worldbook/locations', 'worldbook/overview',
+    'worldbook/roleplay-rules', 'worldbook/settings',
+  ].sort());
+  assert.deepEqual(result.value.已写入文件, [
+    'worldbook/settings/calendar.yaml', 'worldbook/settings/event-types.yaml',
+    'worldbook/settings/session-vars.yaml', 'worldbook/settings/libraries.yaml',
+  ]);
   assert.equal(result.value.跳过或覆盖说明, '全新创建；未跳过或覆盖任何已有文件');
 
-  assert.equal(await fs.readFile(path.join(root, '世界书/设定/纪年.yaml'), 'utf8'),
-    '前缀: 纪元\n年位数: 4\n月数: 12\n每月天数: 30\n');
-  const libraries = await fs.readFile(path.join(root, '世界书/设定/条目库.yaml'), 'utf8');
-  assert.match(libraries, /地点:\n {2}分法: 按上下级/u);
-  assert.match(libraries, /势力:\n {2}分法: 按种类/u);
-  assertFindings(await checkWorldbook(path.join(root, '世界书'), {sampling: false, fs, path}), [], '初始化-1 静态检查');
+  assert.equal(await fs.readFile(path.join(root, 'worldbook/settings/calendar.yaml'), 'utf8'),
+    'prefix: Y\nyear_digits: 4\nmonths: 12\ndays_per_month: 30\nformat: iso\n');
+  const libraries = await fs.readFile(path.join(root, 'worldbook/settings/libraries.yaml'), 'utf8');
+  assert.match(libraries, /locations:\n {2}organization: hierarchy/u);
+  assert.match(libraries, /factions:\n {2}organization: category/u);
+  assertFindings(await checkWorldbook(path.join(root, 'worldbook'), {sampling: false, fs, path}), [], '初始化-1 英文静态检查');
 
   const human = await run(runInit, [await makeProject(t)]);
   assert.equal(human.status, 0);
   assert.match(human.stdout, /已创建目录 16 个，已写入文件 4 份。/u);
+
+  // --legacy-zh 兼容旧中文脚手架
+  const legacyRoot = await makeProject(t);
+  const legacy = await run(runInit, [legacyRoot, '--legacy-zh', '--json']);
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.deepEqual(legacy.value.纪年, {前缀: '纪元', 年位数: 4, 月数: 12, 每月天数: 30});
+  assert.deepEqual(legacy.value.已写入文件, ['世界书/设定/纪年.yaml', '世界书/设定/事件分类.yaml',
+    '世界书/设定/本局变量.yaml', '世界书/设定/条目库.yaml']);
+  assert.equal(await fs.readFile(path.join(legacyRoot, '世界书/设定/纪年.yaml'), 'utf8'),
+    '前缀: 纪元\n年位数: 4\n月数: 12\n每月天数: 30\n');
+  assertFindings(await checkWorldbook(path.join(legacyRoot, '世界书'), {sampling: false, fs, path}), [], '初始化-1 旧中文静态检查');
 });
 
 test('初始化-2：自定义纪年与非法参数', async t => {
   const root = await makeProject(t);
-  const result = await run(runInit, [root, '--era-prefix', '星历', '--year-digits', '3', '--months', '5', '--days-per-month', '7', '--json']);
+  const result = await run(runInit, [root, '--era-prefix', 'AR', '--year-digits', '3', '--months', '5', '--days-per-month', '7', '--json']);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.value.纪年, {前缀: '星历', 年位数: 3, 月数: 5, 每月天数: 7});
-  assertFindings(await checkWorldbook(path.join(root, '世界书'), {sampling: false, fs, path}), [], '初始化-2 静态检查');
+  assert.deepEqual(result.value.纪年, {prefix: 'AR', year_digits: 3, months: 5, days_per_month: 7, format: 'iso'});
+  assertFindings(await checkWorldbook(path.join(root, 'worldbook'), {sampling: false, fs, path}), [], '初始化-2 英文静态检查');
+
+  const legacyRoot = await makeProject(t);
+  const legacyRes = await run(runInit, [legacyRoot, '--legacy-zh', '--era-prefix', '星历', '--year-digits', '3', '--months', '5', '--days-per-month', '7', '--json']);
+  assert.equal(legacyRes.status, 0, legacyRes.stderr);
+  assert.deepEqual(legacyRes.value.纪年, {前缀: '星历', 年位数: 3, 月数: 5, 每月天数: 7});
+  assertFindings(await checkWorldbook(path.join(legacyRoot, '世界书'), {sampling: false, fs, path}), [], '初始化-2 旧中文静态检查');
 
   for (const args of [['--year-digits', '0'], ['--year-digits', '12'], ['--months', 'x'], ['--days-per-month', '1.5']]) {
     assert.throws(() => parseArgs(['/tmp/项目', ...args]), error => error?.code === '初始化.参数', JSON.stringify(args));
@@ -256,28 +279,28 @@ test('初始化-2：自定义纪年与非法参数', async t => {
 
 test('初始化-3：已存在拒绝零写入，--force 只覆盖脚手架', async t => {
   const root = await makeProject(t);
-  const settings = path.join(root, '世界书', '设定');
+  const settings = path.join(root, 'worldbook', 'settings');
   await fs.mkdir(settings, {recursive: true});
-  await fs.mkdir(path.join(root, '世界书', '世界概况'), {recursive: true});
-  await fs.writeFile(path.join(settings, '纪年.yaml'), '前缀: 旧\n');
-  await fs.writeFile(path.join(root, '世界书', '世界概况', '序.txt'), '用户已有内容\n');
+  await fs.mkdir(path.join(root, 'worldbook', 'overview'), {recursive: true});
+  await fs.writeFile(path.join(settings, 'calendar.yaml'), 'prefix: OLD\n');
+  await fs.writeFile(path.join(root, 'worldbook', 'overview', 'intro.txt'), 'user content\n');
 
   const conflict = await run(runInit, [root, '--json']);
   assert.equal(conflict.status, 1);
   assert.equal(conflict.value.异常[0].规则, '初始化.已存在');
-  assert.match(conflict.value.异常[0].说明, /世界书\/设定\/纪年\.yaml/u);
+  assert.match(conflict.value.异常[0].说明, /worldbook\/settings\/calendar\.yaml/u);
   assert.deepEqual(conflict.value.已创建目录, []);
   assert.deepEqual(conflict.value.已写入文件, []);
-  await assert.rejects(fs.access(path.join(root, '世界书', '角色')), /ENOENT/u, '拒绝时不创建任何目录');
-  assert.equal(await fs.readFile(path.join(settings, '纪年.yaml'), 'utf8'), '前缀: 旧\n');
-  assert.equal(await fs.readFile(path.join(root, '世界书', '世界概况', '序.txt'), 'utf8'), '用户已有内容\n');
+  await assert.rejects(fs.access(path.join(root, 'worldbook', 'characters')), /ENOENT/u, '拒绝时不创建任何目录');
+  assert.equal(await fs.readFile(path.join(settings, 'calendar.yaml'), 'utf8'), 'prefix: OLD\n');
+  assert.equal(await fs.readFile(path.join(root, 'worldbook', 'overview', 'intro.txt'), 'utf8'), 'user content\n');
 
-  const forced = await run(runInit, [root, '--force', '--era-prefix', '新星历', '--json']);
+  const forced = await run(runInit, [root, '--force', '--era-prefix', 'NE', '--json']);
   assert.equal(forced.status, 0, forced.stderr);
-  assert.match(forced.value.跳过或覆盖说明, /--force 覆盖已存在的脚手架文件：世界书\/设定\/纪年\.yaml；其他已有文件与目录保持原状/u);
-  assert.equal((await fs.readFile(path.join(settings, '纪年.yaml'), 'utf8')).split('\n')[0], '前缀: 新星历');
-  assert.equal(await fs.readFile(path.join(root, '世界书', '世界概况', '序.txt'), 'utf8'), '用户已有内容\n');
-  assertFindings(await checkWorldbook(path.join(root, '世界书'), {sampling: false, fs, path}), [], '初始化-3 force 后静态检查');
+  assert.match(forced.value.跳过或覆盖说明, /--force 覆盖已存在的脚手架文件：worldbook\/settings\/calendar\.yaml；其他已有文件与目录保持原状/u);
+  assert.equal((await fs.readFile(path.join(settings, 'calendar.yaml'), 'utf8')).split('\n')[0], 'prefix: NE');
+  assert.equal(await fs.readFile(path.join(root, 'worldbook', 'overview', 'intro.txt'), 'utf8'), 'user content\n');
+  assertFindings(await checkWorldbook(path.join(root, 'worldbook'), {sampling: false, fs, path}), [], '初始化-3 force 后静态检查');
 });
 
 test('初始化-4：目标为已存在文件报初始化.路径', async t => {

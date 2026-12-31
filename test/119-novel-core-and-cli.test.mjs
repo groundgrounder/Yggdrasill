@@ -707,34 +707,35 @@ test('NOVEL-7：多格式导出（MD / TXT / 合规 EPUB 3）与范围/注释/�
   const tmpProject = await makeTempDir(t, 'ygg-export-proj-');
   const outDir = await makeTempDir(t, 'ygg-export-out-');
   await cli(['novel', 'init', tmpProject, '--title', '星海 & 雾港 <试印版>', '--author', '测试作者']);
-  await fs.mkdir(path.join(tmpProject, '小说/正文/第01卷-起航/002-双场景'), {recursive: true});
+  await fs.mkdir(path.join(tmpProject, 'novel/chapters/第01卷-起航/002-双场景'), {recursive: true});
   await fs.writeFile(
-    path.join(tmpProject, '小说/正文/第01卷-起航/001-开篇.md'),
+    path.join(tmpProject, 'novel/chapters/第01卷-起航/001-开篇.md'),
     corePure.stringifyNovelMarkdown(
-      {标题: '开篇 · 潮起 & 雾散', 状态: '定稿'},
+      {title: '开篇 · 潮起 & 雾散', status: 'final'},
       '<!-- 私密节拍：不可出现在导出成书中 -->\n海风吹过栈桥，牌匾上写着“东 & 西 <港>”。\n\n夜色渐深。\n',
+      {locale: 'en'},
     ),
     'utf8',
   );
   await fs.writeFile(
-    path.join(tmpProject, '小说/正文/第01卷-起航/002-双场景/章节.yaml'),
-    '标题: 港口夜谈\n',
+    path.join(tmpProject, 'novel/chapters/第01卷-起航/002-双场景/chapter.yaml'),
+    'title: 港口夜谈\n',
     'utf8',
   );
   await fs.writeFile(
-    path.join(tmpProject, '小说/正文/第01卷-起航/002-双场景/01-灯火.md'),
+    path.join(tmpProject, 'novel/chapters/第01卷-起航/002-双场景/01-灯火.md'),
     '<!-- 场景注 -->\n灯塔亮起第一束光。\n',
     'utf8',
   );
   await fs.writeFile(
-    path.join(tmpProject, '小说/正文/第01卷-起航/002-双场景/02-离岸.md'),
+    path.join(tmpProject, 'novel/chapters/第01卷-起航/002-双场景/02-离岸.md'),
     '汽笛长鸣，小船驶入浓雾。\n',
     'utf8',
   );
-  await fs.mkdir(path.join(tmpProject, '小说/番外/alt-01'), {recursive: true});
-  await fs.writeFile(path.join(tmpProject, '小说/番外/alt-01/支线.yaml'), '标题: 平行番外\n简介: 如果没有起雾\n', 'utf8');
-  await fs.writeFile(path.join(tmpProject, '小说/番外/alt-01/001-晴日.md'), '---\n标题: 晴日出航\n---\n\n晴空万里无云。\n', 'utf8');
-  await fs.writeFile(path.join(tmpProject, '小说/笔记/灵感.md'), '绝对不能被导出到成书的秘密笔记。\n', 'utf8');
+  await fs.mkdir(path.join(tmpProject, 'novel/branches/alt-01'), {recursive: true});
+  await fs.writeFile(path.join(tmpProject, 'novel/branches/alt-01/branch.yaml'), 'title: 平行番外\ndescription: 如果没有起雾\n', 'utf8');
+  await fs.writeFile(path.join(tmpProject, 'novel/branches/alt-01/001-晴日.md'), '---\ntitle: 晴日出航\n---\n\n晴空万里无云。\n', 'utf8');
+  await fs.writeFile(path.join(tmpProject, 'novel/notes/灵感.md'), '绝对不能被导出到成书的秘密笔记。\n', 'utf8');
 
   // 1. Markdown（main 范围：不含番外、不含笔记、不含注释、不含 frontmatter）
   const mdOut = path.join(outDir, 'main.md');
@@ -768,7 +769,7 @@ test('NOVEL-7：多格式导出（MD / TXT / 合规 EPUB 3）与范围/注释/�
   assert.ok(!brText.includes('海风吹过栈桥'));
 
   const chOut = path.join(outDir, 'chapter.txt');
-  assert.equal((await cli(['novel', 'export', tmpProject, '--format', 'txt', '--out', chOut, '--scope', 'chapter:正文/第01卷-起航/001-开篇.md', '--json'])).code, 0);
+  assert.equal((await cli(['novel', 'export', tmpProject, '--format', 'txt', '--out', chOut, '--scope', 'chapter:chapters/第01卷-起航/001-开篇.md', '--json'])).code, 0);
   const chText = await fs.readFile(chOut, 'utf8');
   assert.ok(chText.includes('海风吹过栈桥'));
   assert.ok(!chText.includes('灯塔亮起第一束光'));

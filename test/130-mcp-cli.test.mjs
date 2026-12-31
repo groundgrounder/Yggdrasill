@@ -155,8 +155,8 @@ test('MCP-2：非作品空目录下延迟绑定握手、工具/资源列表、�
 
   assert.equal(responses[4].result.contents[0].mimeType, 'text/markdown');
   assert.match(responses[4].result.contents[0].text, /Yggdrasill MCP 使用指南/u);
-  assert.match(responses[4].result.contents[0].text, /具名主角必须建在 `世界书\/角色\/\{角色组ID\}\/`/u);
-  assert.match(responses[4].result.contents[0].text, /`扮演准则\/` 只放全局文风与通用叙事纪律/u);
+  assert.match(responses[4].result.contents[0].text, /具名主角必须建在 `worldbook\/characters\/\{character_group_id\}\/`/u);
+  assert.match(responses[4].result.contents[0].text, /`roleplay-rules\/`（兼容 `扮演准则\/`）只放全局文风与通用叙事纪律/u);
 
   const skillsCatalog = JSON.parse(responses[5].result.contents[0].text);
   assert.equal(skillsCatalog.ok, true);
@@ -249,7 +249,7 @@ test('MCP-3：基于雾港副本验证读写工具真实调用与子目录自动
 
   const initData = parseToolPayload(res[8]);
   assert.equal(initData.ok, true, JSON.stringify(initData));
-  assert.match(await fs.readFile(path.join(initDir, '世界书', '设定', '纪年.yaml'), 'utf8'), /前缀: 测试/u);
+  assert.match(await fs.readFile(path.join(initDir, 'worldbook', 'settings', 'calendar.yaml'), 'utf8'), /prefix: 测试/u);
 
   const normsSave = parseToolPayload(res[9]);
   assert.equal(normsSave.ok, true, JSON.stringify(normsSave));

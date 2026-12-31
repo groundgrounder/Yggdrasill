@@ -213,8 +213,8 @@ test('清理-01-A3：runCli 对 trace/if/preview/format/check 透传注入的 fs
   assert.equal(initValue.已写入文件.length, 4);
   assert.equal(initValue.已创建目录.length, 16);
   assert.ok(pathCalls > 0 && counts.writeFile > 0 && counts.mkdir > 0);
-  assert.match(await fs.readFile(path.join(projectTarget, '世界书', '设定', '纪年.yaml'), 'utf8'), /^前缀: 纪元/u);
-  const scaffoldCheck = await cli(['check', `${logicalProject}/世界书`, '--json', '--static-only'], environment);
+  assert.match(await fs.readFile(path.join(projectTarget, 'worldbook', 'settings', 'calendar.yaml'), 'utf8'), /^prefix: Y/u);
+  const scaffoldCheck = await cli(['check', `${logicalProject}/worldbook`, '--json', '--static-only'], environment);
   assert.equal(scaffoldCheck.code, 0, scaffoldCheck.stdout + scaffoldCheck.stderr);
   const scaffoldValue = JSON.parse(scaffoldCheck.stdout);
   assert.equal(scaffoldValue.errors.length, 0);

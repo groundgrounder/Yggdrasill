@@ -351,9 +351,9 @@ test('A3 五类失败、写入与发布故障逐字节回滚，两次 undo 还�
   }
   const {floor} = await command(cwd, 'commit', 'test', ...commitArgs);
   assert.equal(floor, 2);
-  assert.equal(await exists(path.join(worldbookDir, '地点/滨城.txt')), false);
-  assert.equal(await exists(path.join(worldbookDir, '地点/滨城/滨城.txt')), true);
-  assert.equal(await exists(path.join(worldbookDir, '装备/器物/铜铃.txt')), true);
+  assert.equal(await exists(path.join(worldbookDir, 'locations/滨城.txt')), false);
+  assert.equal(await exists(path.join(worldbookDir, 'locations/滨城/滨城.txt')), true);
+  assert.equal(await exists(path.join(worldbookDir, 'equipment/器物/铜铃.txt')), true);
   for (const [target, snapshot] of [[1, before], [0, initial]]) {
     const undone = await command(cwd, 'undo', 'test', '--to', String(target));
     assert.equal(undone.floor, target);
@@ -397,18 +397,18 @@ test('A4 两轮续章检查、打包和成品卡静态解包及热生长', async
   assert.equal(output.转正事件, 1);
   assert.equal(output.check.错误, 0);
   assert.equal(output.cardFile, path.join(cwd, 'continuation', '滨城.json'));
-  const external = await run(cwd, ['check', 'continuation/世界书', '--json']);
+  const external = await run(cwd, ['check', 'continuation/worldbook', '--json']);
   assert.equal(external.code, 0, external.stderr);
   assert.equal(JSON.parse(external.stdout).summary.错误, 0);
   const card = await inspectCard(output.cardFile);
-  assert.ok(card.bundle.files['/项目/世界书/历史/开局方案/次日旧塔.yaml']);
-  assert.ok(card.bundle.files['/项目/世界书/历史/事件/约定看塔/事件.txt']);
-  assert.ok(card.bundle.files['/项目/世界书/角色/小满/角色组.yaml']);
-  assert.ok(card.bundle.files['/项目/世界书/角色/阿青/角色组.yaml']);
-  assert.ok(card.bundle.files['/项目/世界书/地点/滨城/旧塔.txt']);
+  assert.ok(card.bundle.files['/项目/worldbook/history/opening-plans/次日旧塔.yaml']);
+  assert.ok(card.bundle.files['/项目/worldbook/history/events/约定看塔/event.txt']);
+  assert.ok(card.bundle.files['/项目/worldbook/characters/小满/group.yaml']);
+  assert.ok(card.bundle.files['/项目/worldbook/characters/阿青/group.yaml']);
+  assert.ok(card.bundle.files['/项目/worldbook/locations/滨城/旧塔.txt']);
   const unpack = path.join(cwd, 'unpacked');
   await unpackCard(output.cardFile, unpack);
-  assert.equal((await run(cwd, ['check', 'unpacked/世界书'])).code, 0);
+  assert.equal((await run(cwd, ['check', 'unpacked/worldbook'])).code, 0);
   const cardBefore = await fs.readFile(output.cardFile);
   await command(cwd, 'card-init', 'packed', '--source', output.cardFile, '--living');
   await playFiles(cwd, keep({世界扩展: extension({新增地点: [{...parent, id: '远港'}]})}));
@@ -420,7 +420,7 @@ test('A4 两轮续章检查、打包和成品卡静态解包及热生长', async
   const pngFile = path.join(cwd, '续章.png');
   await fs.writeFile(pngFile, png);
   await command(cwd, 'card-init', 'png', '--source', pngFile, '--living');
-  assert.ok(await exists(path.join(cwd, 'saves', 'png', '封面.png')));
+  assert.ok(await exists(path.join(cwd, 'saves', 'png', 'cover.png')));
   await command(cwd, 'commit', 'png', ...commitArgs);
   assert.equal((await command(cwd, 'check', 'png')).summary.错误, 0);
   assert.deepEqual(await fs.readFile(pngFile), Buffer.from(png));
@@ -428,7 +428,7 @@ test('A4 两轮续章检查、打包和成品卡静态解包及热生长', async
   const emptyExport = await run(cwd, ['play', 'export', 'empty', '--out', 'empty-export', '--pack'], {playRunner});
   assert.equal(emptyExport.code, 0, emptyExport.stderr);
   await unpackCard(JSON.parse(emptyExport.stdout).cardFile, path.join(cwd, 'empty-unpacked'));
-  assert.equal((await run(cwd, ['check', 'empty-unpacked/世界书'])).code, 0);
+  assert.equal((await run(cwd, ['check', 'empty-unpacked/worldbook'])).code, 0);
   assert.deepEqual(await tree(adapter), before);
   t.diagnostic(`续章 ${output.planID}，${output.check.文件} 个世界书文件，转正 ${output.转正事件} 项，产物静态检查 0 错误`);
 });
@@ -1148,20 +1148,20 @@ test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 stat
   assert.equal(commit1.ok, true);
   assert.equal(commit1.floor, 1);
   assert.deepEqual(commit1.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
-  assert.equal(commit1.落档回执, '（已保存 · 第 1 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
+  assert.equal(commit1.落档回执, '（已保存 · 第 1 轮 · 甲龙历407-04-03 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
 
-  const wbDir = path.join(cwd, 'saves', 'nested', '世界书');
-  assert.equal(await exists(path.join(wbDir, '地点/阿斯拉王国/菲托亚领/菲托亚领.txt')), true);
-  assert.equal(await exists(path.join(wbDir, '地点/阿斯拉王国/菲托亚领/布耶纳村.txt')), true);
+  const wbDir = path.join(cwd, 'saves', 'nested', 'worldbook');
+  assert.equal(await exists(path.join(wbDir, 'locations/阿斯拉王国/菲托亚领/菲托亚领.txt')), true);
+  assert.equal(await exists(path.join(wbDir, 'locations/阿斯拉王国/菲托亚领/布耶纳村.txt')), true);
 
   const status1 = await command(cwd, 'status', 'nested');
   assert.deepEqual(status1.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
-  assert.equal(status1.落档回执, '（已保存 · 第 1 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
+  assert.equal(status1.落档回执, '（已保存 · 第 1 轮 · 甲龙历407-04-03 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
 
   // list 保持轻量免编译，返回单级地标与回执
   const list1 = await command(cwd, 'list');
   assert.deepEqual(list1[0].当前地点链, ['布耶纳村']);
-  assert.equal(list1[0].落档回执, '（已保存 · 第 1 轮 · 甲龙历407年04月03日 · 布耶纳村 · 格雷拉特家客厅）');
+  assert.equal(list1[0].落档回执, '（已保存 · 第 1 轮 · 甲龙历407-04-03 · 布耶纳村 · 格雷拉特家客厅）');
 
   // 第 2 轮：场景与地标同名时自动去重
   await fs.writeFile(path.join(cwd, 'turn2.txt'), '众人走出屋子，在村中主街漫步。');
@@ -1174,11 +1174,11 @@ test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 stat
   assert.equal(commit2.ok, true);
   assert.equal(commit2.floor, 2);
   assert.deepEqual(commit2.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
-  assert.equal(commit2.落档回执, '（已保存 · 第 2 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）');
+  assert.equal(commit2.落档回执, '（已保存 · 第 2 轮 · 甲龙历407-04-03 · 阿斯拉王国·菲托亚领·布耶纳村）');
 
   const status2 = await command(cwd, 'status', 'nested');
   assert.deepEqual(status2.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
-  assert.equal(status2.落档回执, '（已保存 · 第 2 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）');
+  assert.equal(status2.落档回执, '（已保存 · 第 2 轮 · 甲龙历407-04-03 · 阿斯拉王国·菲托亚领·布耶纳村）');
 
   // status 遇损坏或缺失 worldbookDir 时优雅回退单级地标且不中断
   const sessionFile = path.join(cwd, 'saves', 'nested', 'session.json');
@@ -1186,7 +1186,7 @@ test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 stat
   await fs.writeFile(sessionFile, JSON.stringify({...savedSession, worldbookDir: path.join(cwd, 'missing-worldbook')}, null, 2));
   const degradedStatus = await command(cwd, 'status', 'nested');
   assert.deepEqual(degradedStatus.当前地点链, ['布耶纳村']);
-  assert.equal(degradedStatus.落档回执, '（已保存 · 第 2 轮 · 甲龙历407年04月03日 · 布耶纳村）');
+  assert.equal(degradedStatus.落档回执, '（已保存 · 第 2 轮 · 甲龙历407-04-03 · 布耶纳村）');
 });
 
 test('ygg play cast 既有世界书（雾港）零剧透动态角色面板、动态演化、排序与别名筛选', async t => {
@@ -2117,18 +2117,18 @@ test('YG-PLAY-ROLLBACK-01：rollbackGrowth=false 与 undo --keep-growth 保留�
   const keptUndo = await command(cwd, 'undo', 'test', '--to', '1', '--keep-growth');
   assert.equal(keptUndo.ok, true);
   assert.equal(keptUndo.floor, 1);
-  assert.ok(keptUndo.keptGrowth.createdFiles.includes('世界书/地点/滨城/旧塔.txt'));
-  assert.ok(keptUndo.keptGrowth.createdFiles.includes('世界书/装备/器物/铜铃.txt'));
-  assert.deepEqual(keptUndo.keptGrowth.movedFiles, [{from: '世界书/地点/滨城.txt', to: '世界书/地点/滨城/滨城.txt'}]);
-  assert.equal(await exists(path.join(worldbookDir, '地点/滨城/旧塔.txt')), true);
-  assert.equal(await exists(path.join(worldbookDir, '地点/滨城/滨城.txt')), true);
-  assert.equal(await exists(path.join(worldbookDir, '装备/器物/铜铃.txt')), true);
-  assert.equal(await exists(path.join(worldbookDir, '角色/阿青/角色组.yaml')), true);
+  assert.ok(keptUndo.keptGrowth.createdFiles.includes('worldbook/locations/滨城/旧塔.txt'));
+  assert.ok(keptUndo.keptGrowth.createdFiles.includes('worldbook/equipment/器物/铜铃.txt'));
+  assert.deepEqual(keptUndo.keptGrowth.movedFiles, [{from: 'worldbook/locations/滨城.txt', to: 'worldbook/locations/滨城/滨城.txt'}]);
+  assert.equal(await exists(path.join(worldbookDir, 'locations/滨城/旧塔.txt')), true);
+  assert.equal(await exists(path.join(worldbookDir, 'locations/滨城/滨城.txt')), true);
+  assert.equal(await exists(path.join(worldbookDir, 'equipment/器物/铜铃.txt')), true);
+  assert.equal(await exists(path.join(worldbookDir, 'characters/阿青/group.yaml')), true);
   assert.equal((await readJSON(path.join(save, 'state.json'))).事件.约定看塔, undefined);
   const floor1AfterKeep = await readJSON(path.join(save, 'floors/0001.json'));
-  assert.ok(floor1AfterKeep.createdFiles.includes('世界书/地点/滨城/滨城.txt'));
-  assert.ok(floor1AfterKeep.createdFiles.includes('世界书/地点/滨城/旧塔.txt'));
-  assert.ok(floor1AfterKeep.createdFiles.includes('世界书/装备/器物/铜铃.txt'));
+  assert.ok(floor1AfterKeep.createdFiles.includes('worldbook/locations/滨城/滨城.txt'));
+  assert.ok(floor1AfterKeep.createdFiles.includes('worldbook/locations/滨城/旧塔.txt'));
+  assert.ok(floor1AfterKeep.createdFiles.includes('worldbook/equipment/器物/铜铃.txt'));
   assert.deepEqual(floor1AfterKeep.movedFiles, []);
 
   // 随后带设定撤回至第 0 轮，此前保留并归并的全部文件须被完整移除
