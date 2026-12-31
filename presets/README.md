@@ -1,67 +1,69 @@
-# Yggdrasill 可选酒馆预设
+<p align="right"><sub><b>English</b> · <a href="README.zh-CN.md">简体中文</a></sub></p>
 
-[`yggdrasill.json`](yggdrasill.json) 是面向 SillyTavern（酒馆）的**可选对话补全预设**。它面向希望导入即用、保持纯剧情输出与长对话稳态的玩家，不捆绑正则、不含空占位条目、不写入第三方扩展字段，也不替代卡内脚本或世界树运行时协议。
+# Yggdrasill Optional SillyTavern Preset
 
-已有常用酒馆预设的玩家可直接沿用原预设，跳过本文件。适配层默认会对正文执行纯内存只读清洗以兼容社区预设，详见[第六章「酒馆适配」推荐预设](../docs/06-酒馆适配.md#%E6%8E%A8%E8%8D%90%E9%A2%84%E8%AE%BE)。
+[`yggdrasill.json`](yggdrasill.json) is an **optional Chat Completion preset** for SillyTavern. It is designed for players who want ready-to-import prose-only output and stability across long sessions. It bundles no regexes, contains no empty placeholder entries, writes no third-party extension fields, and does not replace card scripts or the Yggdrasill runtime protocol.
 
-## 导入步骤
+Players who already use a favorite SillyTavern preset can keep it and skip this file. The adapter performs read-only in-memory sanitization on prose by default for compatibility with community presets; see [SillyTavern Adapter: Optional Preset](../docs/en/06-sillytavern-adapter.md#optional-preset).
 
-1. 在 SillyTavern 的 **Chat Completion（对话补全）预设** 页面点击导入，选择本目录下的 [`yggdrasill.json`](yggdrasill.json)。
-2. 保持顶部 `说明（保持关闭）` 及全部 `── … ──` 分隔条处于关闭状态（关闭项不占上下文）。
-3. 默认 7 条核心提示已自动开启，可直接开始扮演；如需调整剧情推进力度、节奏、人称或文风，再按下方速查表按需开关对应模块。
-4. 如需自定义补充规则，可直接在酒馆预设列表新增或编辑条目，本预设不预置空占位条。
+## Import Steps
 
-## 核心模块布局
+1. Open SillyTavern's **Chat Completion preset** panel, click **Import**, and select [`yggdrasill.json`](yggdrasill.json) from this directory.
+2. Keep the top `说明（保持关闭）` note entry and every `── … ──` separator disabled (disabled entries occupy zero context).
+3. The default 7 core prompts are already enabled so you can start roleplaying right away; toggle optional modules from the quick-reference table below to adjust plot pacing, perspective, or prose style.
+4. To add custom rules, create or edit entries directly inside SillyTavern's preset list; this preset includes no empty placeholders.
 
-预设采用「**缓存静态前缀 → 8 个标准 Marker → 尾部近因锚定**」两段式布局。所有关闭项与视觉分组分隔条均不进入上下文，零 token 占用；默认仅开启 **7 条核心提示**（总正文约 500 字），兼顾 KV 缓存命中与 30+ 楼长对话稳态。
+## Core Module Layout
 
-为兼容 Gemini, Claude 与严格的 OpenAI 兼容反代，预设默认已清空英文默认新聊天头（`new_chat_prompt: ""`）、开启相邻连续系统消息合并（`squash_system_messages: true`），并把 `chatHistory` 之后的 5 条尾部近因内容条目设为 `user` 角色，使消息队列不以裸 `system` 收尾；`chatHistory` 之前的静态前缀条目与分隔条仍保持 `system` 角色。
+The preset uses a two-stage layout: **cacheable static prefix → 8 standard markers → tail recency anchors**. All disabled items and visual group separators stay out of context at zero token cost. By default only **7 core prompts** are enabled (around 500 Chinese characters total), balancing KV cache hits with consistency over 30+ message turns.
 
-| 区域 | 条目名 | 职责 |
+For compatibility with Gemini, Claude, and strict OpenAI-compatible proxies, the preset clears the default English new-chat header (`new_chat_prompt: ""`), merges adjacent system messages (`squash_system_messages: true`), and sets the 5 tail recency content entries after `chatHistory` to the `user` role so the message queue never ends on a bare `system` message. Static prefix entries and separators before `chatHistory` remain `system`.
+
+| Zone | Entry Name | Responsibility |
 |---|---|---|
-| 静态前缀（`worldInfoBefore` 前） | `主提示：叙述者` | 锚定简体中文纯剧情续写硬边界，仅输出故事内容，不附带选项、标题或额外说明 |
-| 静态前缀（`worldInfoBefore` 前） | `事实防剧透` | 以 `<世界状态>`、`<在场角色>`、`<事件>` 作为现场事实依据，仅已确认经历视为既成事实，防止剧透与不在场角色插话 |
-| 静态前缀（`worldInfoBefore` 前） | `玩家主权` | 意图、言行、心理与决定由玩家掌握，行动成败、他人回应与阻力代价由世界及人物逻辑客观裁定，行文留出玩家回应的空隙 |
-| 静态前缀（`worldInfoBefore` 前） | `角色自主` | 人物按性格、利害、当下处境与知情范围独立行事，依真实关系回应，不无故迎合 |
-| 静态前缀（`worldInfoBefore` 前） | `自然白描` | 借具体动作、神态、器物与环境细节承托情绪，长短句错落，落笔留韵 |
-| 尾部近因（`chatHistory` 后） | `尾部稳态锚点` | 紧贴最新玩家输入，极简复锚 `<世界状态>`、在场人物与玩家主权，对抗长对话中间遗忘 |
-| 尾部近因（`chatHistory` 后） | `字数：自适应` | 随场面密度自然伸缩，常规约 800–1500 字 |
+| Static prefix (before `worldInfoBefore`) | `主提示：叙述者` | Anchors the Simplified Chinese pure-prose boundary: output story content only, with no choices, headings, or extra notes |
+| Static prefix (before `worldInfoBefore`) | `事实防剧透` | Treats `<世界状态>`, `<在场角色>`, and `<事件>` as authoritative scene facts and only confirmed experiences as established history, preventing spoilers and off-scene character intrusions |
+| Static prefix (before `worldInfoBefore`) | `玩家主权` | Keeps intent, speech, inner thoughts, and decisions under player control; resolves action outcomes, reactions, and costs objectively via world and character logic, leaving space for the player's next move |
+| Static prefix (before `worldInfoBefore`) | `角色自主` | Has characters act independently based on personality, stakes, situation, and knowledge scope, responding according to real relationships instead of unmotivated compliance |
+| Static prefix (before `worldInfoBefore`) | `自然白描` | Conveys emotion through concrete action, expression, objects, and setting details, varying sentence length with restrained closure |
+| Tail recency (after `chatHistory`) | `尾部稳态锚点` | Sits right below the latest player input to briefly re-anchor `<世界状态>`, present characters, and player sovereignty against mid-context drift |
+| Tail recency (after `chatHistory`) | `字数：自适应` | Scales response length naturally with scene density, typically around 800–1500 Chinese characters |
 
-## 可选模块速查表
+## Optional Modules Quick Reference
 
-所有可选模块默认关闭。**互斥约定**：开启「顺接玩家动作」时请关闭「玩家主权」以防规则冲突；全部 **8 组单选分组**（剧情导向、节奏、对白、人称、文风、尺度、语言、字数）每组最多选一项。
+All optional modules default to off. **Mutual exclusion**: disable `玩家主权` when enabling `顺接玩家动作` to avoid conflicting instructions. All **8 single-select groups** (plot guidance, pacing, dialogue, person/POV, prose style, content tone, language, and length) allow at most one active entry per group.
 
-| 分组 | 模式 | 可选条目与效果 |
+| Group | Mode | Optional Entries & Effects |
 |---|---|---|
-| **剧情导向**（默认平衡） | 单选 | `剧情导向：紧跟剧情`（结合 `<事件>` 候选线索、进行中事件串与未竟伏笔自然抛出钩子与抉择，推进核心脉络但不代选分支）；`剧情导向：自由探索`（以玩家当下念头与日常互动为重心，`<事件>` 线索仅作远景背景，不强拉剧情） |
-| **互动微调** | 多选 | `顺接玩家动作`（替代「玩家主权」）、`免复述输入`、`避开重复描写`、`情感克制`、`多人场面调度`（多人同场保持非焦点人物存在感而不机械点名） |
-| **去八股** | 多选 | `去翻案句式`、`去套路反应`、`去修饰堆砌`、`去总结升华`（自然停在动作、神情、实景或未尽话头） |
-| **节奏** | 单选 | `节奏：慢推细写`、`节奏：快推事件` |
-| **对白** | 单选 | `对白：偏多`、`对白：偏少` |
-| **人称** | 单选 | `人称：第三人称`、`人称：第二人称`、`人称：第一人称`（统一锚定 `<世界状态>` 的 `玩家角色` 与 `<在场角色>` 的 `玩家扮演: true`，兼容旧卡 `角色组ID: 玩家`，无世界树标签时回退用户人设，防止与原作主角混淆） |
-| **文风**（默认随卡） | 单选 | `文风：写实`、`文风：轻小说`、`文风：古风白话`、`文风：电影镜头` |
-| **尺度** | 单选 | `尺度：纯剧情`、`尺度：写实残酷` |
-| **语言**（默认简中） | 单选 | `语言：繁體中文` |
-| **字数**（默认自适应） | 单选 | `字数：自适应`（默认开启）、`字数：精短`（400–800 字）、`字数：详写`（1800–3000 字） |
-| **附加** | 按需 | `原生思考核对`（支持原生思考通道的模型在思考区简核时空人物、玩家主权、知情边界与剧情落点，正文仅输出纯故事） |
+| **Plot Guidance** (default: balanced) | Single-select | `剧情导向：紧跟剧情` (weaves hooks and choices from `<事件>` candidates, active arcs, and open foreshadowing to advance the core plot without choosing branches for the player); `剧情导向：自由探索` (focuses on the player's current intent and daily interactions, treating `<事件>` cues as distant background rather than forcing plot beats) |
+| **Interaction Tuning** | Multi-select | `顺接玩家动作` (replaces `玩家主权`), `免复述输入` (avoids echoing player input), `避开重复描写` (reduces repeated descriptions), `情感克制` (keeps emotional beats restrained), `多人场面调度` (maintains presence for non-focal characters in group scenes without mechanical roll calls) |
+| **Anti-Cliché** | Multi-select | `去翻案句式` (reduces reversal phrasing), `去套路反应` (avoids stock physical reactions), `去修饰堆砌` (trims stacked modifiers), `去总结升华` (stops on concrete action, expression, scenery, or an open remark instead of moralizing endings) |
+| **Pacing** | Single-select | `节奏：慢推细写` (slow, detailed beats), `节奏：快推事件` (brisk event progression) |
+| **Dialogue** | Single-select | `对白：偏多` (dialogue-heavy), `对白：偏少` (dialogue-light) |
+| **Perspective** | Single-select | `人称：第三人称`, `人称：第二人称`, `人称：第一人称` (all anchor to `玩家角色` in `<世界状态>` and `玩家扮演: true` in `<在场角色>`, with fallback to `角色组ID: 玩家` for legacy cards and to the user persona when no Yggdrasill tags are present, preventing confusion with the source-work protagonist) |
+| **Prose Style** (default: card) | Single-select | `文风：写实` (realist), `文风：轻小说` (light novel), `文风：古风白话` (classical vernacular), `文风：电影镜头` (cinematic framing) |
+| **Content Tone** | Single-select | `尺度：纯剧情` (story-only), `尺度：写实残酷` (gritty realism) |
+| **Language** (default: Simplified Chinese) | Single-select | `语言：繁體中文` (Traditional Chinese) |
+| **Length** (default: adaptive) | Single-select | `字数：自适应` (enabled by default), `字数：精短` (400–800 chars), `字数：详写` (1800–3000 chars) |
+| **Extra** | On demand | `原生思考核对` (models with a native reasoning channel briefly verify time, location, cast, player sovereignty, knowledge limits, and scene landing in thinking while keeping visible output pure story) |
 
-> 说明条 `说明（保持关闭）` 仅供导入后在酒馆界面速览，请始终保持关闭。
+> The note entry `说明（保持关闭）` is solely for quick reference inside SillyTavern after importing; always keep it disabled.
 
-## 渠道兼容排障
+## Proxy Compatibility & Troubleshooting
 
-- **反代拒答或设定失效**：使用 Gemini, Claude 或自定义 OpenAI 兼容反代渠道时，在酒馆「API 连接 → 提示词后处理」选择「半严格（无工具）」或「合并连续角色」，减少多条零散 `system` 被丢弃或错位拼接的概率。
-- **先封卷再对话**：新开对话须先在开局面板点击「开始本局」封卷后再发消息；未封卷前世界树刻意暂停注入上下文，可点「本轮上下文」核对已注入内容。
-- **沿用第三方社区预设**：若仍遇反代拒答或设定失效，建议同步关闭其中的防标记、越狱混淆或重型请求改写类模块，避免与世界树状态维护和纯正文输出冲突。
+- **Proxy refusals or dropped instructions**: When using Gemini, Claude, or custom OpenAI-compatible proxies, set SillyTavern's **API Connections → Prompt Post-Processing** to **Semi-strict (no tools)** or **Merge consecutive roles** to reduce the risk of scattered `system` messages being dropped or reordered.
+- **Seal before chatting**: In a new chat, click **Start Session** in the opening panel to seal the timeline before sending your first message. Yggdrasill intentionally pauses context injection until sealing completes; check **Current Turn Context** to inspect injected content.
+- **Using a third-party community preset**: If refusals or ignored instructions persist, disable anti-filter, jailbreak obfuscation, or heavy request-rewriting modules in that preset so they do not conflict with Yggdrasill state tracking and pure-prose output.
 
-## 推荐组合配方
+## Recommended Combinations
 
-在保持默认 7 条核心模块开启的基础上，可按扮演偏好叠加以下 3 套常用配方：
+Keeping the default 7 core prompts enabled, you can layer one of these 3 common combinations:
 
-1. **「纯享主线」**：开启 `剧情导向：紧跟剧情` + `节奏：快推事件` + `免复述输入` + `去总结升华`（如需使用推理模型可再加 `原生思考核对`）。适合首次体验多分支大事件树，顺畅推进核心剧情与伏笔。
-2. **「自由沙盒」**：开启 `剧情导向：自由探索` + `避开重复描写` + `情感克制` + 任选一种 `人称`（如 `人称：第二人称`）。适合日常交互、自创支线与偏离原作走向的开放式演化。
-3. **「群像细写」**：开启 `多人场面调度` + `节奏：慢推细写` + `去翻案句式` + `去套路反应` + `去修饰堆砌` + `去总结升华`（可将字数从 `字数：自适应` 切为 `字数：详写`）。适合多角色同场博弈与细腻文风长篇体验。
+1. **Core Plot**: Enable `剧情导向：紧跟剧情` + `节奏：快推事件` + `免复述输入` + `去总结升华` (optionally add `原生思考核对` on reasoning models). Suited for first runs through multi-branch event trees.
+2. **Free Sandbox**: Enable `剧情导向：自由探索` + `避开重复描写` + `情感克制` + any single perspective entry (such as `人称：第二人称`). Suited for daily interactions, custom sidelines, and open-ended divergence from the source work.
+3. **Ensemble Detail**: Enable `多人场面调度` + `节奏：慢推细写` + `去翻案句式` + `去套路反应` + `去修饰堆砌` + `去总结升华` (optionally switch `字数：自适应` to `字数：详写`). Suited for multi-character scenes and detailed long-form prose.
 
-## 后台状态更新配合
+## Pairing with Background State Updates
 
-- 本预设引导叙事模型**只输出纯剧情正文**，不附带行动选项、元数据或状态块，与世界树默认开启的后台状态更新（酒馆适配层中称「后台独立记账」）天然契合（详见[第六章「酒馆适配」后台状态更新方式](../docs/06-酒馆适配.md#后台状态更新方式)）。
-- 预设不定义后台提取提示词、不触碰世界书文件、不绑定局部正则；玩家可随时在酒馆内按需调整开关，不影响世界树协议校验、楼层记录与存档兼容。更多整体说明见[项目首页](../README.md)。
+- This preset guides the Narrative Model to **output pure story prose only**, with no action choices, metadata, or state blocks—matching Yggdrasill's default **Background State Update** mode (`后台独立记账` in the SillyTavern adapter; see [SillyTavern Adapter: Background State Update Modes](../docs/en/06-sillytavern-adapter.md#background-state-update-modes)).
+- The preset defines no background extraction prompt, touches no Worldbook files, and binds no local regexes. Players can toggle entries in SillyTavern at any time without affecting protocol validation, floor records, or save compatibility. For an overview of the repository, see the [project homepage](../README.md).
