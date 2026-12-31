@@ -9,8 +9,11 @@ const SINGLE_DOC_FILES = [
   'README.zh-CN.md',
   'CHANGELOG.md',
   'presets/README.md',
+  'presets/README.zh-CN.md',
   'client/README.md',
+  'client/README.zh-CN.md',
   'client/DESIGN.md',
+  'client/DESIGN.en.md',
 ];
 const BANNED_TERMS = ['原著', '完整检查', '孤立事件'];
 const PRIVACY_CHECKS = [
@@ -145,13 +148,13 @@ function buildEnPhraseRegex(phrase) {
 
 function isEnglishDoc(relFile, text) {
   if (relFile.startsWith('docs/en/') || relFile.endsWith('.en.md')) return true;
-  if (relFile !== 'README.md') return false;
+  if (relFile !== 'README.md' && relFile !== 'client/README.md' && relFile !== 'presets/README.md') return false;
   let fence = null;
   for (const line of text.split(/\r?\n/)) {
     const state = updateFence(line, fence);
     fence = state.nextFence;
     if (state.inFence || state.toggled) continue;
-    const withoutSwitcher = line.replace(/<a\b[^>]*href=["']README\.zh-CN\.md["'][^>]*>.*?<\/a>/gi, '');
+    const withoutSwitcher = line.replace(/<a\b[^>]*href=["'](?:[^"']*\/)?README\.zh-CN\.md["'][^>]*>.*?<\/a>/gi, '');
     const prose = stripNonProseUnquoted(withoutSwitcher).replace(/<[^>]+>/g, '');
     if (CN_CHAR_RE.test(prose)) return false;
   }

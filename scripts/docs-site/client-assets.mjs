@@ -88,7 +88,7 @@ export function renderSiteCss() {
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --topbar-h: 48px;
   --col-left: 236px;
-  --col-right: 232px;
+  --col-right: 268px;
   --ease-fast: 140ms ease-out;
 
   &:has(> head > meta[name="color-scheme"][content="dark"]) {
@@ -459,6 +459,58 @@ button, input {
 .search-kbd {
   font-size: 11px;
   line-height: 1;
+}
+
+.lang-toggle {
+  appearance: none;
+  border: 1px solid var(--rule);
+  background: transparent;
+  height: 29px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+  transition: background-color var(--ease-fast), border-color var(--ease-fast), color var(--ease-fast);
+}
+.lang-toggle:hover {
+  background: var(--surface-hover);
+  border-color: var(--rule-strong);
+  color: var(--ink-2);
+}
+.lang-opt[data-active="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.lang-sep {
+  color: var(--ink-3);
+  user-select: none;
+}
+
+.doc-lang-switcher {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  margin: -10px 0 18px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+.doc-lang-current {
+  color: var(--ink);
+  font-weight: 600;
+}
+.doc-lang-sep {
+  color: var(--ink-3);
+  user-select: none;
 }
 
 /* ---------- Main Three-Column Hairline Reading Grid ---------- */
@@ -1727,6 +1779,12 @@ a.ext-link:not(.readme-card-link)::after {
   .dir-table.dir-table-skills td.dir-skills::before {
     content: "关联命令：";
   }
+  html[lang="en"] .dir-table td.dir-skills::before {
+    content: "Skills: ";
+  }
+  html[lang="en"] .dir-table.dir-table-skills td.dir-skills::before {
+    content: "Commands: ";
+  }
 }
 
 /* ---------- Modal Search Dialog (closedby="any") ---------- */
@@ -2140,6 +2198,16 @@ dialog::backdrop {
     padding: 0 10px 0 4px;
     gap: 2px;
   }
+  .lang-toggle {
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+  .lang-toggle .lang-sep {
+    display: none;
+  }
+  .lang-toggle .lang-opt[data-active="true"] {
+    display: none;
+  }
   .rail-dirs {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2166,33 +2234,278 @@ export function renderSiteAppJs() {
   var DATA = window.YGG_DOCS_SITE_DATA;
   if (!DATA) return;
 
-  var docById = new Map();
-  DATA.docs.forEach(function (d) { docById.set(d.id, d); });
-  var groupById = new Map();
-  DATA.groups.forEach(function (g) { groupById.set(g.id, g); });
-  var boardById = new Map();
-  DATA.skillBoards.forEach(function (b) { boardById.set(b.id, b); });
-  var cmdById = new Map();
-  DATA.commands.forEach(function (c) { cmdById.set(c.id, c); });
-  var skillById = new Map();
-  DATA.skills.forEach(function (s) { skillById.set(s.id, s); });
+  var LOCALES = DATA.locales || {};
+  var DOC_PAIRS = DATA.docPairs || {};
+  var STORAGE_KEY = 'ygg-docs-theme';
+  var LANG_STORAGE_KEY = 'ygg-docs-lang';
+  var isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+  var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+  var mediaDark = window.matchMedia('(prefers-color-scheme: dark)');
 
-  var defaultDocId = docById.has('docs/README.md') ? 'docs/README.md' : DATA.docs[0].id;
+  var UI_TEXT = {
+    zh: {
+      htmlLang: 'zh-CN',
+      pageTitle: DATA.meta.title + ' 文档',
+      skipLink: '跳至正文',
+      openNav: '打开文档目录',
+      closeNav: '关闭目录',
+      drawerTitle: '文档目录',
+      drawerNavAria: '移动章节导航',
+      primaryTabsAria: '主视图',
+      modeRead: '文档阅读',
+      modeSandbox: '架构沙盘',
+      searchAria: '搜索文档',
+      searchLineText: '搜索…',
+      searchPlaceholder: '搜索文档、章节、命令或关键词…',
+      searchClose: '关闭搜索',
+      searchResultsAria: '搜索结果',
+      searchFooter: '<span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span>',
+      searchEmpty: '未找到匹配内容，请更换关键词。',
+      kindDoc: '文档',
+      kindCmd: '命令',
+      kindSkill: '技能',
+      kindSection: '章节',
+      switchToLight: '切换至亮色',
+      switchToDark: '切换至暗色',
+      langSwitchAria: 'Switch to English',
+      repoLabel: '代码仓库',
+      readViewAria: '文档阅读',
+      readNavAria: '章节导航',
+      breadcrumbAria: '当前位置',
+      breadcrumbHome: '文档总览',
+      tocHead: '本页目录',
+      tocNavAria: '本页章节',
+      tocEmpty: '无二级小节',
+      pagerAria: '前后篇导航',
+      pagerPrev: '← 上一篇',
+      pagerNext: '下一篇 →',
+      charCount: function (n) { return n + ' 字'; },
+      copy: '复制',
+      copied: '已复制',
+      sandboxAria: '架构沙盘',
+      sandboxTabsAria: '沙盘视图',
+      tabWorkspace: '作品与路由',
+      tabMatrix: '命令与技能',
+      hintWorkspace: '点击工序或目录模块查看读写契约',
+      hintMatrix: '按创作板块筛选命令与官方技能',
+      matrixFiltersAria: '板块筛选',
+      filterAll: '全部',
+      cmdHeading: '命令行工具',
+      skillHeading: function (tag, boardLabel) {
+        return '官方技能集（yggdrasill-skills ' + tag + (boardLabel ? ' · ' + boardLabel : '') + '）';
+      },
+      thCmdName: '命令',
+      thCmdDesc: '职责说明',
+      thCmdSkills: '关联技能',
+      thCmdRef: '参考',
+      thSkillName: '技能',
+      thSkillDesc: '职责说明',
+      thSkillCmds: '关联命令',
+      thSkillEntry: '入口',
+      refLink: '参考 →',
+      guideLink: '指南 →',
+      repoLinkText: '仓库 ↗',
+      collabFlow: '协作流程',
+      viewGuideAria: function (label) { return '查看指南章节：' + label; },
+      viewSkillAria: function (id) { return '查看技能仓库：' + id; },
+      inspSteps: '参与路由工序',
+      inspModules: '关联目录模块',
+      inspStruct: '结构速览',
+      inspIO: '关键文件与数据流',
+      inspClient: '客户端位置',
+      inspCli: '命令行入口',
+      inspDocs: '规范文档',
+      inspStepBadge: function (step, total) { return '路由工序 ' + step + ' / ' + total; },
+      fallbackDir: '目录',
+      fallbackFile: '文件',
+      homeDocId: 'docs/README.md',
+      entryColumns: [
+        {
+          title: '软件介绍',
+          desc: '了解跨平台工作台界面、写作与扮演协同、可视化视图和 AI 助手',
+          href: makeHash({doc: 'docs/软件介绍.md'}),
+        },
+        {
+          title: '快速上手',
+          desc: '下载客户端并连接模型，完成第一轮创作',
+          href: makeHash({doc: 'docs/快速上手.md'}),
+        },
+        {
+          title: '架构沙盘',
+          desc: '查看作品目录模块、五步路由工序与命令技能名录',
+          href: '#view=sandbox',
+        },
+      ],
+    },
+    en: {
+      htmlLang: 'en',
+      pageTitle: DATA.meta.title + ' Docs',
+      skipLink: 'Skip to content',
+      openNav: 'Open documentation navigation',
+      closeNav: 'Close navigation',
+      drawerTitle: 'Documentation',
+      drawerNavAria: 'Mobile section navigation',
+      primaryTabsAria: 'Primary views',
+      modeRead: 'Docs',
+      modeSandbox: 'Sandbox',
+      searchAria: 'Search documentation',
+      searchLineText: 'Search…',
+      searchPlaceholder: 'Search docs, sections, commands, or skills…',
+      searchClose: 'Close search',
+      searchResultsAria: 'Search results',
+      searchFooter: '<span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Open</span><span><kbd>Esc</kbd> Close</span>',
+      searchEmpty: 'No matching results found. Try another keyword.',
+      kindDoc: 'Doc',
+      kindCmd: 'Command',
+      kindSkill: 'Skill',
+      kindSection: 'Section',
+      switchToLight: 'Switch to light theme',
+      switchToDark: 'Switch to dark theme',
+      langSwitchAria: '切换至简体中文',
+      repoLabel: 'Repository',
+      readViewAria: 'Documentation reader',
+      readNavAria: 'Documentation navigation',
+      breadcrumbAria: 'Breadcrumb',
+      breadcrumbHome: 'Documentation',
+      tocHead: 'On this page',
+      tocNavAria: 'Page sections',
+      tocEmpty: 'No subsections',
+      pagerAria: 'Previous and next pages',
+      pagerPrev: '← Previous',
+      pagerNext: 'Next →',
+      charCount: function (n) { return n + ' chars'; },
+      copy: 'Copy',
+      copied: 'Copied',
+      sandboxAria: 'Architecture Sandbox',
+      sandboxTabsAria: 'Sandbox views',
+      tabWorkspace: 'Project & Routing',
+      tabMatrix: 'Commands & Skills',
+      hintWorkspace: 'Select a pipeline step or module to inspect contracts',
+      hintMatrix: 'Filter commands and official skills by workflow area',
+      matrixFiltersAria: 'Area filter',
+      filterAll: 'All',
+      cmdHeading: 'CLI Commands',
+      skillHeading: function (tag, boardLabel) {
+        return 'Official Skills (yggdrasill-skills ' + tag + (boardLabel ? ' · ' + boardLabel : '') + ')';
+      },
+      thCmdName: 'Command',
+      thCmdDesc: 'Description',
+      thCmdSkills: 'Skills',
+      thCmdRef: 'Reference',
+      thSkillName: 'Skill',
+      thSkillDesc: 'Description',
+      thSkillCmds: 'Commands',
+      thSkillEntry: 'Links',
+      refLink: 'Ref →',
+      guideLink: 'Guide →',
+      repoLinkText: 'Repo ↗',
+      collabFlow: 'Workflow',
+      viewGuideAria: function (label) { return 'Open guide section: ' + label; },
+      viewSkillAria: function (id) { return 'Open skill repository: ' + id; },
+      inspSteps: 'Routing steps',
+      inspModules: 'Related modules',
+      inspStruct: 'Layout',
+      inspIO: 'Inputs and outputs',
+      inspClient: 'Client location',
+      inspCli: 'CLI entry',
+      inspDocs: 'Reference docs',
+      inspStepBadge: function (step, total) { return 'Step ' + step + ' / ' + total; },
+      fallbackDir: 'Dir',
+      fallbackFile: 'File',
+      homeDocId: 'docs/en/README.md',
+      entryColumns: [
+        {
+          title: 'Product Overview',
+          desc: 'Explore the cross-platform workbench, Writing and Roleplay sync, visual views, and AI assistant',
+          href: makeHash({doc: 'docs/en/overview.md'}),
+        },
+        {
+          title: 'Quickstart',
+          desc: 'Download the client, connect a model, and finish your first session',
+          href: makeHash({doc: 'docs/en/quickstart.md'}),
+        },
+        {
+          title: 'Architecture Sandbox',
+          desc: 'Inspect project modules, the five-step routing pipeline, and the command and skill directory',
+          href: '#lang=en&view=sandbox',
+        },
+      ],
+    },
+  };
+
+  function buildLocaleIndex(lang) {
+    var src = LOCALES[lang] || DATA;
+    var docsById = new Map();
+    src.docs.forEach(function (d) { docsById.set(d.id, d); });
+    var groupsById = new Map();
+    src.groups.forEach(function (g) { groupsById.set(g.id, g); });
+    var boardsById = new Map();
+    src.skillBoards.forEach(function (b) { boardsById.set(b.id, b); });
+    var cmdsById = new Map();
+    src.commands.forEach(function (c) { cmdsById.set(c.id, c); });
+    var skillsById = new Map();
+    src.skills.forEach(function (s) { skillsById.set(s.id, s); });
+    return {
+      data: src,
+      docById: docsById,
+      groupById: groupsById,
+      boardById: boardsById,
+      cmdById: cmdsById,
+      skillById: skillsById,
+    };
+  }
+
+  var localeIndex = {
+    zh: buildLocaleIndex('zh'),
+    en: buildLocaleIndex('en'),
+  };
+
+  function detectPreferredLang(langParam) {
+    if (langParam === 'zh' || langParam === 'en') return langParam;
+    try {
+      var saved = localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved === 'zh' || saved === 'en') return saved;
+    } catch (e) {}
+    var navLang = (navigator.language || (navigator.languages && navigator.languages[0]) || '').toLowerCase();
+    if (navLang.indexOf('zh') === 0) return 'zh';
+    return navLang ? 'en' : 'zh';
+  }
+
+  function resolveDocLang(docId, langParam) {
+    var inZh = localeIndex.zh.docById.has(docId);
+    var inEn = localeIndex.en.docById.has(docId);
+    if (inZh && !inEn) return 'zh';
+    if (inEn && !inZh) return 'en';
+    return detectPreferredLang(langParam);
+  }
+
+  function currentLocale() {
+    return localeIndex[state.lang] || localeIndex.zh;
+  }
+
+  function t() {
+    return UI_TEXT[state.lang] || UI_TEXT.zh;
+  }
+
+  function defaultDocFor(lang) {
+    var loc = localeIndex[lang] || localeIndex.zh;
+    var home = (UI_TEXT[lang] || UI_TEXT.zh).homeDocId;
+    return loc.docById.has(home) ? home : loc.data.docs[0].id;
+  }
+
+  var initialLang = detectPreferredLang(new URLSearchParams(location.hash ? location.hash.slice(1) : '').get('lang'));
   var state = {
+    lang: initialLang,
+    renderedLang: '',
     mode: 'read',
     subview: 'workspace',
-    docId: defaultDocId,
-    sandboxTarget: {kind: 'step', id: DATA.routingSteps[0].id},
+    docId: defaultDocFor(initialLang),
+    sandboxTarget: {kind: 'step', id: localeIndex.zh.data.routingSteps[0].id},
     matrixBoard: 'all',
     matrixHighlight: null,
     searchIndex: -1,
     searchResults: [],
   };
-
-  var STORAGE_KEY = 'ygg-docs-theme';
-  var isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
-  var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
-  var mediaDark = window.matchMedia('(prefers-color-scheme: dark)');
 
   function qs(sel, root) { return (root || document).querySelector(sel); }
   function qsa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
@@ -2258,9 +2571,102 @@ export function renderSiteAppJs() {
   function syncThemeButton() {
     var btn = qs('#theme-toggle-btn');
     if (!btn) return;
-    var label = isCurrentlyDark() ? '切换至亮色' : '切换至暗色';
+    var text = t();
+    var label = isCurrentlyDark() ? text.switchToLight : text.switchToDark;
     btn.setAttribute('aria-label', label);
     btn.title = label;
+  }
+
+  function applyLanguageChrome(lang) {
+    var changed = state.renderedLang !== lang;
+    state.lang = lang;
+    var text = t();
+    document.documentElement.lang = text.htmlLang;
+    document.title = text.pageTitle;
+
+    var setText = function (sel, val) { var el = qs(sel); if (el) el.textContent = val; };
+    var setAttr = function (sel, attr, val) { var el = qs(sel); if (el) el.setAttribute(attr, val); };
+
+    setText('#skip-link', text.skipLink);
+    setAttr('#nav-drawer-open', 'aria-label', text.openNav);
+    setAttr('#nav-drawer-close', 'aria-label', text.closeNav);
+    setText('#drawer-title', text.drawerTitle);
+    setAttr('#drawer-nav-body', 'aria-label', text.drawerNavAria);
+    setAttr('#brand-home', 'href', makeHash({doc: defaultDocFor(lang)}));
+    setAttr('#primary-tabs', 'aria-label', text.primaryTabsAria);
+    setText('#tab-mode-read', text.modeRead);
+    setText('#tab-mode-sandbox', text.modeSandbox);
+    setAttr('#search-open-btn', 'aria-label', text.searchAria);
+    setText('#search-line-text', text.searchLineText);
+    setText('#search-dialog-title', text.searchAria);
+    setAttr('#search-input', 'placeholder', text.searchPlaceholder);
+    setAttr('#search-close-btn', 'aria-label', text.searchClose);
+    setAttr('#search-results', 'aria-label', text.searchResultsAria);
+    var footer = qs('#search-footer');
+    if (footer) footer.innerHTML = text.searchFooter;
+    setAttr('#repo-link', 'title', text.repoLabel);
+    setAttr('#repo-link', 'aria-label', text.repoLabel);
+    setAttr('#read-view', 'aria-label', text.readViewAria);
+    setAttr('#read-nav', 'aria-label', text.readNavAria);
+    setAttr('#doc-breadcrumb', 'aria-label', text.breadcrumbAria);
+    setText('#inline-toc-summary', text.tocHead);
+    setText('#toc-head', text.tocHead);
+    setAttr('#read-outline', 'aria-label', text.tocHead);
+    setAttr('#outline-toc', 'aria-label', text.tocNavAria);
+    setAttr('#doc-pager', 'aria-label', text.pagerAria);
+    setAttr('#sandbox-view', 'aria-label', text.sandboxAria);
+    setAttr('#sandbox-tablist', 'aria-label', text.sandboxTabsAria);
+    setText('#tab-workspace', text.tabWorkspace);
+    setText('#tab-matrix', text.tabMatrix);
+    setAttr('#matrix-filters', 'aria-label', text.matrixFiltersAria);
+    setText('#th-cmd-name', text.thCmdName);
+    setText('#th-cmd-desc', text.thCmdDesc);
+    setText('#th-cmd-skills', text.thCmdSkills);
+    setText('#th-cmd-ref', text.thCmdRef);
+    setText('#th-skill-name', text.thSkillName);
+    setText('#th-skill-desc', text.thSkillDesc);
+    setText('#th-skill-cmds', text.thSkillCmds);
+    setText('#th-skill-entry', text.thSkillEntry);
+
+    var langBtn = qs('#lang-toggle-btn');
+    if (langBtn) {
+      langBtn.setAttribute('aria-label', text.langSwitchAria);
+      langBtn.title = text.langSwitchAria;
+      qsa('[data-lang-opt]', langBtn).forEach(function (opt) {
+        if (opt.getAttribute('data-lang-opt') === lang) opt.setAttribute('data-active', 'true');
+        else opt.removeAttribute('data-active');
+      });
+    }
+
+    syncThemeButton();
+    if (changed) {
+      state.renderedLang = lang;
+      renderSandboxOnce();
+      renderMatrixOnce();
+    }
+  }
+
+  function toggleLanguage() {
+    var nextLang = state.lang === 'zh' ? 'en' : 'zh';
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, nextLang);
+    } catch (e) {}
+
+    if (state.mode === 'read') {
+      var targetDoc = DOC_PAIRS[state.docId] || defaultDocFor(nextLang);
+      if (targetDoc === state.docId) {
+        navigateHash(makeHash({doc: targetDoc, lang: nextLang}));
+      } else {
+        navigateHash(makeHash({doc: targetDoc}));
+      }
+      return;
+    }
+
+    var params = {lang: nextLang, view: 'sandbox', sub: state.subview};
+    if (state.sandboxTarget.kind === 'step') params.step = state.sandboxTarget.id;
+    else if (state.sandboxTarget.kind === 'module') params.focus = state.sandboxTarget.id;
+    if (state.matrixBoard && state.matrixBoard !== 'all') params.board = state.matrixBoard;
+    navigateHash(makeHash(params));
   }
 
   function toggleTheme() {
@@ -2327,17 +2733,17 @@ export function renderSiteAppJs() {
 
     var hintEl = qs('#sandbox-hint');
     if (hintEl) {
-      hintEl.textContent = state.subview === 'workspace'
-        ? '点击工序或目录模块查看读写契约'
-        : '按创作板块筛选命令与官方技能';
+      var text = t();
+      hintEl.textContent = state.subview === 'workspace' ? text.hintWorkspace : text.hintMatrix;
     }
   }
 
   /* ---------- Reading Mode ---------- */
   function buildNavHtml(activeDocId) {
-    return DATA.groups.map(function (group) {
+    var loc = currentLocale();
+    return loc.data.groups.map(function (group) {
       var items = group.docIds.map(function (id) {
-        var d = docById.get(id);
+        var d = loc.docById.get(id);
         var current = id === activeDocId ? ' aria-current="page"' : '';
         return '<li><a class="nav-row" href="' + esc(makeHash({doc: id})) + '"' + current + '>' +
           esc(d.navLabel || d.shortTitle) + '</a></li>';
@@ -2349,23 +2755,7 @@ export function renderSiteAppJs() {
   }
 
   function buildReadmeEntryColumnsHtml() {
-    var cols = [
-      {
-        title: '软件介绍',
-        desc: '了解跨平台工作台界面、写作与扮演协同、可视化视图和 AI 助手',
-        href: makeHash({doc: 'docs/软件介绍.md'}),
-      },
-      {
-        title: '快速上手',
-        desc: '下载客户端并连接模型，完成第一轮创作',
-        href: makeHash({doc: 'docs/快速上手.md'}),
-      },
-      {
-        title: '架构沙盘',
-        desc: '查看作品目录模块、五步路由工序与命令技能名录',
-        href: '#view=sandbox',
-      },
-    ];
+    var cols = t().entryColumns;
     return '<div class="entry-columns">' + cols.map(function (c) {
       return '<a class="entry-col" href="' + esc(c.href) + '">' +
         '<div class="entry-head"><span class="entry-title">' + esc(c.title) + '</span><span class="entry-arrow">→</span></div>' +
@@ -2455,7 +2845,10 @@ export function renderSiteAppJs() {
   }
 
   function renderReadDoc(docId, anchor) {
-    var doc = docById.get(docId) || docById.get(defaultDocId) || DATA.docs[0];
+    var loc = currentLocale();
+    var text = t();
+    var homeId = defaultDocFor(state.lang);
+    var doc = loc.docById.get(docId) || loc.docById.get(homeId) || loc.data.docs[0];
     state.docId = doc.id;
 
     var navEl = qs('#read-nav');
@@ -2466,23 +2859,24 @@ export function renderSiteAppJs() {
     revealActiveNav(navEl);
     qs('#drawer-nav-body').innerHTML = navHtml;
 
-    var group = groupById.get(doc.group);
+    var group = loc.groupById.get(doc.group);
     var breadcrumbEl = qs('#doc-breadcrumb');
     if (breadcrumbEl) {
-      if (doc.id === 'docs/README.md') {
+      if (doc.id === homeId) {
         breadcrumbEl.hidden = true;
         breadcrumbEl.innerHTML = '';
       } else {
         breadcrumbEl.hidden = false;
         breadcrumbEl.innerHTML =
-          '<a href="' + esc(makeHash({doc: 'docs/README.md'})) + '">文档总览</a>' +
+          '<a href="' + esc(makeHash({doc: homeId})) + '">' + esc(text.breadcrumbHome) + '</a>' +
           '<span class="doc-breadcrumb-sep" aria-hidden="true">/</span>' +
           '<span>' + esc(group ? group.label : '') + '</span>';
       }
     }
 
     var prose = qs('#doc-prose');
-    var html = doc.id === 'docs/README.md' ? decorateReadmeHtml(doc.html) : doc.html;
+    var isHome = doc.id === 'docs/README.md' || doc.id === 'docs/en/README.md';
+    var html = isHome ? decorateReadmeHtml(doc.html) : doc.html;
     prose.innerHTML = html;
     syncThemePictures(prose);
 
@@ -2491,36 +2885,36 @@ export function renderSiteAppJs() {
         var block = btn.closest('.code-block');
         var code = block ? qs('pre code', block) : null;
         if (!code) return;
-        var text = code.textContent || '';
+        var codeText = code.textContent || '';
         function done() {
-          btn.textContent = '已复制';
+          btn.textContent = text.copied;
           btn.classList.add('is-copied');
           setTimeout(function () {
-            btn.textContent = '复制';
+            btn.textContent = text.copy;
             btn.classList.remove('is-copied');
           }, 1600);
         }
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(done).catch(function () { fallbackCopy(text, done); });
+          navigator.clipboard.writeText(codeText).then(done).catch(function () { fallbackCopy(codeText, done); });
         } else {
-          fallbackCopy(text, done);
+          fallbackCopy(codeText, done);
         }
       });
     });
 
     qs('#doc-foot-meta').innerHTML =
       '<span>' + esc(group ? group.label : '') + ' · ' + esc(doc.id) + '</span>' +
-      '<span>' + doc.charCount + ' 字</span>';
+      '<span>' + esc(text.charCount(doc.charCount)) + '</span>';
 
     var idx = doc.order;
-    var prev = idx > 0 ? DATA.docs[idx - 1] : null;
-    var next = idx + 1 < DATA.docs.length ? DATA.docs[idx + 1] : null;
+    var prev = idx > 0 ? loc.data.docs[idx - 1] : null;
+    var next = idx + 1 < loc.data.docs.length ? loc.data.docs[idx + 1] : null;
     var pager = '';
     if (prev) {
-      pager += '<a class="pager-link" href="' + esc(makeHash({doc: prev.id})) + '"><span class="pager-dir">← 上一篇</span><span class="pager-title">' + esc(prev.shortTitle) + '</span></a>';
+      pager += '<a class="pager-link" href="' + esc(makeHash({doc: prev.id})) + '"><span class="pager-dir">' + esc(text.pagerPrev) + '</span><span class="pager-title">' + esc(prev.shortTitle) + '</span></a>';
     }
     if (next) {
-      pager += '<a class="pager-link is-next" href="' + esc(makeHash({doc: next.id})) + '"><span class="pager-dir">下一篇 →</span><span class="pager-title">' + esc(next.shortTitle) + '</span></a>';
+      pager += '<a class="pager-link is-next" href="' + esc(makeHash({doc: next.id})) + '"><span class="pager-dir">' + esc(text.pagerNext) + '</span><span class="pager-title">' + esc(next.shortTitle) + '</span></a>';
     }
     qs('#doc-pager').innerHTML = pager;
 
@@ -2528,7 +2922,7 @@ export function renderSiteAppJs() {
     var tocHeadings = doc.headings.filter(function (h) { return h.level === 2 || h.level === 3; });
     tocActiveSlug = '';
     if (tocHeadings.length === 0) {
-      tocHost.innerHTML = '<span class="toc-empty">无二级小节</span>';
+      tocHost.innerHTML = '<span class="toc-empty">' + esc(text.tocEmpty) + '</span>';
       tocHeadingEls = [];
     } else {
       tocHost.innerHTML = tocHeadings.map(function (h, i) {
@@ -2542,7 +2936,7 @@ export function renderSiteAppJs() {
     var inlineToc = qs('#doc-inline-toc');
     var inlineTocBody = qs('#doc-inline-toc-body');
     if (inlineToc && inlineTocBody) {
-      if (doc.id !== 'docs/README.md' && tocHeadings.length >= 2) {
+      if (!isHome && tocHeadings.length >= 2) {
         inlineToc.hidden = false;
         inlineToc.open = false;
         inlineTocBody.innerHTML = tocHeadings.map(function (h) {
@@ -2604,8 +2998,10 @@ export function renderSiteAppJs() {
 
   /* ---------- Sandbox Subview 1: Workspace & Routing Inspector ---------- */
   function renderSandboxOnce() {
+    var loc = currentLocale();
+    var text = t();
     var stepsHost = qs('#rail-steps');
-    stepsHost.innerHTML = DATA.routingSteps.map(function (st) {
+    stepsHost.innerHTML = loc.data.routingSteps.map(function (st) {
       return '<button type="button" class="rail-step" data-sandbox-kind="step" data-sandbox-id="' + esc(st.id) + '" aria-pressed="false">' +
         '<div class="rail-step-head"><span class="rail-step-title">' + esc(st.name) + '</span><span class="rail-step-idx">' + esc(st.step) + '</span></div>' +
         '<span class="rail-step-brief">' + esc(st.brief || st.summary) + '</span>' +
@@ -2613,8 +3009,8 @@ export function renderSiteAppJs() {
     }).join('');
 
     var dirsHost = qs('#rail-dirs');
-    dirsHost.innerHTML = DATA.sandboxModules.map(function (mod) {
-      var tagText = mod.tag || (mod.kind === 'dir' ? '目录' : '文件');
+    dirsHost.innerHTML = loc.data.sandboxModules.map(function (mod) {
+      var tagText = mod.tag || (mod.kind === 'dir' ? text.fallbackDir : text.fallbackFile);
       return '<button type="button" class="dir-cell" data-sandbox-kind="module" data-sandbox-id="' + esc(mod.id) + '" aria-pressed="false">' +
         '<div class="dir-cell-head"><span class="dir-cell-name">' + esc(mod.name) + '</span><span class="mono dir-cell-tag">' + esc(tagText) + '</span></div>' +
         '<span class="dir-cell-desc">' + esc(mod.brief || mod.summary) + '</span>' +
@@ -2633,6 +3029,8 @@ export function renderSiteAppJs() {
   }
 
   function updateSandbox() {
+    var loc = currentLocale();
+    var text = t();
     qsa('[data-sandbox-id]').forEach(function (btn) {
       var active = btn.getAttribute('data-sandbox-kind') === state.sandboxTarget.kind &&
                    btn.getAttribute('data-sandbox-id') === state.sandboxTarget.id;
@@ -2642,8 +3040,8 @@ export function renderSiteAppJs() {
 
     var host = qs('#rail-insp');
     if (state.sandboxTarget.kind === 'module') {
-      var mod = DATA.sandboxModules.find(function (m) { return m.id === state.sandboxTarget.id; }) || DATA.sandboxModules[0];
-      var relatedSteps = DATA.routingSteps.filter(function (s) {
+      var mod = loc.data.sandboxModules.find(function (m) { return m.id === state.sandboxTarget.id; }) || loc.data.sandboxModules[0];
+      var relatedSteps = loc.data.routingSteps.filter(function (s) {
         return Array.isArray(s.modules) && s.modules.indexOf(mod.id) !== -1;
       });
       relatedSteps.forEach(function (st) {
@@ -2651,7 +3049,7 @@ export function renderSiteAppJs() {
         if (el) el.classList.add('is-related');
       });
       var relStepHtml = relatedSteps.length
-        ? '<div class="insp-row"><span class="insp-row-label">参与路由工序</span><div class="insp-rel-list">' +
+        ? '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspSteps) + '</span><div class="insp-rel-list">' +
             relatedSteps.map(function (st) {
               return '<button type="button" class="insp-rel-btn" data-sandbox-jump-kind="step" data-sandbox-jump-id="' + esc(st.id) + '">' + esc(st.step + ' ' + st.name) + '</button>';
             }).join('') +
@@ -2667,23 +3065,23 @@ export function renderSiteAppJs() {
             '<span class="mono insp-badge">' + esc(mod.boundary) + '</span>' +
           '</div>' +
           '<p class="insp-summary">' + esc(mod.summary) + '</p>' +
-          '<div class="insp-row"><span class="insp-row-label">结构速览</span><pre class="pre-box">' + esc(mod.structure) + '</pre></div>' +
-          '<div class="insp-row"><span class="insp-row-label">客户端位置</span><span>' + esc(mod.clientEntry) + '</span></div>' +
-          '<div class="insp-row"><span class="insp-row-label">命令行入口</span><code>' + esc(mod.cliEntry) + '</code></div>' +
+          '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspStruct) + '</span><pre class="pre-box">' + esc(mod.structure) + '</pre></div>' +
+          '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspClient) + '</span><span>' + esc(mod.clientEntry) + '</span></div>' +
+          '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspCli) + '</span><code>' + esc(mod.cliEntry) + '</code></div>' +
           relStepHtml +
         '</div>' +
-        '<div class="insp-row"><span class="insp-row-label">规范文档</span><div class="insp-links">' + mLinks + '</div></div>';
+        '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspDocs) + '</span><div class="insp-links">' + mLinks + '</div></div>';
     } else {
-      var st = DATA.routingSteps.find(function (s) { return s.id === state.sandboxTarget.id; }) || DATA.routingSteps[0];
+      var st = loc.data.routingSteps.find(function (s) { return s.id === state.sandboxTarget.id; }) || loc.data.routingSteps[0];
       var relatedMods = (Array.isArray(st.modules) ? st.modules : []).map(function (mid) {
-        return DATA.sandboxModules.find(function (m) { return m.id === mid; });
+        return loc.data.sandboxModules.find(function (m) { return m.id === mid; });
       }).filter(Boolean);
       relatedMods.forEach(function (mod) {
         var el = qs('[data-sandbox-kind="module"][data-sandbox-id="' + mod.id + '"]');
         if (el) el.classList.add('is-related');
       });
       var relModHtml = relatedMods.length
-        ? '<div class="insp-row"><span class="insp-row-label">关联目录模块</span><div class="insp-rel-list">' +
+        ? '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspModules) + '</span><div class="insp-rel-list">' +
             relatedMods.map(function (mod) {
               return '<button type="button" class="insp-rel-btn" data-sandbox-jump-kind="module" data-sandbox-jump-id="' + esc(mod.id) + '"><code>' + esc(mod.name) + '</code></button>';
             }).join('') +
@@ -2692,20 +3090,20 @@ export function renderSiteAppJs() {
       var sLinks = st.docLinks.map(function (l) {
         return '<a class="insp-doc-link" href="' + esc(makeHash({doc: l.doc, sec: l.anchor})) + '">' + esc(l.label) + ' →</a>';
       }).join('');
-      var totalSteps = DATA.routingSteps.length < 10 ? '0' + DATA.routingSteps.length : String(DATA.routingSteps.length);
+      var totalSteps = loc.data.routingSteps.length < 10 ? '0' + loc.data.routingSteps.length : String(loc.data.routingSteps.length);
       host.innerHTML =
         '<div>' +
           '<div class="insp-head">' +
             '<h2 class="insp-title">' + esc(st.name) + '</h2>' +
-            '<span class="mono insp-badge">路由工序 ' + esc(st.step) + ' / ' + esc(totalSteps) + '</span>' +
+            '<span class="mono insp-badge">' + esc(text.inspStepBadge(st.step, totalSteps)) + '</span>' +
           '</div>' +
           '<p class="insp-summary">' + esc(st.summary) + '</p>' +
-          '<div class="insp-row"><span class="insp-row-label">关键文件与数据流</span><span>' + esc(st.io) + '</span></div>' +
-          '<div class="insp-row"><span class="insp-row-label">客户端位置</span><span>' + esc(st.clientEntry) + '</span></div>' +
-          '<div class="insp-row"><span class="insp-row-label">命令行入口</span><code>' + esc(st.cliEntry) + '</code></div>' +
+          '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspIO) + '</span><span>' + esc(st.io) + '</span></div>' +
+          '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspClient) + '</span><span>' + esc(st.clientEntry) + '</span></div>' +
+          '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspCli) + '</span><code>' + esc(st.cliEntry) + '</code></div>' +
           relModHtml +
         '</div>' +
-        '<div class="insp-row"><span class="insp-row-label">规范文档</span><div class="insp-links">' + sLinks + '</div></div>';
+        '<div class="insp-row"><span class="insp-row-label">' + esc(text.inspDocs) + '</span><div class="insp-links">' + sLinks + '</div></div>';
     }
 
     qsa('[data-sandbox-jump-id]', host).forEach(function (btn) {
@@ -2721,10 +3119,12 @@ export function renderSiteAppJs() {
 
   /* ---------- Sandbox Subview 2: 4-Column Swiss Directory Tables ---------- */
   function renderMatrixOnce() {
+    var loc = currentLocale();
+    var text = t();
     var filters = qs('#matrix-filters');
-    var items = [{id: 'all', label: '全部'}].concat(DATA.skillBoards);
+    var items = [{id: 'all', label: text.filterAll}].concat(loc.data.skillBoards);
     filters.innerHTML = items.map(function (b) {
-      return '<button type="button" class="filter-btn" data-board-filter="' + esc(b.id) + '" aria-pressed="' + (b.id === 'all' ? 'true' : 'false') + '">' + esc(b.label) + '</button>';
+      return '<button type="button" class="filter-btn" data-board-filter="' + esc(b.id) + '" aria-pressed="' + (b.id === state.matrixBoard ? 'true' : 'false') + '">' + esc(b.label) + '</button>';
     }).join('');
     qsa('[data-board-filter]', filters).forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -2742,22 +3142,24 @@ export function renderSiteAppJs() {
   }
 
   function renderMatrix() {
+    var loc = currentLocale();
+    var text = t();
     qsa('[data-board-filter]').forEach(function (btn) {
       btn.setAttribute('aria-pressed', btn.getAttribute('data-board-filter') === state.matrixBoard ? 'true' : 'false');
     });
 
-    var cmds = DATA.commands.filter(function (c) { return state.matrixBoard === 'all' || c.board === state.matrixBoard; });
-    var skills = DATA.skills.filter(function (s) { return state.matrixBoard === 'all' || s.board === state.matrixBoard; });
+    var cmds = loc.data.commands.filter(function (c) { return state.matrixBoard === 'all' || c.board === state.matrixBoard; });
+    var skills = loc.data.skills.filter(function (s) { return state.matrixBoard === 'all' || s.board === state.matrixBoard; });
 
-    var activeBoard = state.matrixBoard !== 'all' ? boardById.get(state.matrixBoard) : null;
-    qs('#matrix-cmd-heading').textContent = activeBoard ? '命令行工具 · ' + activeBoard.label : '命令行工具';
-    qs('#matrix-skill-heading').textContent = '官方技能集（yggdrasill-skills ' + DATA.meta.skillsTag + (activeBoard ? ' · ' + activeBoard.label : '') + '）';
+    var activeBoard = state.matrixBoard !== 'all' ? loc.boardById.get(state.matrixBoard) : null;
+    qs('#matrix-cmd-heading').textContent = activeBoard ? text.cmdHeading + ' · ' + activeBoard.label : text.cmdHeading;
+    qs('#matrix-skill-heading').textContent = text.skillHeading(DATA.meta.skillsTag, activeBoard ? activeBoard.label : '');
 
     var cmdHost = qs('#matrix-commands');
     cmdHost.innerHTML = cmds.map(function (cmd) {
       var skillHtml = cmd.skills.length
         ? '<div class="dir-ref-list">' + cmd.skills.map(function (sid) {
-            var sk = skillById.get(sid);
+            var sk = loc.skillById.get(sid);
             return '<button type="button" class="dir-ref-btn" data-matrix-hl-skill="' + esc(sid) + '">' + esc(sk ? sk.name : sid) + '</button>';
           }).join('<span class="dir-ref-sep">·</span>') + '</div>'
         : '<span class="mono">—</span>';
@@ -2765,7 +3167,7 @@ export function renderSiteAppJs() {
         '<td class="dir-cmd"><code>' + esc(cmd.name) + '</code><span class="dir-usage">' + esc(formatCommandUsage(cmd)) + '</span></td>' +
         '<td class="dir-desc">' + esc(cmd.summary) + '</td>' +
         '<td class="dir-skills">' + skillHtml + '</td>' +
-        '<td class="dir-go"><a href="' + esc(makeHash({doc: cmd.doc, sec: cmd.anchor})) + '">参考 →</a></td>' +
+        '<td class="dir-go"><a href="' + esc(makeHash({doc: cmd.doc, sec: cmd.anchor})) + '">' + esc(text.refLink) + '</a></td>' +
       '</tr>';
     }).join('');
 
@@ -2773,18 +3175,18 @@ export function renderSiteAppJs() {
     skillHost.innerHTML = skills.map(function (sk) {
       var cmdHtml = sk.commands.length
         ? '<div class="dir-ref-list">' + sk.commands.map(function (cid) {
-            var c = cmdById.get(cid);
+            var c = loc.cmdById.get(cid);
             return '<a class="dir-ref-link" href="' + esc(makeHash({doc: c.doc, sec: c.anchor})) + '"><code>' + esc(c.name) + '</code></a>';
           }).join('<span class="dir-ref-sep">·</span>') + '</div>'
-        : '<span class="mono">协作流程</span>';
+        : '<span class="mono">' + esc(text.collabFlow) + '</span>';
       var guideHref = makeHash({doc: sk.doc.doc, sec: sk.doc.anchor});
       return '<tr data-skill-row="' + esc(sk.id) + '">' +
         '<td class="dir-cmd">' + esc(sk.name) + '<span class="dir-usage">' + esc(sk.id) + '</span></td>' +
         '<td class="dir-desc">' + esc(sk.summary) + '</td>' +
         '<td class="dir-skills">' + cmdHtml + '</td>' +
         '<td class="dir-go"><div class="dir-go-stack">' +
-          '<a href="' + esc(guideHref) + '" title="' + esc(sk.doc.label) + '" aria-label="查看指南章节：' + esc(sk.doc.label) + '">指南 →</a>' +
-          '<a href="' + esc(sk.url) + '" target="_blank" rel="noopener noreferrer" aria-label="查看技能仓库：' + esc(sk.id) + '">仓库 ↗</a>' +
+          '<a href="' + esc(guideHref) + '" title="' + esc(sk.doc.label) + '" aria-label="' + esc(text.viewGuideAria(sk.doc.label)) + '">' + esc(text.guideLink) + '</a>' +
+          '<a href="' + esc(sk.url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(text.viewSkillAria(sk.id)) + '">' + esc(text.repoLinkText) + '</a>' +
         '</div></td>' +
       '</tr>';
     }).join('');
@@ -2819,14 +3221,16 @@ export function renderSiteAppJs() {
   }
 
   function runSearch(rawQuery) {
+    var loc = currentLocale();
+    var text = t();
     var q = String(rawQuery || '').trim();
     var ql = q.toLowerCase();
     var hits = [];
 
     if (!q) {
-      DATA.docs.slice(0, 8).forEach(function (d) {
+      loc.data.docs.slice(0, 8).forEach(function (d) {
         hits.push({
-          kind: '文档',
+          kind: text.kindDoc,
           title: d.title,
           snippet: d.summary || d.id,
           hash: makeHash({doc: d.id}),
@@ -2834,11 +3238,11 @@ export function renderSiteAppJs() {
         });
       });
     } else {
-      DATA.commands.forEach(function (c) {
+      loc.data.commands.forEach(function (c) {
         var hay = (c.name + ' ' + c.summary + ' ' + c.syntax).toLowerCase();
         if (hay.indexOf(ql) !== -1) {
           hits.push({
-            kind: '命令',
+            kind: text.kindCmd,
             title: c.name,
             snippet: c.summary,
             hash: makeHash({doc: c.doc, sec: c.anchor}),
@@ -2846,23 +3250,23 @@ export function renderSiteAppJs() {
           });
         }
       });
-      DATA.skills.forEach(function (s) {
+      loc.data.skills.forEach(function (s) {
         var hay = (s.id + ' ' + s.name + ' ' + s.summary).toLowerCase();
         if (hay.indexOf(ql) !== -1) {
           hits.push({
-            kind: '技能',
-            title: s.name + '（' + s.id + '）',
+            kind: text.kindSkill,
+            title: state.lang === 'en' ? s.name + ' (' + s.id + ')' : s.name + '（' + s.id + '）',
             snippet: s.summary,
             hash: makeHash({doc: s.doc.doc, sec: s.doc.anchor}),
             score: (s.id.toLowerCase().indexOf(ql) !== -1 || s.name.toLowerCase().indexOf(ql) !== -1) ? 115 : 60,
           });
         }
       });
-      DATA.docs.forEach(function (d) {
+      loc.data.docs.forEach(function (d) {
         var tScore = d.title.toLowerCase().indexOf(ql) !== -1 ? 110 : (d.id.toLowerCase().indexOf(ql) !== -1 ? 95 : 0);
         if (tScore > 0) {
           hits.push({
-            kind: '文档',
+            kind: text.kindDoc,
             title: d.title,
             snippet: d.summary || d.id,
             hash: makeHash({doc: d.id}),
@@ -2877,7 +3281,7 @@ export function renderSiteAppJs() {
           if (hIdx !== -1 || bIdx !== -1) {
             var snip = bIdx > 24 ? '…' + sec.text.slice(Math.max(0, bIdx - 24), bIdx + 90) : sec.text.slice(0, 114);
             hits.push({
-              kind: '章节',
+              kind: text.kindSection,
               title: d.shortTitle + ' · ' + sec.title,
               snippet: snip || d.id,
               hash: makeHash({doc: d.id, sec: sec.slug}),
@@ -2891,7 +3295,7 @@ export function renderSiteAppJs() {
           if (pIdx !== -1) {
             var bodySnip = (pIdx > 24 ? '…' : '') + d.plainText.slice(Math.max(0, pIdx - 24), pIdx + 92);
             hits.push({
-              kind: '文档',
+              kind: text.kindDoc,
               title: d.title,
               snippet: bodySnip,
               hash: makeHash({doc: d.id}),
@@ -2907,7 +3311,7 @@ export function renderSiteAppJs() {
     state.searchIndex = state.searchResults.length ? 0 : -1;
 
     if (!state.searchResults.length) {
-      searchResultsEl.innerHTML = '<div class="search-empty">未找到匹配内容，请更换关键词。</div>';
+      searchResultsEl.innerHTML = '<div class="search-empty">' + esc(text.searchEmpty) + '</div>';
       return;
     }
     searchResultsEl.innerHTML = state.searchResults.map(function (item, idx) {
@@ -3089,20 +3493,25 @@ export function renderSiteAppJs() {
     }
   }
 
-  /* ---------- Hash Routing (default: read docs/README.md) ---------- */
+  /* ---------- Hash Routing (bilingual with zh backward compatibility) ---------- */
   function applyRouteFromHash() {
     var raw = location.hash ? location.hash.slice(1) : '';
     var p = new URLSearchParams(raw);
     var docParam = p.get('doc');
     var secParam = p.get('sec') || '';
+    var langParam = p.get('lang');
     var viewParam = p.get('view');
     var subParam = p.get('sub');
     var focusParam = p.get('focus');
     var stepParam = p.get('step');
     var boardParam = p.get('board');
 
-    if (docParam && docById.has(docParam)) {
-      var sameDoc = state.mode === 'read' && state.docId === docParam;
+    var hasDoc = Boolean(docParam && (localeIndex.zh.docById.has(docParam) || localeIndex.en.docById.has(docParam)));
+    if (hasDoc) {
+      var prevLang = state.lang;
+      var targetLang = resolveDocLang(docParam, langParam);
+      applyLanguageChrome(targetLang);
+      var sameDoc = state.mode === 'read' && state.docId === docParam && prevLang === targetLang;
       state.mode = 'read';
       syncModeChrome();
       if (!sameDoc) {
@@ -3114,6 +3523,9 @@ export function renderSiteAppJs() {
     }
 
     if (viewParam === 'sandbox' || viewParam === 'atlas') {
+      var sandboxLang = detectPreferredLang(langParam);
+      applyLanguageChrome(sandboxLang);
+      var loc = currentLocale();
       var prevMode = state.mode;
       var prevSub = state.subview;
       state.mode = 'sandbox';
@@ -3122,12 +3534,12 @@ export function renderSiteAppJs() {
       } else if (subParam === 'workspace' || subParam === 'sandbox' || subParam === 'map' || !subParam) {
         state.subview = 'workspace';
       }
-      if (stepParam && DATA.routingSteps.some(function (s) { return s.id === stepParam; })) {
+      if (stepParam && loc.data.routingSteps.some(function (s) { return s.id === stepParam; })) {
         state.sandboxTarget = {kind: 'step', id: stepParam};
-      } else if (focusParam && DATA.sandboxModules.some(function (m) { return m.id === focusParam; })) {
+      } else if (focusParam && loc.data.sandboxModules.some(function (m) { return m.id === focusParam; })) {
         state.sandboxTarget = {kind: 'module', id: focusParam};
       }
-      if (boardParam && (boardParam === 'all' || boardById.has(boardParam))) {
+      if (boardParam && (boardParam === 'all' || loc.boardById.has(boardParam))) {
         state.matrixBoard = boardParam;
       }
       syncModeChrome();
@@ -3139,23 +3551,32 @@ export function renderSiteAppJs() {
       return;
     }
 
-    var needRender = state.mode !== 'read' || state.docId !== defaultDocId || !qs('#doc-prose').innerHTML;
+    var homeLang = detectPreferredLang(langParam);
+    var langChanged = state.renderedLang !== homeLang;
+    applyLanguageChrome(homeLang);
+    var homeDoc = defaultDocFor(homeLang);
+    var needRender = langChanged || state.mode !== 'read' || state.docId !== homeDoc || !qs('#doc-prose').innerHTML;
     state.mode = 'read';
     syncModeChrome();
     if (needRender) {
-      renderReadDoc(defaultDocId, '');
+      renderReadDoc(homeDoc, '');
     }
   }
 
   /* ---------- Global Controls & Keyboard Tabs ---------- */
   function initControls() {
+    var langBtn = qs('#lang-toggle-btn');
+    if (langBtn) langBtn.addEventListener('click', toggleLanguage);
+
     qsa('[data-mode]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var targetMode = btn.getAttribute('data-mode');
         if (targetMode === 'read') {
-          navigateHash(makeHash({doc: state.docId}));
+          var targetDoc = currentLocale().docById.has(state.docId) ? state.docId : defaultDocFor(state.lang);
+          if (targetDoc === 'CHANGELOG.md') navigateHash(makeHash({doc: targetDoc, lang: state.lang}));
+          else navigateHash(makeHash({doc: targetDoc}));
         } else {
-          navigateHash(makeHash({view: 'sandbox', sub: state.subview}));
+          navigateHash(makeHash({lang: state.lang, view: 'sandbox', sub: state.subview}));
         }
       });
     });
@@ -3163,7 +3584,7 @@ export function renderSiteAppJs() {
     var subtabs = qsa('.subtab-btn');
     subtabs.forEach(function (btn, idx) {
       btn.addEventListener('click', function () {
-        navigateHash(makeHash({view: 'sandbox', sub: btn.getAttribute('data-subview')}));
+        navigateHash(makeHash({lang: state.lang, view: 'sandbox', sub: btn.getAttribute('data-subview')}));
       });
       btn.addEventListener('keydown', function (ev) {
         if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
@@ -3171,7 +3592,7 @@ export function renderSiteAppJs() {
           var dir = ev.key === 'ArrowRight' ? 1 : -1;
           var nextBtn = subtabs[(idx + dir + subtabs.length) % subtabs.length];
           nextBtn.focus();
-          navigateHash(makeHash({view: 'sandbox', sub: nextBtn.getAttribute('data-subview')}));
+          navigateHash(makeHash({lang: state.lang, view: 'sandbox', sub: nextBtn.getAttribute('data-subview')}));
         }
       });
     });
@@ -3181,8 +3602,7 @@ export function renderSiteAppJs() {
 
   /* ---------- Boot ---------- */
   initTheme();
-  renderSandboxOnce();
-  renderMatrixOnce();
+  applyLanguageChrome(initialLang);
   initSearch();
   initDrawer();
   initControls();

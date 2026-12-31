@@ -27,14 +27,16 @@ test('docs-site-1：构建速度 < 3s，--check 退出码为 0 且不污染工�
   const outDir = await makeTempDir(t);
   const res = await buildDocsSite({root: project, outDir});
   assert.ok(res.elapsedMs < 3000, `构建耗时应小于 3000 ms，实际 ${res.elapsedMs} ms`);
-  assert.equal(res.meta.docCount, 28);
-  assert.ok(res.meta.edgeCount >= 60, `跨文档引用边应 >= 60，实际 ${res.meta.edgeCount}`);
+  assert.equal(res.meta.docCount, 55);
+  assert.equal(res.meta.zhDocCount, 28);
+  assert.equal(res.meta.enDocCount, 28);
+  assert.ok(res.meta.edgeCount >= 120, `跨文档引用边应 >= 120，实际 ${res.meta.edgeCount}`);
   assert.equal(res.meta.commandCount, 17);
   assert.equal(res.meta.skillsCount, 16);
 
   const {stdout, stderr} = await execFileAsync(process.execPath, [scriptPath, '--check'], {cwd: project});
   assert.equal(stderr, '');
-  assert.match(stdout, /28 篇文档/);
+  assert.match(stdout, /55 篇文档/);
   assert.match(stdout, /17 项命令/);
   assert.match(stdout, /16 项技能/);
 });
@@ -66,7 +68,7 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   assert.deepEqual(builtMedia, sourceAssets);
   assert.equal(builtMedia.length, 32);
 
-  // 确认全部 28 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
+  // 确认全部 55 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
   for (const doc of siteData.docs) {
     for (const m of doc.html.matchAll(/(?:src|srcset|href)="((?:media|files)\/[^"]+)"/g)) {
       const target = path.join(outDir, m[1]);
@@ -75,26 +77,51 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   }
 });
 
-test('docs-site-3：数据包收录 28 篇文档（剔除根 README.md）、17 命令与 16 技能且内部链接与中文锚点 100% 命中', async () => {
+test('docs-site-3：数据包收录 55 篇双语文档（zh 28 + en 28 共享 CHANGELOG.md）、17 命令与 16 技能，docPairs 与中英文锚点 100% 闭合', async () => {
   const {data, validationErrors} = await collectSiteData(project);
   assert.deepEqual(validationErrors, []);
-  assert.equal(data.docs.length, 28);
-  assert.equal(data.docs.some(d => d.id === 'README.md'), false, '站内不应再收录根 README.md');
+  assert.equal(data.docs.length, 55);
+  assert.equal(data.locales.zh.docs.length, 28);
+  assert.equal(data.locales.en.docs.length, 28);
+  assert.equal(data.docs.some(d => d.id === 'README.md' || d.id === 'README.zh-CN.md'), false, '站内不应收录根 README.md 或 README.zh-CN.md');
   assert.equal(data.groups.flatMap(g => g.docIds).includes('README.md'), false);
-  assert.deepEqual(data.groups.map(g => g.docIds.length), [5, 2, 7, 10, 4]);
-  assert.ok(data.edges.length >= 60, `期望 >= 60 条引用边，实际 ${data.edges.length}`);
-  assert.equal(data.commands.length, 17);
-  assert.equal(data.skills.length, 16);
-  assert.equal(data.sandboxModules.length, 8);
-  assert.equal(data.routingSteps.length, 5);
-  assert.deepEqual(data.skillBoards.map(b => b.label), ['世界构筑', '扮演', '写作', 'SillyTavern 适配']);
+  assert.deepEqual(data.locales.zh.groups.map(g => g.docIds.length), [5, 2, 7, 10, 4]);
+  assert.deepEqual(data.locales.en.groups.map(g => g.docIds.length), [5, 2, 7, 10, 4]);
+  assert.ok(data.edges.length >= 120, `期望 >= 120 条引用边，实际 ${data.edges.length}`);
+  assert.equal(data.locales.zh.commands.length, 17);
+  assert.equal(data.locales.en.commands.length, 17);
+  assert.equal(data.locales.zh.skills.length, 16);
+  assert.equal(data.locales.en.skills.length, 16);
+  assert.equal(data.locales.zh.sandboxModules.length, 8);
+  assert.equal(data.locales.en.sandboxModules.length, 8);
+  assert.equal(data.locales.zh.routingSteps.length, 5);
+  assert.equal(data.locales.en.routingSteps.length, 5);
+  assert.deepEqual(data.locales.zh.skillBoards.map(b => b.label), ['世界构筑', '扮演', '写作', 'SillyTavern 适配']);
+  assert.deepEqual(data.locales.en.skillBoards.map(b => b.label), ['Worldbuilding', 'Roleplay', 'Writing', 'SillyTavern Adapter']);
+
+  // 验证 docPairs 28 对双向 1:1 映射闭合（55 个键，CHANGELOG.md 自映射）
+  const zhIds = new Set(data.locales.zh.docs.map(d => d.id));
+  const enIds = new Set(data.locales.en.docs.map(d => d.id));
+  assert.equal(Object.keys(data.docPairs).length, 55);
+  assert.equal(data.docPairs['CHANGELOG.md'], 'CHANGELOG.md');
+  for (const zhId of zhIds) {
+    const enId = data.docPairs[zhId];
+    assert.ok(enIds.has(enId), `docPairs[${zhId}] 应指向英文文档，实际 ${enId}`);
+    assert.equal(data.docPairs[enId], zhId, `docPairs 应对称闭合：${zhId} <-> ${enId}`);
+  }
+  for (const enId of enIds) {
+    const zhId = data.docPairs[enId];
+    assert.ok(zhIds.has(zhId), `docPairs[${enId}] 应指向中文文档，实际 ${zhId}`);
+    assert.equal(data.docPairs[zhId], enId, `docPairs 应对称闭合：${enId} <-> ${zhId}`);
+  }
 
   // 校验 skills-lock.json 16 项技能精确一致
   const lock = JSON.parse(await fs.readFile(path.join(project, 'client', 'skills-lock.json'), 'utf8'));
   const lockedIds = [...new Set(lock.files.map(f => /^skills\/([^/]+)\//.exec(f.path)?.[1]).filter(Boolean))].sort();
-  assert.deepEqual(data.skills.map(s => s.id).sort(), lockedIds);
+  assert.deepEqual(data.locales.zh.skills.map(s => s.id).sort(), lockedIds);
+  assert.deepEqual(data.locales.en.skills.map(s => s.id).sort(), lockedIds);
 
-  // 校验每个文档的站内 #doc=...&sec=... 链接均可命中目标文档与真实锚点
+  // 校验全部 55 篇文档的站内 #doc=...&sec=... 链接均可命中目标文档与真实锚点
   const docAnchors = new Map(data.docs.map(d => [d.id, new Set(d.anchors)]));
   let internalLinks = 0;
   for (const doc of data.docs) {
@@ -108,38 +135,55 @@ test('docs-site-3：数据包收录 28 篇文档（剔除根 README.md）、17 �
         assert.ok(docAnchors.get(targetId).has(targetSec), `${doc.id} 引用了不存在的锚点：${targetId}#${targetSec}`);
       }
     }
+    assert.equal(doc.html.includes('&lt;a href='), false, `${doc.id} 不应残留被转义的顶部语言切换 HTML`);
   }
-  assert.ok(internalLinks > 100, `期望站内链接 > 100，实际 ${internalLinks}`);
+  assert.ok(internalLinks > 200, `期望双语站内链接 > 200，实际 ${internalLinks}`);
 
-  // 验证中文 URL 编码链接、上级路径与根 README 外链映射
+  // 验证双语工程入口文档与跨语种互链
   const docsReadme = data.docs.find(d => d.id === 'docs/README.md');
   assert.ok(docsReadme.outgoing.includes('docs/参考/小说.md'));
-  assert.ok(docsReadme.outgoing.includes('client/README.md'));
+  assert.ok(docsReadme.outgoing.includes('docs/en/README.md'));
+  assert.ok(docsReadme.outgoing.includes('client/README.zh-CN.md'));
   assert.ok(docsReadme.outgoing.includes('client/DESIGN.md'));
-  assert.ok(docsReadme.outgoing.includes('presets/README.md'));
+  assert.ok(docsReadme.outgoing.includes('presets/README.zh-CN.md'));
   assert.ok(docsReadme.outgoing.includes('CHANGELOG.md'));
   assert.ok(docsReadme.html.includes('工程说明'), 'docs/README.md 应覆盖全部 5 组');
   assert.equal(docsReadme.html.includes('vis-doc-map'), false, 'docs/README.md 不应再包含已移除的 vis-doc-map');
   assert.equal(docsReadme.html.includes('可视化文档站'), false);
 
-  const presetsReadme = data.docs.find(d => d.id === 'presets/README.md');
-  assert.match(presetsReadme.html, /href="https:\/\/github\.com\/groundgrounder\/Yggdrasill"[^>]*>项目首页<\/a>/);
+  const enReadme = data.docs.find(d => d.id === 'docs/en/README.md');
+  assert.ok(enReadme.outgoing.includes('docs/README.md'));
+  assert.ok(enReadme.outgoing.includes('docs/en/reference/novel.md'));
+  assert.ok(enReadme.outgoing.includes('client/README.md'));
+  assert.ok(enReadme.outgoing.includes('client/DESIGN.en.md'));
+  assert.ok(enReadme.outgoing.includes('presets/README.md'));
+  assert.ok(enReadme.outgoing.includes('CHANGELOG.md'));
+  assert.equal(enReadme.html.includes('(Chinese)'), false, 'docs/en/README.md 不应残留 (Chinese)');
 
-  // 验证 3 组机制 SVG 均包裹在 .spec-diagram 测绘点阵图框内并指向 #view=sandbox
-  for (const [docId, lightAsset, darkAsset, caption] of [
-    ['docs/创作指南.md', 'media/vis-flywheel-light.svg', 'media/vis-flywheel-dark.svg', '作品目录分工与写作、扮演双工作流联动（SillyTavern 角色卡导出为可选扩展）'],
-    ['docs/05-路由.md', 'media/vis-routing-light.svg', 'media/vis-routing-dark.svg', '单轮防剧透路由五道工序与三级创作规范继承顺序'],
-    ['docs/作者指南.md', 'media/vis-layers-light.svg', 'media/vis-layers-dark.svg', '第 0–5 层世界书构筑审树门禁与三级局部修订范围'],
+  const presetsReadmeZh = data.docs.find(d => d.id === 'presets/README.zh-CN.md');
+  assert.match(presetsReadmeZh.html, /href="https:\/\/github\.com\/groundgrounder\/Yggdrasill\/blob\/main\/README\.zh-CN\.md"[^>]*>项目首页<\/a>/);
+  const presetsReadmeEn = data.docs.find(d => d.id === 'presets/README.md');
+  assert.match(presetsReadmeEn.html, /href="https:\/\/github\.com\/groundgrounder\/Yggdrasill"[^>]*>project homepage<\/a>/);
+
+  // 验证中英文共 6 组机制 SVG 均包裹在 .spec-diagram 测绘点阵图框内并指向沙盘
+  for (const [docId, lightAsset, darkAsset, caption, linkText] of [
+    ['docs/创作指南.md', 'media/vis-flywheel-light.svg', 'media/vis-flywheel-dark.svg', '作品目录分工与写作、扮演双工作流联动（SillyTavern 角色卡导出为可选扩展）', '在架构沙盘中查看 →'],
+    ['docs/05-路由.md', 'media/vis-routing-light.svg', 'media/vis-routing-dark.svg', '单轮防剧透路由五道工序与三级创作规范继承顺序', '在架构沙盘中查看 →'],
+    ['docs/作者指南.md', 'media/vis-layers-light.svg', 'media/vis-layers-dark.svg', '第 0–5 层世界书构筑审树门禁与三级局部修订范围', '在架构沙盘中查看 →'],
+    ['docs/en/creative-guide.md', 'media/vis-flywheel-en-light.svg', 'media/vis-flywheel-en-dark.svg', 'Project directory layout and dual Writing and Roleplay workflows (SillyTavern export is optional)', 'View in Architecture Sandbox →'],
+    ['docs/en/05-routing.md', 'media/vis-routing-en-light.svg', 'media/vis-routing-en-dark.svg', 'Five-step single-turn spoiler-free routing pipeline and three-level guideline inheritance', 'View in Architecture Sandbox →'],
+    ['docs/en/authoring-guide.md', 'media/vis-layers-en-light.svg', 'media/vis-layers-en-dark.svg', 'Layers 0–5 Worldbook authoring tree gate and three-tier scoped revision boundaries', 'View in Architecture Sandbox →'],
   ]) {
     const doc = data.docs.find(d => d.id === docId);
     assert.ok(doc.html.includes('<figure class="spec-diagram">'), `${docId} 应使用 .spec-diagram 图框`);
     assert.ok(doc.html.includes(`data-light-src="${lightAsset}"`), `${docId} 缺少亮色图 ${lightAsset}`);
     assert.ok(doc.html.includes(`data-dark-src="${darkAsset}"`), `${docId} 缺少暗色图 ${darkAsset}`);
-    assert.ok(doc.html.includes(caption), `${docId} 缺少中文图注 ${caption}`);
+    assert.ok(doc.html.includes(caption), `${docId} 缺少图注 ${caption}`);
+    assert.ok(doc.html.includes(linkText), `${docId} 缺少沙盘跳转文案 ${linkText}`);
     assert.equal(doc.html.includes('FIG 01'), false, `${docId} 不应保留旧 FIG 01 英文图号`);
     assert.equal(doc.html.includes('FIG 02'), false, `${docId} 不应保留旧 FIG 02 英文图号`);
     assert.equal(doc.html.includes('FIG 03'), false, `${docId} 不应保留旧 FIG 03 英文图号`);
-    assert.ok(doc.html.includes('href="#view=sandbox'), `${docId} 缺少跳转架构沙盘链接`);
+    assert.ok(doc.html.includes('view=sandbox'), `${docId} 缺少跳转架构沙盘链接`);
   }
 
   // 验证首页像素粒子世界树提取结果与参考手册导航消歧
@@ -156,18 +200,27 @@ test('docs-site-3：数据包收录 28 篇文档（剔除根 README.md）、17 �
     ['docs/参考/路由.md', '路由参考'],
     ['docs/参考/小说.md', '写作目录参考'],
     ['docs/参考/规范与扮演.md', '规范与扮演参考'],
+    ['docs/en/reference/worldbook.md', 'Worldbook Reference'],
+    ['docs/en/reference/characters.md', 'Character Reference'],
+    ['docs/en/reference/events.md', 'Event Reference'],
+    ['docs/en/reference/protocol.md', 'Protocol Reference'],
+    ['docs/en/reference/routing.md', 'Routing Reference'],
+    ['docs/en/reference/novel.md', 'Writing Directory'],
+    ['docs/en/reference/guidelines-and-play.md', 'Guidelines & Roleplay'],
   ]) {
     assert.equal(navById.get(docId), expectedLabel, `${docId} 导航名应消歧为 ${expectedLabel}`);
   }
-  for (const mod of data.sandboxModules) {
-    assert.ok(mod.tag && mod.brief, `模块 ${mod.id} 应提供 tag 与 brief`);
-  }
-  const moduleIds = new Set(data.sandboxModules.map(m => m.id));
-  for (const step of data.routingSteps) {
-    assert.ok(step.brief, `路由工序 ${step.id} 应提供 brief`);
-    assert.ok(Array.isArray(step.modules) && step.modules.length > 0, `路由工序 ${step.id} 应提供非空 modules`);
-    for (const modId of step.modules) {
-      assert.ok(moduleIds.has(modId), `路由工序 ${step.id} 引用了未知模块 ${modId}`);
+  for (const locale of [data.locales.zh, data.locales.en]) {
+    for (const mod of locale.sandboxModules) {
+      assert.ok(mod.tag && mod.brief, `模块 ${mod.id} 应提供 tag 与 brief`);
+    }
+    const moduleIds = new Set(locale.sandboxModules.map(m => m.id));
+    for (const step of locale.routingSteps) {
+      assert.ok(step.brief, `路由工序 ${step.id} 应提供 brief`);
+      assert.ok(Array.isArray(step.modules) && step.modules.length > 0, `路由工序 ${step.id} 应提供非空 modules`);
+      for (const modId of step.modules) {
+        assert.ok(moduleIds.has(modId), `路由工序 ${step.id} 引用了未知模块 ${modId}`);
+      }
     }
   }
 
@@ -209,11 +262,21 @@ test('docs-site-3：数据包收录 28 篇文档（剔除根 README.md）、17 �
   assert.ok(charDoc.anchors.includes('初始化-1'), '重名标题应按 -1 递增去重');
 });
 
-test('docs-site-4：站点 UI 静态文案与结构元数据遵守 copy-glossary.json（0 禁用词、0 废弃同义词）', async () => {
+test('docs-site-4：站点 UI 静态文案与中英文结构元数据遵守 copy-glossary.json（0 禁用词、0 废弃同义词）', async () => {
   const glossary = JSON.parse(await fs.readFile(glossaryPath, 'utf8'));
   const forbidden = (glossary.forbidden ?? []).filter(Boolean);
   const preferredPairs = Object.entries(glossary.preferred ?? {}).flatMap(([pref, list]) =>
     (Array.isArray(list) ? list : []).filter(Boolean).map(bad => ({bad, pref})),
+  );
+  const buildEnRe = phrase => {
+    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const start = /^[A-Za-z0-9]/.test(phrase) ? '(?<![A-Za-z0-9_-])' : '';
+    const end = /[A-Za-z0-9]$/.test(phrase) ? '(?![A-Za-z0-9_-])' : '';
+    return new RegExp(`${start}${escaped}${end}`, 'i');
+  };
+  const enForbidden = (glossary.en?.forbidden ?? []).filter(Boolean).map(word => ({word, regex: buildEnRe(word)}));
+  const enPreferredPairs = Object.entries(glossary.en?.preferred ?? {}).flatMap(([pref, list]) =>
+    (Array.isArray(list) ? list : []).filter(Boolean).map(bad => ({bad, pref, regex: buildEnRe(bad)})),
   );
 
   const {data} = await collectSiteData(project);
@@ -222,15 +285,16 @@ test('docs-site-4：站点 UI 静态文案与结构元数据遵守 copy-glossary
     await fs.readFile(path.join(project, 'scripts', 'docs-site', 'client-assets.mjs'), 'utf8'),
   ];
 
-  // 提取结构数据中的全部用户可见中文文本（目录路径如 小说/、番外/ 仅作文件系统字面量剥离）
-  const structuredTexts = [
-    ...data.groups.flatMap(g => [g.label, g.shortLabel, g.description]),
-    ...data.routes.flatMap(r => [r.label, r.description]),
-    ...data.sandboxModules.flatMap(m => [m.tag, m.brief, m.boundary, m.summary, m.clientEntry, ...m.docLinks.map(l => l.label)]),
-    ...data.routingSteps.flatMap(s => [s.name, s.brief, s.summary, s.io, s.clientEntry, ...s.docLinks.map(l => l.label)]),
-    ...data.skillBoards.flatMap(b => [b.label, b.description]),
-    ...data.commands.flatMap(c => [c.mode, c.summary]),
-    ...data.skills.flatMap(s => [s.name, s.summary, s.doc.label]),
+  // 提取中文结构数据中的全部用户可见中文文本（目录路径如 小说/、番外/ 仅作文件系统字面量剥离）
+  const zh = data.locales.zh;
+  const structuredTextsZh = [
+    ...zh.groups.flatMap(g => [g.label, g.shortLabel, g.description]),
+    ...zh.routes.flatMap(r => [r.label, r.description]),
+    ...zh.sandboxModules.flatMap(m => [m.tag, m.brief, m.boundary, m.summary, m.clientEntry, ...m.docLinks.map(l => l.label)]),
+    ...zh.routingSteps.flatMap(s => [s.name, s.brief, s.summary, s.io, s.clientEntry, ...s.docLinks.map(l => l.label)]),
+    ...zh.skillBoards.flatMap(b => [b.label, b.description]),
+    ...zh.commands.flatMap(c => [c.mode, c.summary]),
+    ...zh.skills.flatMap(s => [s.name, s.summary, s.doc.label]),
   ];
 
   const sanitize = text => text
@@ -241,14 +305,35 @@ test('docs-site-4：站点 UI 静态文案与结构元数据遵守 copy-glossary
     .replaceAll('《三国演义》', '')
     .replace(/`[^`]*`/g, '');
 
-  for (const label of structuredTexts) {
+  for (const label of structuredTextsZh) {
     if (!/[\u4e00-\u9fff]/.test(label)) continue;
     const cleaned = sanitize(label);
     for (const word of forbidden) {
-      assert.equal(cleaned.includes(word), false, `结构文案命中禁用词「${word}」：${label}`);
+      assert.equal(cleaned.includes(word), false, `中文结构文案命中禁用词「${word}」：${label}`);
     }
     for (const {bad, pref} of preferredPairs) {
-      assert.equal(cleaned.includes(bad), false, `结构文案命中废弃词「${bad}」（应改为「${pref}」）：${label}`);
+      assert.equal(cleaned.includes(bad), false, `中文结构文案命中废弃词「${bad}」（应改为「${pref}」）：${label}`);
+    }
+  }
+
+  // 提取英文结构数据中的全部用户可见英文文本并对照 copy-glossary.json "en"
+  const en = data.locales.en;
+  const structuredTextsEn = [
+    ...en.groups.flatMap(g => [g.label, g.shortLabel, g.description]),
+    ...en.routes.flatMap(r => [r.label, r.description]),
+    ...en.sandboxModules.flatMap(m => [m.tag, m.brief, m.boundary, m.summary, m.clientEntry, ...m.docLinks.map(l => l.label)]),
+    ...en.routingSteps.flatMap(s => [s.name, s.brief, s.summary, s.io, s.clientEntry, ...s.docLinks.map(l => l.label)]),
+    ...en.skillBoards.flatMap(b => [b.label, b.description]),
+    ...en.commands.flatMap(c => [c.mode, c.summary]),
+    ...en.skills.flatMap(s => [s.name, s.summary, s.doc.label]),
+  ];
+  for (const label of structuredTextsEn) {
+    const cleaned = label.replace(/`[^`]*`/g, '');
+    for (const {word, regex} of enForbidden) {
+      assert.equal(regex.test(cleaned), false, `English metadata hit forbidden term "${word}": ${label}`);
+    }
+    for (const {bad, pref, regex} of enPreferredPairs) {
+      assert.equal(regex.test(cleaned), false, `English metadata hit deprecated term "${bad}" (use "${pref}"): ${label}`);
     }
   }
 
@@ -256,13 +341,24 @@ test('docs-site-4：站点 UI 静态文案与结构元数据遵守 copy-glossary
     const lines = src.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (!/[\u4e00-\u9fff]/.test(line) || /^\s*(?:\/\/|\*|\/\*)/.test(line)) continue;
-      const cleaned = sanitize(line);
-      for (const word of forbidden) {
-        assert.equal(cleaned.includes(word), false, `UI 模板第 ${i + 1} 行命中禁用词「${word}」：${line.trim()}`);
+      if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) continue;
+      if (/[\u4e00-\u9fff]/.test(line)) {
+        const cleaned = sanitize(line);
+        for (const word of forbidden) {
+          assert.equal(cleaned.includes(word), false, `UI 模板第 ${i + 1} 行命中禁用词「${word}」：${line.trim()}`);
+        }
+        for (const {bad, pref} of preferredPairs) {
+          assert.equal(cleaned.includes(bad), false, `UI 模板第 ${i + 1} 行命中废弃词「${bad}」（应改为「${pref}」）：${line.trim()}`);
+        }
       }
-      for (const {bad, pref} of preferredPairs) {
-        assert.equal(cleaned.includes(bad), false, `UI 模板第 ${i + 1} 行命中废弃词「${bad}」（应改为「${pref}」）：${line.trim()}`);
+      for (const m of line.matchAll(/'([^'\n]*[A-Za-z][^'\n]*)'/g)) {
+        const literal = m[1];
+        for (const {word, regex} of enForbidden) {
+          assert.equal(regex.test(literal), false, `UI 源码第 ${i + 1} 行命中英文禁用词 "${word}": ${literal}`);
+        }
+        for (const {bad, pref, regex} of enPreferredPairs) {
+          assert.equal(regex.test(literal), false, `UI 源码第 ${i + 1} 行命中英文废弃词 "${bad}" (use "${pref}"): ${literal}`);
+        }
       }
     }
   }
@@ -346,6 +442,17 @@ test('docs-site-6：精密测绘网格风模板、双态主题架构、无星图
   // Safari 对话框背景点击回退与旧 #view=atlas 兼容映射
   assert.match(siteAppJs, /closedBy['"]?\s+in\s+HTMLDialogElement\.prototype/);
   assert.match(siteAppJs, /viewParam === 'sandbox' \|\| viewParam === 'atlas'/);
+
+  // 顶栏 EN / 中文 切换器与向后兼容 #doc=docs/... 中文路由契约
+  assert.ok(indexHtml.includes('id="lang-toggle-btn"'), '顶栏应包含语言切换按钮 #lang-toggle-btn');
+  assert.ok(indexHtml.includes('data-lang-opt="en"') && indexHtml.includes('data-lang-opt="zh"'), '语言切换按钮应展示 EN / 中文 选项');
+  assert.ok(siteAppJs.includes("LANG_STORAGE_KEY = 'ygg-docs-lang'"), '应持久化语言偏好到 localStorage("ygg-docs-lang")');
+  assert.match(siteAppJs, /if \(inZh && !inEn\) return 'zh';/, '仅属于中文的 #doc=docs/... 外链必须自动切至中文视图');
+  assert.match(siteAppJs, /if \(inEn && !inZh\) return 'en';/, '仅属于英文的 #doc=docs/en/... 外链必须自动切至英文视图');
+  assert.ok(siteAppJs.includes("doc.id === 'docs/en/README.md'"), '英文首页应复用像素粒子世界树题头与三列入口卡片');
+  assert.ok(siteAppJs.includes('DOC_PAIRS[state.docId]'), '阅读模式切换语言应通过 docPairs 原位跳转对应篇章');
+  assert.match(siteCss, /\.lang-toggle\s*\{/);
+  assert.match(siteCss, /html\[lang="en"\]\s+\.dir-table\s+td\.dir-skills::before/);
 
   // 精修样张关键结构契约：去 DOCS 标签、去伪缩写、去嵌套顶条与卡片墙、4 列横线名录与像素世界树题头
   assert.equal(indexHtml.includes('brand-tag'), false);

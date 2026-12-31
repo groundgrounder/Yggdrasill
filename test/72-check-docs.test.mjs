@@ -30,7 +30,7 @@ async function runCli(args, cwd = project) {
 test('docs-1：当前仓库全量文档门禁通过且统计规模符合预期', async () => {
   const result = await checkDocs(project);
   assert.deepEqual(result.errors, []);
-  assert.equal(result.files.length, 45, `应扫描 45 份文档，实际 ${result.files.length}`);
+  assert.equal(result.files.length, 57, `应扫描 57 份文档，实际 ${result.files.length}`);
   assert.ok(result.linkCount > 90, `相对链接数应大于 90，实际 ${result.linkCount}`);
   assert.ok(result.anchorCount > 25, `锚点数应大于 25，实际 ${result.anchorCount}`);
 
@@ -283,6 +283,30 @@ test('docs-9：英文文档启用 copy-glossary.json en 词表、标题句号/�
       '',
     ].join('\n'),
     'README.zh-CN.md': '# 首页\n\n这里是中文说明，不触发英文规则。\n',
+    'client/README.md': [
+      '<p align="right"><sub><b>English</b> · <a href="README.zh-CN.md">简体中文</a></sub></p>',
+      '',
+      '# Client',
+      '',
+      'A seamless desktop IDE for a world book!',
+      '',
+    ].join('\n'),
+    'client/README.zh-CN.md': '# 客户端\n\n这里是中文说明，不触发英文规则。\n',
+    'client/DESIGN.en.md': [
+      '# Design.',
+      '',
+      'Avoid revolutionary text norms here.',
+      '',
+    ].join('\n'),
+    'presets/README.md': [
+      '<p align="right"><sub><b>English</b> · <a href="README.zh-CN.md">简体中文</a></sub></p>',
+      '',
+      '# Preset!',
+      '',
+      'Keep `主提示：叙述者` intact, avoid seamless copy.',
+      '',
+    ].join('\n'),
+    'presets/README.zh-CN.md': '# 预设说明\n\n这里是中文说明，不触发英文规则。\n',
     'docs/en/guide.md': [
       '# Bad heading.',
       '',
@@ -320,6 +344,13 @@ test('docs-9：英文文档启用 copy-glossary.json en 词表、标题句号/�
       ['glossary-preferred', 'README.md', 5],
       ['glossary-preferred', 'README.md', 5],
       ['glossary-forbidden', 'README.md', 5],
+      ['format-punctuation', 'client/DESIGN.en.md', 1],
+      ['glossary-preferred', 'client/DESIGN.en.md', 3],
+      ['glossary-forbidden', 'client/DESIGN.en.md', 3],
+      ['glossary-preferred', 'client/README.md', 5],
+      ['glossary-preferred', 'client/README.md', 5],
+      ['glossary-forbidden', 'client/README.md', 5],
+      ['format-punctuation', 'client/README.md', 5],
       ['glossary-forbidden', 'docs/en/glossary.md', 8],
       ['format-punctuation', 'docs/en/guide.md', 1],
       ['format-punctuation', 'docs/en/guide.md', 3],
@@ -328,6 +359,9 @@ test('docs-9：英文文档启用 copy-glossary.json en 词表、标题句号/�
       ['format-punctuation', 'docs/en/guide.md', 5],
       ['format-punctuation', 'docs/en/guide.md', 14],
       ['format-punctuation', 'docs/en/guide.md', 14],
+      ['format-punctuation', 'presets/README.md', 3],
+      ['format-punctuation', 'presets/README.md', 3],
+      ['glossary-forbidden', 'presets/README.md', 5],
     ],
   );
 });

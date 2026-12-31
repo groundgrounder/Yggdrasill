@@ -7,12 +7,16 @@ on:
       - main
     paths:
       - "README.md"
+      - "README.zh-CN.md"
       - "CHANGELOG.md"
       - "docs/**"
       - "client/README.md"
+      - "client/README.zh-CN.md"
       - "client/DESIGN.md"
+      - "client/DESIGN.en.md"
       - "client/skills-lock.json"
       - "presets/README.md"
+      - "presets/README.zh-CN.md"
       - "scripts/check-docs.mjs"
       - "scripts/generate-doc-diagrams.mjs"
       - "scripts/build-docs-site.mjs"

@@ -75,15 +75,33 @@ const DEFAULT_REPO_URL = 'https://github.com/groundgrounder/Yggdrasill';
 const SPEC_DIAGRAMS = {
   'media/vis-flywheel-light.svg': {
     tag: '作品目录分工与写作、扮演双工作流联动（SillyTavern 角色卡导出为可选扩展）',
+    linkLabel: '在架构沙盘中查看 →',
     target: '#view=sandbox&sub=workspace&focus=worldbook',
   },
   'media/vis-routing-light.svg': {
     tag: '单轮防剧透路由五道工序与三级创作规范继承顺序',
+    linkLabel: '在架构沙盘中查看 →',
     target: '#view=sandbox&sub=workspace&step=seal',
   },
   'media/vis-layers-light.svg': {
     tag: '第 0–5 层世界书构筑审树门禁与三级局部修订范围',
+    linkLabel: '在架构沙盘中查看 →',
     target: '#view=sandbox&sub=matrix',
+  },
+  'media/vis-flywheel-en-light.svg': {
+    tag: 'Project directory layout and dual Writing and Roleplay workflows (SillyTavern export is optional)',
+    linkLabel: 'View in Architecture Sandbox →',
+    target: '#lang=en&view=sandbox&sub=workspace&focus=worldbook',
+  },
+  'media/vis-routing-en-light.svg': {
+    tag: 'Five-step single-turn spoiler-free routing pipeline and three-level guideline inheritance',
+    linkLabel: 'View in Architecture Sandbox →',
+    target: '#lang=en&view=sandbox&sub=workspace&step=seal',
+  },
+  'media/vis-layers-en-light.svg': {
+    tag: 'Layers 0–5 Worldbook authoring tree gate and three-tier scoped revision boundaries',
+    linkLabel: 'View in Architecture Sandbox →',
+    target: '#lang=en&view=sandbox&sub=matrix',
   },
 };
 
@@ -187,6 +205,24 @@ function countIndent(line) {
  * @param {Map<string, string>} ctx.fileMap Map of repo non-md file path -> built relative path (e.g. "files/LICENSE")
  */
 export function renderMarkdownDoc(docId, source, ctx) {
+  const isEn = ctx.docLang === 'en';
+  const ui = isEn
+    ? {
+      copy: 'Copy',
+      copyAria: 'Copy code',
+      detailsDefault: 'Details',
+      jumpTo: text => `Jump to ${text}`,
+      dataTable: 'Data table',
+      langNavAria: 'Language',
+    }
+    : {
+      copy: '复制',
+      copyAria: '复制代码',
+      detailsDefault: '展开详情',
+      jumpTo: text => `跳转至 ${text}`,
+      dataTable: '数据表',
+      langNavAria: '语言切换',
+    };
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
   const seenAnchors = new Map();
   const usedAnchors = new Set();
@@ -258,15 +294,14 @@ export function renderMarkdownDoc(docId, source, ctx) {
       resolvedLinks.push({raw: cleaned, from: docId, to: targetPath, anchor: decodedAnchor, kind: 'doc'});
       return {kind: 'doc', docId: targetPath, anchor: decodedAnchor, href: makeDocHash(targetPath, decodedAnchor)};
     }
-    // Root README.md is intentionally excluded from the docs site; route references back to GitHub.
+    // Root README.md and README.zh-CN.md stay on GitHub, outside the docs site.
     if (targetPath === 'README.md') {
       const repoUrl = ctx.repoUrl || DEFAULT_REPO_URL;
       const href = decodedAnchor ? `${repoUrl}#${decodedAnchor}` : repoUrl;
       resolvedLinks.push({raw: cleaned, from: docId, to: href, anchor: '', kind: 'external'});
       return {kind: 'external', href};
     }
-    // README.zh-CN.md and docs/en/** remain outside the docs site until Wave 4; route to GitHub blob URLs.
-    if (targetPath === 'README.zh-CN.md' || targetPath.startsWith('docs/en/')) {
+    if (targetPath === 'README.zh-CN.md') {
       const repoUrl = ctx.repoUrl || DEFAULT_REPO_URL;
       const href = decodedAnchor
         ? `${repoUrl}/blob/main/${targetPath}#${decodedAnchor}`
@@ -350,7 +385,7 @@ export function renderMarkdownDoc(docId, source, ctx) {
         pictureHtml,
         '<figcaption class="spec-foot">',
         `<span>${escapeHtml(specDiagram.tag)}</span>`,
-        `<a href="${escapeAttr(specDiagram.target)}">在架构沙盘中查看 →</a>`,
+        `<a href="${escapeAttr(specDiagram.target)}">${escapeHtml(specDiagram.linkLabel)}</a>`,
         '</figcaption>',
         '</figure>',
       ].join('');
@@ -532,7 +567,7 @@ export function renderMarkdownDoc(docId, source, ctx) {
       `<div class="code-block" data-lang="${escapeAttr(safeLang)}">`,
       '<div class="code-block-bar">',
       `<span class="code-lang">${escapeHtml(safeLang)}</span>`,
-      '<button type="button" class="code-copy" data-copy-code aria-label="复制代码">复制</button>',
+      `<button type="button" class="code-copy" data-copy-code aria-label="${escapeAttr(ui.copyAria)}">${escapeHtml(ui.copy)}</button>`,
       '</div>',
       `<pre><code class="lang-${escapeAttr(safeLang)}">${escapeHtml(codeText)}</code></pre>`,
       '</div>',
@@ -599,11 +634,11 @@ export function renderMarkdownDoc(docId, source, ctx) {
           i += 1;
         }
         const innerHtml = renderBlocks(innerLines, startLineOffset);
-        html.push(`<details class="doc-details"><summary>${summaryHtml || '展开详情'}</summary><div class="doc-details-body">${innerHtml}</div></details>`);
+        html.push(`<details class="doc-details"><summary>${summaryHtml || escapeHtml(ui.detailsDefault)}</summary><div class="doc-details-body">${innerHtml}</div></details>`);
         continue;
       }
 
-      // Raw HTML <p align="center">...</p> block (handles README hero & 3-card row)
+      // Raw HTML <p align="center">...</p> or right-aligned language switcher block
       if (/^<p\b[^>]*>/i.test(trimmed)) {
         const blockBuf = [trimmed];
         while (i + 1 < blockLines.length && !/<\/p>\s*$/i.test(blockBuf[blockBuf.length - 1])) {
@@ -612,6 +647,31 @@ export function renderMarkdownDoc(docId, source, ctx) {
         }
         i += 1;
         const rawHtml = blockBuf.join('\n');
+        const langSwitchMatch = rawHtml.match(/^<p\s+align=["']right["']>\s*<sub>([\s\S]*?)<\/sub>\s*<\/p>\s*$/i);
+        if (langSwitchMatch) {
+          const parts = [];
+          const tokenRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>|<b>([\s\S]*?)<\/b>/gi;
+          for (const tm of langSwitchMatch[1].matchAll(tokenRe)) {
+            if (tm[1] !== undefined) {
+              const target = resolveLinkTarget(tm[1]);
+              const label = stripHtmlTags(tm[2]);
+              if (target.kind === 'doc') {
+                const anchorAttr = target.anchor ? ` data-doc-anchor="${escapeAttr(target.anchor)}"` : '';
+                parts.push(`<a class="doc-link" href="${escapeAttr(target.href)}" data-doc-link="${escapeAttr(target.docId)}"${anchorAttr}>${escapeHtml(label)}</a>`);
+              } else if (target.kind === 'external') {
+                parts.push(`<a class="ext-link" href="${escapeAttr(target.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`);
+              } else {
+                parts.push(`<a class="doc-link" href="${escapeAttr(target.href)}">${escapeHtml(label)}</a>`);
+              }
+            } else if (tm[3] !== undefined) {
+              parts.push(`<span class="doc-lang-current" aria-current="true">${escapeHtml(stripHtmlTags(tm[3]))}</span>`);
+            }
+          }
+          if (parts.length > 0) {
+            html.push(`<nav class="doc-lang-switcher" aria-label="${escapeAttr(ui.langNavAria)}">${parts.join('<span class="doc-lang-sep" aria-hidden="true">·</span>')}</nav>`);
+            continue;
+          }
+        }
         const linkedPictures = [...rawHtml.matchAll(/<a\b[^>]*href\s*=\s*"([^"]*)"[^>]*>\s*(<picture\b[\s\S]*?<\/picture>)\s*<\/a>/gi)];
         if (linkedPictures.length >= 2) {
           const cards = linkedPictures.map(m => renderPictureHtml(m[2], m[1])).join('');
@@ -652,7 +712,7 @@ export function renderMarkdownDoc(docId, source, ctx) {
         plainChunks.push(text);
         const anchorHref = makeDocHash(docId, slug);
         const anchorBtn = level >= 2
-          ? `<a class="heading-anchor" href="${escapeAttr(anchorHref)}" data-doc-link="${escapeAttr(docId)}" data-doc-anchor="${escapeAttr(slug)}" aria-label="跳转至 ${escapeAttr(text)}">#</a>`
+          ? `<a class="heading-anchor" href="${escapeAttr(anchorHref)}" data-doc-link="${escapeAttr(docId)}" data-doc-anchor="${escapeAttr(slug)}" aria-label="${escapeAttr(ui.jumpTo(text))}">#</a>`
           : '';
         html.push(`<h${level} id="${escapeAttr(slug)}" data-heading-slug="${escapeAttr(slug)}">${renderInline(rawTitle)}${anchorBtn}</h${level}>`);
         i += 1;
@@ -704,7 +764,7 @@ export function renderMarkdownDoc(docId, source, ctx) {
           }).join('');
           return `<tr>${tds}</tr>`;
         }).join('');
-        html.push(`<div class="table-wrapper" tabindex="0" role="region" aria-label="数据表"><table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`);
+        html.push(`<div class="table-wrapper" tabindex="0" role="region" aria-label="${escapeAttr(ui.dataTable)}"><table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`);
         continue;
       }
 
@@ -864,8 +924,16 @@ export function renderMarkdownDoc(docId, source, ctx) {
   let summary = rawSummary;
   if (rawSummary.length > 150) {
     const cut = rawSummary.slice(0, 150);
-    const punct = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('；'));
-    summary = punct >= 50 ? cut.slice(0, punct + 1) : `${cut.trim()}…`;
+    const punct = isEn
+      ? Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '))
+      : Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('；'));
+    if (punct >= 50) {
+      summary = cut.slice(0, punct + 1).trim();
+    } else if (isEn && cut.lastIndexOf(' ') >= 50) {
+      summary = `${cut.slice(0, cut.lastIndexOf(' ')).trim()}…`;
+    } else {
+      summary = `${cut.trim()}…`;
+    }
   }
 
   // Build section index chunks for search precision

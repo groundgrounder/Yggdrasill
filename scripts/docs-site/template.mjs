@@ -43,7 +43,7 @@ try {
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
-<a class="skip-link" href="#main-content">跳至正文</a>
+<a class="skip-link" id="skip-link" href="#main-content">跳至正文</a>
 
 <header class="topbar" role="banner">
   <div class="topbar-brand">
@@ -57,23 +57,28 @@ try {
   </div>
 
   <div class="topbar-mid">
-    <nav class="grid-tabs" aria-label="主视图">
-      <button type="button" class="grid-tab" data-mode="read" aria-pressed="true">文档阅读</button>
-      <button type="button" class="grid-tab" data-mode="sandbox" aria-pressed="false">架构沙盘</button>
+    <nav class="grid-tabs" id="primary-tabs" aria-label="主视图">
+      <button type="button" class="grid-tab" id="tab-mode-read" data-mode="read" aria-pressed="true">文档阅读</button>
+      <button type="button" class="grid-tab" id="tab-mode-sandbox" data-mode="sandbox" aria-pressed="false">架构沙盘</button>
     </nav>
     <span class="mono ver-badge">${versionBadge}</span>
   </div>
 
   <div class="topbar-right">
     <button type="button" id="search-open-btn" class="search-line" aria-label="搜索文档">
-      <span class="search-line-lead">${ICON_SEARCH}<span class="search-line-text">搜索…</span></span>
+      <span class="search-line-lead">${ICON_SEARCH}<span class="search-line-text" id="search-line-text">搜索…</span></span>
       <kbd class="mono search-kbd" id="search-kbd">⌘K</kbd>
+    </button>
+    <button type="button" id="lang-toggle-btn" class="lang-toggle" aria-label="Switch to English" title="Switch to English">
+      <span class="lang-opt" data-lang-opt="en">EN</span>
+      <span class="lang-sep" aria-hidden="true">/</span>
+      <span class="lang-opt" data-lang-opt="zh" data-active="true">中文</span>
     </button>
     <button type="button" id="theme-toggle-btn" class="ghost-icon" aria-label="切换明暗主题" title="切换明暗主题">
       ${ICON_MOON}
       ${ICON_SUN}
     </button>
-    <a class="ghost-icon repo-link" href="${repoUrl}" target="_blank" rel="noopener noreferrer" title="代码仓库" aria-label="代码仓库">
+    <a class="ghost-icon repo-link" id="repo-link" href="${repoUrl}" target="_blank" rel="noopener noreferrer" title="代码仓库" aria-label="代码仓库">
       ${ICON_REPO}
     </a>
   </div>
@@ -86,7 +91,7 @@ try {
       <article class="article" id="read-article">
         <nav class="doc-breadcrumb" id="doc-breadcrumb" aria-label="当前位置" hidden></nav>
         <details class="doc-details doc-inline-toc" id="doc-inline-toc" hidden>
-          <summary>本页目录</summary>
+          <summary id="inline-toc-summary">本页目录</summary>
           <div class="doc-details-body doc-inline-toc-body" id="doc-inline-toc-body"></div>
         </details>
         <div class="doc-prose" id="doc-prose"></div>
@@ -98,7 +103,7 @@ try {
     </div>
     <aside class="col-toc" id="read-outline" aria-label="本页目录">
       <div class="toc-sticky">
-        <p class="toc-head">本页目录</p>
+        <p class="toc-head" id="toc-head">本页目录</p>
         <nav id="outline-toc" class="outline-toc" aria-label="本页章节"></nav>
       </div>
     </aside>
@@ -106,7 +111,7 @@ try {
 
   <section id="sandbox-view" class="grid-sandbox" aria-label="架构沙盘" hidden>
     <div class="sandbox-subbar">
-      <div class="sandbox-tablist" role="tablist" aria-label="沙盘视图">
+      <div class="sandbox-tablist" id="sandbox-tablist" role="tablist" aria-label="沙盘视图">
         <button type="button" role="tab" class="subtab-btn" id="tab-workspace" data-subview="workspace" aria-selected="true">作品与路由</button>
         <button type="button" role="tab" class="subtab-btn" id="tab-matrix" data-subview="matrix" aria-selected="false">命令与技能</button>
       </div>
@@ -132,10 +137,10 @@ try {
             <table class="dir-table" aria-labelledby="matrix-cmd-heading">
               <thead>
                 <tr>
-                  <th scope="col">命令</th>
-                  <th scope="col">职责说明</th>
-                  <th scope="col">关联技能</th>
-                  <th scope="col">参考</th>
+                  <th scope="col" id="th-cmd-name">命令</th>
+                  <th scope="col" id="th-cmd-desc">职责说明</th>
+                  <th scope="col" id="th-cmd-skills">关联技能</th>
+                  <th scope="col" id="th-cmd-ref">参考</th>
                 </tr>
               </thead>
               <tbody id="matrix-commands"></tbody>
@@ -148,10 +153,10 @@ try {
             <table class="dir-table dir-table-skills" aria-labelledby="matrix-skill-heading">
               <thead>
                 <tr>
-                  <th scope="col">技能</th>
-                  <th scope="col">职责说明</th>
-                  <th scope="col">关联命令</th>
-                  <th scope="col">入口</th>
+                  <th scope="col" id="th-skill-name">技能</th>
+                  <th scope="col" id="th-skill-desc">职责说明</th>
+                  <th scope="col" id="th-skill-cmds">关联命令</th>
+                  <th scope="col" id="th-skill-entry">入口</th>
                 </tr>
               </thead>
               <tbody id="matrix-skills"></tbody>
@@ -172,7 +177,7 @@ try {
       <button type="button" id="search-close-btn" class="ghost-icon search-close-btn" aria-label="关闭搜索">${ICON_CLOSE}</button>
     </div>
     <div class="search-results" id="search-results" role="listbox" aria-label="搜索结果"></div>
-    <div class="search-footer mono">
+    <div class="search-footer mono" id="search-footer">
       <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
       <span><kbd>Enter</kbd> 打开</span>
       <span><kbd>Esc</kbd> 关闭</span>
@@ -184,7 +189,7 @@ try {
   <div class="drawer-scroller">
     <div class="drawer-sheet">
       <div class="drawer-head">
-        <span class="drawer-title">文档目录</span>
+        <span class="drawer-title" id="drawer-title">文档目录</span>
         <button type="button" id="nav-drawer-close" class="ghost-icon" aria-label="关闭目录" autofocus>${ICON_CLOSE}</button>
       </div>
       <nav id="drawer-nav-body" class="drawer-nav-body" aria-label="移动章节导航"></nav>

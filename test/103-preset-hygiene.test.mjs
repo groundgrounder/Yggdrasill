@@ -3,6 +3,7 @@ import {slugifyHeading} from '../scripts/check-docs.mjs';
 
 const PRESET_PATH = path.join(project, 'presets', 'yggdrasill.json');
 const PRESET_README_PATH = path.join(project, 'presets', 'README.md');
+const PRESET_README_ZH_PATH = path.join(project, 'presets', 'README.zh-CN.md');
 
 const STANDARD_MARKERS = [
   'worldInfoBefore',
@@ -561,29 +562,38 @@ test('YG-PRESET-03-3：新增「多人场面调度」「去总结升华」与强
   assert.match(thinking.content, /正文只输出纯故事内容/u, 'ygg-thinking-guide 应保证正文只输出纯故事内容');
 });
 
-test('YG-PRESET-03-4：presets/README.md 零断链、零禁用词/隐私泄露且与 ygg-readme 口径一致', async () => {
+test('YG-PRESET-03-4：presets/README.md 与 presets/README.zh-CN.md 双语零断链、零禁用词/隐私泄露且与 ygg-readme 口径一致', async () => {
   const {raw: presetRaw, data} = await loadPreset();
-  const readme = await fs.readFile(PRESET_README_PATH, 'utf8');
-  const lines = readme.split(/\r?\n/);
+  const readmeZh = await fs.readFile(PRESET_README_ZH_PATH, 'utf8');
+  const readmeEn = await fs.readFile(PRESET_README_PATH, 'utf8');
+  const linesZh = readmeZh.split(/\r?\n/);
+  const linesEn = readmeEn.split(/\r?\n/);
 
-  assert.ok(lines.length >= 40 && lines.length <= 120, `presets/README.md 应简明易读，实际 ${lines.length} 行`);
-  assert.match(readme, /可选对话补全预设/u, 'presets/README.md 应标明可选对话补全预设定位');
-  assert.match(readme, /7 条核心/u, 'presets/README.md 应写明默认 7 条核心模块');
+  assert.ok(linesZh.length >= 40 && linesZh.length <= 120, `presets/README.zh-CN.md 应简明易读，实际 ${linesZh.length} 行`);
+  assert.ok(linesEn.length >= 40 && linesEn.length <= 120, `presets/README.md 应简明易读，实际 ${linesEn.length} 行`);
+  assert.match(readmeZh, /可选对话补全预设/u, 'presets/README.zh-CN.md 应标明可选对话补全预设定位');
+  assert.match(readmeZh, /7 条核心/u, 'presets/README.zh-CN.md 应写明默认 7 条核心模块');
+  assert.match(readmeEn, /optional Chat Completion preset/u, 'presets/README.md 应标明 optional Chat Completion preset 定位');
+  assert.match(readmeEn, /7 core prompts/u, 'presets/README.md 应写明 7 core prompts');
 
   const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));
   for (const id of DEFAULT_ENABLED_CUSTOM) {
     const name = promptMap.get(id).name;
-    assert.ok(readme.includes(name), `presets/README.md 应包含默认核心模块名「${name}」`);
+    assert.ok(readmeZh.includes(name), `presets/README.zh-CN.md 应包含默认核心模块名「${name}」`);
+    assert.ok(readmeEn.includes(name), `presets/README.md 应保留真实核心模块字面量「${name}」`);
   }
   for (const token of ['剧情导向：紧跟剧情', '剧情导向：自由探索', '顺接玩家动作', '纯享主线', '自由沙盒', '群像细写', '后台独立记账']) {
-    assert.ok(readme.includes(token), `presets/README.md 应涵盖「${token}」`);
+    assert.ok(readmeZh.includes(token), `presets/README.zh-CN.md 应涵盖「${token}」`);
   }
   for (const token of ['squash_system_messages', '提示词后处理', '半严格（无工具）', '合并连续角色', '开始本局', '封卷', '防标记', '越狱混淆']) {
-    assert.ok(readme.includes(token), `presets/README.md 应涵盖渠道兼容与排障提示「${token}」`);
+    assert.ok(readmeZh.includes(token), `presets/README.zh-CN.md 应涵盖渠道兼容与排障提示「${token}」`);
+  }
+  for (const token of ['squash_system_messages', '说明（保持关闭）', '剧情导向：紧跟剧情', '剧情导向：自由探索', '顺接玩家动作', '后台独立记账']) {
+    assert.ok(readmeEn.includes(token), `presets/README.md 应涵盖「${token}」`);
   }
 
   for (const term of ['原著', '完整检查', '孤立事件']) {
-    assert.equal(readme.includes(term), false, `presets/README.md 不得包含禁用术语「${term}」`);
+    assert.equal(readmeZh.includes(term), false, `presets/README.zh-CN.md 不得包含禁用术语「${term}」`);
   }
   const privacyPatterns = [
     new RegExp(['', 'home', ''].join('/'), 'u'),
@@ -591,30 +601,39 @@ test('YG-PRESET-03-4：presets/README.md 零断链、零禁用词/隐私泄露�
     new RegExp('[A-Za-z]:\\\\' + 'Users', 'iu'),
     new RegExp(['sync', 'L'].join(''), 'u'),
   ];
-  for (const [label, content] of [['presets/README.md', readme], ['presets/yggdrasill.json', presetRaw]]) {
+  for (const [label, content] of [
+    ['presets/README.md', readmeEn],
+    ['presets/README.zh-CN.md', readmeZh],
+    ['presets/yggdrasill.json', presetRaw],
+  ]) {
     for (const pattern of privacyPatterns) {
       assert.doesNotMatch(content, pattern, `${label} 不得泄露宿主机或私有路径 ${pattern}`);
     }
   }
 
-  const linkLineText = readme.replace(/```[\s\S]*?```/gu, '');
-  const relativeLinks = [];
-  for (const match of linkLineText.matchAll(/!?\[[^\]]*\]\(([^)\r\n]+)\)/g)) {
-    const cleaned = match[1].trim().replace(/^<(.+)>$/, '$1').replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, '').trim();
-    if (!cleaned || /^(?:https?:|mailto:|tel:|data:|javascript:)/i.test(cleaned)) continue;
-    relativeLinks.push(cleaned);
-    const hashIdx = cleaned.indexOf('#');
-    const rawFile = hashIdx === -1 ? cleaned : cleaned.slice(0, hashIdx);
-    const rawAnchor = hashIdx === -1 ? '' : cleaned.slice(hashIdx + 1);
-    const targetAbs = rawFile ? path.resolve(path.dirname(PRESET_README_PATH), decodeURIComponent(rawFile)) : PRESET_README_PATH;
-    const stat = await fs.stat(targetAbs);
-    assert.ok(stat.isFile(), `presets/README.md 相对链接目标不存在：${cleaned}`);
-    if (hashIdx !== -1 && targetAbs.toLowerCase().endsWith('.md')) {
-      const targetText = await fs.readFile(targetAbs, 'utf8');
-      const anchors = collectMarkdownAnchors(targetText);
-      const decodedAnchor = decodeURIComponent(rawAnchor);
-      assert.ok(anchors.has(decodedAnchor), `presets/README.md 锚点不存在：${cleaned}`);
+  for (const [filePath, label, content] of [
+    [PRESET_README_ZH_PATH, 'presets/README.zh-CN.md', readmeZh],
+    [PRESET_README_PATH, 'presets/README.md', readmeEn],
+  ]) {
+    const linkLineText = content.replace(/```[\s\S]*?```/gu, '');
+    const relativeLinks = [];
+    for (const match of linkLineText.matchAll(/!?\[[^\]]*\]\(([^)\r\n]+)\)/g)) {
+      const cleaned = match[1].trim().replace(/^<(.+)>$/, '$1').replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, '').trim();
+      if (!cleaned || /^(?:https?:|mailto:|tel:|data:|javascript:)/i.test(cleaned)) continue;
+      relativeLinks.push(cleaned);
+      const hashIdx = cleaned.indexOf('#');
+      const rawFile = hashIdx === -1 ? cleaned : cleaned.slice(0, hashIdx);
+      const rawAnchor = hashIdx === -1 ? '' : cleaned.slice(hashIdx + 1);
+      const targetAbs = rawFile ? path.resolve(path.dirname(filePath), decodeURIComponent(rawFile)) : filePath;
+      const stat = await fs.stat(targetAbs);
+      assert.ok(stat.isFile(), `${label} 相对链接目标不存在：${cleaned}`);
+      if (hashIdx !== -1 && targetAbs.toLowerCase().endsWith('.md')) {
+        const targetText = await fs.readFile(targetAbs, 'utf8');
+        const anchors = collectMarkdownAnchors(targetText);
+        const decodedAnchor = decodeURIComponent(rawAnchor);
+        assert.ok(anchors.has(decodedAnchor), `${label} 锚点不存在：${cleaned}`);
+      }
     }
+    assert.ok(relativeLinks.length >= 3, `${label} 应包含标准相对路径链接`);
   }
-  assert.ok(relativeLinks.length >= 3, 'presets/README.md 应包含标准相对路径链接');
 });
