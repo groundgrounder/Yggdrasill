@@ -1,4 +1,13 @@
 // 零 node:* 纯 JS 创作规范多预设池、三级继承解析与结尾行动选项剥离内核。
+import {
+  denormalizeGuidelinesConfigToEnglish,
+  denormalizeGuidelinesMetaToEnglish,
+  GUIDELINES_META_KEY_MAP,
+  GUIDELINES_SUBDIR_EN_TO_ZH,
+  GUIDELINES_SUBDIR_ZH_TO_EN,
+  normalizeGuidelinesConfig,
+  normalizeGuidelinesMeta,
+} from './schema-i18n.mjs';
 import {codepointCompare, freeze, has, isMap, isText} from './utils.mjs';
 import {parseYaml, stringifyYaml} from './yaml.mjs';
 
@@ -15,11 +24,16 @@ const CATEGORY_ALIASES = new Map([
   ['text_norms', '文本规范'],
   ['textnorms', '文本规范'],
   ['norms', '文本规范'],
+  ['rules', '文本规范'],
+  ['rule', '文本规范'],
+  ['writing_rules', '文本规范'],
+  ['writing-rules', '文本规范'],
   ['文风', '文风'],
   ['style', '文风'],
   ['styles', '文风'],
   ['旁白', '旁白'],
   ['narrator', '旁白'],
+  ['narrators', '旁白'],
   ['narrator-persona', '旁白'],
   ['narratorpersona', '旁白'],
 ]);
@@ -30,6 +44,7 @@ const RESERVED_PRESET_LOWER = new Set([
   'inherit',
   '跟随作品默认',
   '不限定',
+  'unrestricted',
   'builtin',
   '内置默认',
   'none',
@@ -42,7 +57,7 @@ const CATEGORY_META_KEYS = freeze({
   旁白: freeze(['称呼', '身份', '性格立场', '口吻']),
 });
 
-const CONFIG_KEYS = new Set(['文本规范', '文风']);
+const CONFIG_KEYS = new Set(['文本规范', '文风', '旁白']);
 const WINDOWS_RESERVED_RE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\s*\.|$)/iu;
 const INVALID_NAME_CHAR_RE = /[<>:"/\\|?*\u0000-\u001f\u007f]/u;
 const DIVIDER_LINE_RE = /^[ \t]*([-*_])\1{2,}[ \t]*$/u;
@@ -413,12 +428,26 @@ export function normalizeStyleBindingValue(raw, {allowFollow = false} = {}) {
   const trimmed = raw.trim();
   if (!trimmed) throw normsError('文风绑定值不能为空');
   const lower = trimmed.toLowerCase();
-  if (lower === '不限定' || lower === 'off' || lower === 'none') return '不限定';
+  if (lower === '不限定' || lower === 'unrestricted' || lower === 'off' || lower === 'none') return '不限定';
   if (lower === '跟随作品默认' || lower === 'inherit' || lower === 'follow') {
     if (allowFollow) return '跟随作品默认';
     throw normsError('作品级 规范/配置.yaml 中「文风」不能设为「跟随作品默认」');
   }
   return validatePresetName(trimmed, {allowReserved: false, label: '文风预设名'});
+}
+
+export function normalizeNarratorBindingValue(raw, {allowFollow = false} = {}) {
+  if (raw === undefined || raw === null) return allowFollow ? '跟随作品默认' : '关闭';
+  if (typeof raw !== 'string') throw normsError('旁白绑定值须为字符串');
+  const trimmed = raw.trim();
+  if (!trimmed) throw normsError('旁白绑定值不能为空');
+  const lower = trimmed.toLowerCase();
+  if (lower === '关闭' || lower === 'off' || lower === 'none') return '关闭';
+  if (lower === '跟随作品默认' || lower === 'inherit' || lower === 'follow') {
+    if (allowFollow) return '跟随作品默认';
+    throw normsError('作品级 guidelines/config.yaml 中「旁白」不能设为「跟随作品默认」');
+  }
+  return validatePresetName(trimmed, {allowReserved: false, label: '旁白预设名'});
 }
 
 export function parseNormsConfig(yamlText, label = '规范/配置.yaml') {
@@ -434,25 +463,41 @@ export function parseNormsConfig(yamlText, label = '规范/配置.yaml') {
   }
   if (parsed === null || parsed === undefined) return {...DEFAULT_NORMS_CONFIG};
   if (!isMap(parsed)) throw normsError(`${label} 根节点须为 YAML 映射`);
-  for (const key of Object.keys(parsed)) {
+  const norm = normalizeGuidelinesConfig(parsed, label);
+  if (norm.issues.length) {
+    throw normsError(norm.issues.map(item => `${item.规则}：${item.说明}`).join('；'));
+  }
+  const value = norm.value;
+  for (const key of Object.keys(value)) {
     if (!CONFIG_KEYS.has(key)) throw normsError(`${label} 含未知顶层键：${key}`);
   }
-  return {
-    文本规范: has(parsed, '文本规范') ? normalizeTextNormsValue(parsed.文本规范, {allowFollow: false}) : '关闭',
-    文风: has(parsed, '文风') ? normalizeStyleBindingValue(parsed.文风, {allowFollow: false}) : '不限定',
+  const out = {
+    文本规范: has(value, '文本规范') ? normalizeTextNormsValue(value.文本规范, {allowFollow: false}) : '关闭',
+    文风: has(value, '文风') ? normalizeStyleBindingValue(value.文风, {allowFollow: false}) : '不限定',
   };
+  if (has(value, '旁白')) {
+    out.旁白 = normalizeNarratorBindingValue(value.旁白, {allowFollow: false});
+  }
+  return out;
 }
 
-export function stringifyNormsConfig(config = {}) {
+export function stringifyNormsConfig(config = {}, {locale = 'zh'} = {}) {
   if (!isMap(config)) throw normsError('规范配置须为映射对象');
-  for (const key of Object.keys(config)) {
+  const norm = normalizeGuidelinesConfig(config, 'guidelines/config.yaml');
+  if (norm.issues.length) {
+    throw normsError(norm.issues.map(item => `${item.规则}：${item.说明}`).join('；'));
+  }
+  const value = norm.value;
+  for (const key of Object.keys(value)) {
     if (!CONFIG_KEYS.has(key)) throw normsError(`规范配置含未知顶层键：${key}`);
   }
   const normalized = {
-    文本规范: has(config, '文本规范') ? normalizeTextNormsValue(config.文本规范, {allowFollow: false}) : '关闭',
-    文风: has(config, '文风') ? normalizeStyleBindingValue(config.文风, {allowFollow: false}) : '不限定',
+    文本规范: has(value, '文本规范') ? normalizeTextNormsValue(value.文本规范, {allowFollow: false}) : '关闭',
+    文风: has(value, '文风') ? normalizeStyleBindingValue(value.文风, {allowFollow: false}) : '不限定',
+    ...(has(value, '旁白') ? {旁白: normalizeNarratorBindingValue(value.旁白, {allowFollow: false})} : {}),
   };
-  return stringifyYaml(normalized, {lineWidth: 0});
+  const output = locale === 'en' ? denormalizeGuidelinesConfigToEnglish(normalized) : normalized;
+  return stringifyYaml(output, {lineWidth: 0});
 }
 
 export function parseNormPresetMarkdown(text, category, name, label = '') {
@@ -477,7 +522,11 @@ export function parseNormPresetMarkdown(text, category, name, label = '') {
         }
         if (parsed !== null && parsed !== undefined) {
           if (!isMap(parsed)) throw normsError(`${label || name} Frontmatter 根节点须为 YAML 映射`);
-          frontmatter = parsed;
+          const normMeta = normalizeGuidelinesMeta(parsed, label || name);
+          if (normMeta.issues.length) {
+            throw normsError(normMeta.issues.map(item => item.说明).join('；'));
+          }
+          frontmatter = normMeta.value;
         }
       }
       body = after;
@@ -524,7 +573,7 @@ function orderPresetMeta(category, meta) {
   return ordered;
 }
 
-export function stringifyNormPreset(category, metaOrPreset = {}, bodyArg = undefined) {
+export function stringifyNormPreset(category, metaOrPreset = {}, bodyArg = undefined, {locale = 'zh'} = {}) {
   const normalizedCategory = normalizeNormsCategory(category);
   let meta = metaOrPreset;
   let body = bodyArg;
@@ -532,7 +581,12 @@ export function stringifyNormPreset(category, metaOrPreset = {}, bodyArg = undef
     meta = metaOrPreset.meta;
     body = metaOrPreset.body ?? '';
   }
-  const ordered = orderPresetMeta(normalizedCategory, meta ?? {});
+  const normMeta = normalizeGuidelinesMeta(meta ?? {}, 'preset');
+  if (normMeta.issues.length) {
+    throw normsError(normMeta.issues.map(item => item.说明).join('；'));
+  }
+  const orderedZh = orderPresetMeta(normalizedCategory, normMeta.value ?? {});
+  const ordered = locale === 'en' ? denormalizeGuidelinesMetaToEnglish(orderedZh) : orderedZh;
   const bodyClean = normalizeTextNormsBody(body ?? '');
   const hasMeta = Object.keys(ordered).length > 0;
   if (!hasMeta) return bodyClean ? `${bodyClean}\n` : '';
@@ -541,13 +595,20 @@ export function stringifyNormPreset(category, metaOrPreset = {}, bodyArg = undef
   return `---\n${yamlText}\n---\n\n${bodyClean}\n`;
 }
 
-export function exportBuiltinPresetMarkdown(category, nameOrId) {
+export function exportBuiltinPresetMarkdown(category, nameOrId, {locale = 'zh'} = {}) {
   const normalizedCategory = normalizeNormsCategory(category);
   const preset = getBuiltinPreset(normalizedCategory, nameOrId);
   if (!preset) {
     throw normsError(`找不到内置${normalizedCategory}预设：${String(nameOrId)}`);
   }
-  return stringifyNormPreset(normalizedCategory, preset.meta, preset.body);
+  if (locale === 'en' && preset.i18n?.en) {
+    const en = preset.i18n.en;
+    const meta = normalizedCategory === '旁白'
+      ? {name: en.name, identity: en.role, personality: en.traits, tone: en.voice}
+      : {title: en.title, summary: en.summary};
+    return stringifyNormPreset(normalizedCategory, meta, en.body, {locale: 'en'});
+  }
+  return stringifyNormPreset(normalizedCategory, preset.meta, preset.body, {locale});
 }
 
 function normalizeEntryKey(rawKey) {
@@ -562,11 +623,23 @@ export function extractNormsFiles(filesInput) {
     : isMap(filesInput)
       ? Object.entries(filesInput)
       : [];
+  let hasEn = false;
+  let hasZh = false;
   for (const [rawKey, content] of entries) {
     if (typeof content !== 'string') continue;
     const key = normalizeEntryKey(rawKey);
-    if (key.startsWith('规范/')) normsFiles[key] = content;
-    else restFiles[rawKey] = content;
+    if (key.startsWith('guidelines/')) {
+      hasEn = true;
+      normsFiles[key] = content;
+    } else if (key.startsWith('规范/')) {
+      hasZh = true;
+      normsFiles[key] = content;
+    } else {
+      restFiles[rawKey] = content;
+    }
+  }
+  if (hasEn && hasZh) {
+    throw normsError('目录.双语冲突：同一项目根内同时存在 guidelines/ 与 规范/');
   }
   return {normsFiles, restFiles};
 }
@@ -578,42 +651,89 @@ function collectLayerEntries(filesInput, {allowUnprefixed = false} = {}) {
       ? Object.entries(filesInput)
       : [];
   let configText = null;
+  let configPath = null;
   let hasNormsDir = false;
+  let hasEnRoot = false;
+  let hasZhRoot = false;
+  let hasEnConfig = false;
+  let hasZhConfig = false;
+  const seenSubdirLocale = new Map();
   const presetFiles = [];
   for (const [rawKey, content] of entries) {
     if (typeof content !== 'string') continue;
     const clean = normalizeEntryKey(rawKey);
     let rel = null;
-    if (clean.startsWith('规范/')) {
+    let rootDir = null;
+    if (clean.startsWith('guidelines/')) {
+      rel = clean.slice('guidelines/'.length);
+      rootDir = 'guidelines';
+      hasNormsDir = true;
+      hasEnRoot = true;
+    } else if (clean.startsWith('规范/')) {
       rel = clean.slice('规范/'.length);
+      rootDir = '规范';
       hasNormsDir = true;
-    } else if (
-      allowUnprefixed &&
-      (clean === '配置.yaml' || NORMS_CATEGORIES.some(cat => clean.startsWith(`${cat}/`)))
-    ) {
-      rel = clean;
-      hasNormsDir = true;
+      hasZhRoot = true;
+    } else if (allowUnprefixed) {
+      if (clean === 'config.yaml' || Object.keys(GUIDELINES_SUBDIR_EN_TO_ZH).some(sub => clean.startsWith(`${sub}/`))) {
+        rel = clean;
+        rootDir = 'guidelines';
+        hasNormsDir = true;
+        hasEnRoot = true;
+      } else if (clean === '配置.yaml' || NORMS_CATEGORIES.some(cat => clean.startsWith(`${cat}/`))) {
+        rel = clean;
+        rootDir = '规范';
+        hasNormsDir = true;
+        hasZhRoot = true;
+      }
     }
     if (!rel) continue;
     const parts = rel.split('/');
     if (parts.some(part => part.startsWith('.'))) continue;
-    if (rel === '配置.yaml') {
+    if (rel === 'config.yaml' || rel === '配置.yaml') {
+      if (rel === 'config.yaml') hasEnConfig = true;
+      else hasZhConfig = true;
+      if (hasEnConfig && hasZhConfig) {
+        throw normsError('目录.双语冲突：同一规范目录内同时存在 config.yaml 与 配置.yaml');
+      }
       configText = content;
+      configPath = `${rootDir}/${rel}`;
       continue;
     }
     if (parts.length < 2) continue;
-    const categoryRaw = parts[0];
-    if (!NORMS_CATEGORIES.includes(categoryRaw)) continue;
+    const seg = parts[0];
+    let category = null;
+    let subLocale = null;
+    if (has(GUIDELINES_SUBDIR_EN_TO_ZH, seg)) {
+      category = GUIDELINES_SUBDIR_EN_TO_ZH[seg];
+      subLocale = 'en';
+    } else if (NORMS_CATEGORIES.includes(seg)) {
+      category = seg;
+      subLocale = 'zh';
+    } else {
+      continue;
+    }
+    const prevLocale = seenSubdirLocale.get(category);
+    if (prevLocale && prevLocale !== subLocale) {
+      const enSub = GUIDELINES_SUBDIR_ZH_TO_EN[category];
+      throw normsError(`目录.双语冲突：同一规范目录内同时存在 ${enSub}/ 与 ${category}/`);
+    }
+    seenSubdirLocale.set(category, subLocale);
     if (parts.length !== 2) {
-      throw normsError(`规范预设文件不支持嵌套子目录：规范/${rel}`);
+      throw normsError(`规范预设文件不支持嵌套子目录：${rootDir}/${rel}`);
     }
     const fileName = parts[1];
     if (!fileName.toLowerCase().endsWith('.md')) continue;
-    const presetName = validatePresetName(fileName.slice(0, -3), {allowReserved: false, label: `${categoryRaw}预设名`});
-    presetFiles.push({category: categoryRaw, name: presetName, path: `规范/${rel}`, content});
+    const presetName = validatePresetName(fileName.slice(0, -3), {allowReserved: false, label: `${category}预设名`});
+    presetFiles.push({category, name: presetName, path: `${rootDir}/${rel}`, content});
+  }
+  if (hasEnRoot && hasZhRoot) {
+    throw normsError('目录.双语冲突：同一项目根内同时存在 guidelines/ 与 规范/');
   }
   presetFiles.sort((a, b) => codepointCompare(a.path, b.path));
-  return {hasNormsDir, configText, presetFiles};
+  const schemaLocale = hasEnRoot ? 'en' : (hasZhRoot ? 'zh' : 'none');
+  const rootDir = hasEnRoot ? 'guidelines' : '规范';
+  return {hasNormsDir, configText, configPath, presetFiles, schemaLocale, rootDir};
 }
 
 export function scanNormsPool(filesMap = {}, {globalFiles = null} = {}) {
@@ -651,15 +771,15 @@ export function scanNormsPool(filesMap = {}, {globalFiles = null} = {}) {
 
   const globalLayer = globalFiles
     ? applyLayer(globalFiles, 'global', true)
-    : {hasNormsDir: false, configText: null, presetFiles: []};
+    : {hasNormsDir: false, configText: null, configPath: null, presetFiles: [], schemaLocale: 'none', rootDir: '规范'};
   const projectLayer = applyLayer(filesMap, 'project', true);
   const hasGlobalConfig = globalLayer.configText !== null;
   const globalConfig = hasGlobalConfig
-    ? parseNormsConfig(globalLayer.configText, '规范/配置.yaml')
+    ? parseNormsConfig(globalLayer.configText, globalLayer.configPath || '规范/配置.yaml')
     : {...DEFAULT_NORMS_CONFIG};
   const hasConfig = projectLayer.configText !== null;
   const config = hasConfig
-    ? parseNormsConfig(projectLayer.configText, '规范/配置.yaml')
+    ? parseNormsConfig(projectLayer.configText, projectLayer.configPath || '规范/配置.yaml')
     : {...globalConfig};
 
   const presets = {};
@@ -684,6 +804,8 @@ export function scanNormsPool(filesMap = {}, {globalFiles = null} = {}) {
     globalConfig,
     hasGlobalConfig,
     hasNormsDir: projectLayer.hasNormsDir,
+    rootDir: projectLayer.rootDir,
+    schemaLocale: projectLayer.schemaLocale,
     presets,
     byCategory,
     warnings: [],
@@ -710,7 +832,7 @@ function isFollowToken(raw) {
 
 function isOffToken(raw) {
   const lower = String(raw ?? '').trim().toLowerCase();
-  return lower === 'off' || lower === 'none' || lower === '关闭' || lower === '不限定';
+  return lower === 'off' || lower === 'none' || lower === 'unrestricted' || lower === '关闭' || lower === '不限定';
 }
 
 function resolveTextNormsBinding(rawValue, origin, customText, pool, missingPresets) {

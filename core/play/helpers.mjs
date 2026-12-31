@@ -2,11 +2,20 @@ import {createMemFs, memPath} from '../../adapter/memfs.mjs';
 import {checkWorldbookCore} from '../../checker/core.mjs';
 import {compileWorldbook} from '../catalog.mjs';
 import {FIXED_ROOTS} from '../contract.mjs';
+import {
+  denormalizeWorldbookPathToEnglish,
+  denormalizeWorldbookRecordToEnglish,
+  normalizeCard,
+  normalizeWorldbookPath,
+  PROJECT_PATH_EN_TO_ZH,
+} from '../schema-i18n.mjs';
 import {has, isMap, isText} from '../utils.mjs';
-import {parseYaml} from '../yaml.mjs';
+import {parseYaml, stringifyYaml} from '../yaml.mjs';
 
 export const PROJECT_ROOT = '/项目';
 export const WORLDBOOK_ROOT = `${PROJECT_ROOT}/世界书`;
+export const EN_WORLDBOOK_ROOT = `${PROJECT_ROOT}/worldbook`;
+const EN_FIXED_ROOTS = ['characters', 'history', 'settings'];
 export const worldbookFile = file => `世界书/${file}`;
 export const jsonClone = value => JSON.parse(JSON.stringify(value));
 export const pick = (value, keys) => Object.fromEntries(keys.filter(key => has(value, key)).map(key => [key, value[key]]));
@@ -16,6 +25,18 @@ export const fail = (stage, errors) => {
 };
 export const fromError = (stage, error) => failure(error.stage ?? stage, error.errors ?? [error.message]);
 export const timestamp = nowIso => nowIso ?? new Date().toISOString();
+
+export function worldbookPrefixOf(files) {
+  const keys = Object.keys(files ?? {});
+  const hasEn = keys.some(key => key.startsWith('worldbook/'));
+  const hasZh = keys.some(key => key.startsWith('世界书/'));
+  if (hasEn && hasZh) fail('worldbook', ['目录.双语冲突：同一项目根内同时存在 worldbook/ 与 世界书/']);
+  return hasEn ? 'worldbook' : '世界书';
+}
+
+export function worldbookRootOf(files) {
+  return `${PROJECT_ROOT}/${worldbookPrefixOf(files)}`;
+}
 
 // 这些旧有纯内存模块也会在没有 Web API 的嵌入式 JS 环境中调用克隆。
 export function ensureClone() {
@@ -29,14 +50,33 @@ export function fileKey(file) {
     throw new Error(`非法扮演文件路径：${file}`);
   }
   const key = memPath.join(file);
-  if (!key || key === '世界书') throw new Error(`非法扮演文件路径：${file}`);
-  if (key.startsWith('世界书/') || ['卡面.yaml', 'yggdrasill.yaml'].includes(key) || key.startsWith('外观/')) return key;
+  if (!key || key === '世界书' || key === 'worldbook') throw new Error(`非法扮演文件路径：${file}`);
+  if (
+    key.startsWith('世界书/') ||
+    key.startsWith('worldbook/') ||
+    ['卡面.yaml', 'card.yaml', 'yggdrasill.yaml'].includes(key) ||
+    key.startsWith('外观/') ||
+    key.startsWith('appearance/') ||
+    key.startsWith('地图/') ||
+    key.startsWith('maps/') ||
+    key.startsWith('规范/') ||
+    key.startsWith('guidelines/') ||
+    key.startsWith('小说/') ||
+    key.startsWith('novel/') ||
+    key.startsWith('作者资料/') ||
+    key.startsWith('author/') ||
+    key.startsWith('来源资料/') ||
+    key.startsWith('reference/') ||
+    key.startsWith('saves/')
+  ) return key;
   return worldbookFile(key);
 }
 
 export function historyFile(file) {
   const key = fileKey(file);
-  if (!key.startsWith('世界书/')) throw new Error(`轮次文件变更须在世界书目录内：${file}`);
+  if (!key.startsWith('世界书/') && !key.startsWith('worldbook/')) {
+    throw new Error(`轮次文件变更须在世界书目录内：${file}`);
+  }
   return key;
 }
 
@@ -48,7 +88,17 @@ export function normalizeFiles(files) {
     if (has(result, key) || typeof text !== 'string') throw new Error(`扮演文件重复或内容不是文本：${key}`);
     result[key] = text;
   }
-  for (const file of Object.keys(result)) {
+  const keys = Object.keys(result);
+  for (const [en, zh] of Object.entries(PROJECT_PATH_EN_TO_ZH)) {
+    if (en === zh) continue;
+    const isFile = en.includes('.');
+    const hasEn = isFile ? has(result, en) : keys.some(k => k.startsWith(`${en}/`));
+    const hasZh = isFile ? has(result, zh) : keys.some(k => k.startsWith(`${zh}/`));
+    if (hasEn && hasZh) {
+      throw new Error(`目录.双语冲突：同一项目根内同时存在 ${en} 与 ${zh}`);
+    }
+  }
+  for (const file of keys) {
     const parts = file.split('/');
     for (let depth = 1; depth < parts.length; depth++) {
       if (has(result, parts.slice(0, depth).join('/'))) throw new Error(`扮演文件与目录同名：${file}`);
@@ -59,17 +109,20 @@ export function normalizeFiles(files) {
 
 // 文件表不能表示空目录。固定根在内存挂载时补齐，CLI 写入实际目录。
 export function mountFiles(files) {
+  const wbPrefix = worldbookPrefixOf(files);
+  const wbRoot = `${PROJECT_ROOT}/${wbPrefix}`;
+  const roots = wbPrefix === 'worldbook' ? EN_FIXED_ROOTS : FIXED_ROOTS;
   const fs = createMemFs(Object.fromEntries(Object.entries(files).map(([key, value]) => [`${PROJECT_ROOT}/${key}`, value])));
   async function readdir(dir) {
     let entries;
     try { entries = await fs.readdir(dir); }
     catch (error) {
       if (error.code !== 'ENOENT') throw error;
-      if (dir === WORLDBOOK_ROOT || FIXED_ROOTS.some(name => dir === `${WORLDBOOK_ROOT}/${name}`)) entries = [];
+      if (dir === wbRoot || roots.some(name => dir === `${wbRoot}/${name}`)) entries = [];
       else throw error;
     }
-    if (dir === WORLDBOOK_ROOT) {
-      for (const name of FIXED_ROOTS) {
+    if (dir === wbRoot) {
+      for (const name of roots) {
         if (!entries.some(entry => entry.name === name)) entries.push({name, isFile: () => false, isDirectory: () => true});
       }
     }
@@ -104,11 +157,14 @@ function contentSignature(entries) {
 
 export async function compilePlayFiles(files) {
   const mount = mountFiles(files);
+  const wbRoot = worldbookRootOf(files);
   const paths = Object.entries(files).map(([file, content]) => [memPath.join(`${PROJECT_ROOT}/${file}`), content]);
-  const entries = paths.filter(([file]) => file.startsWith(`${WORLDBOOK_ROOT}/`))
+  const entries = paths.filter(([file]) => file.startsWith(`${wbRoot}/`))
     .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
   // 直接调用可能挂载作者出处资料，编译器会读取它们。常规扮演文件表不包含这个外部目录。
-  const cacheable = !paths.some(([file]) => file.startsWith(`${PROJECT_ROOT}/作者资料/出处/`));
+  const enSourcesPrefix = `${PROJECT_ROOT}/${['author', 'sources', ''].join('/')}`;
+  const cacheable = !paths.some(([file]) =>
+    file.startsWith(`${PROJECT_ROOT}/作者资料/出处/`) || file.startsWith(enSourcesPrefix));
   const signature = cacheable ? contentSignature(entries) : null;
   const index = cacheable ? compileCache.findIndex(cached => cached.signature === signature &&
     entries.every(([file, content], i) => cached.entries[i][0] === file && cached.entries[i][1] === content)) : -1;
@@ -117,7 +173,7 @@ export async function compilePlayFiles(files) {
     compileCache.push(cached);
     return {catalog: cached.catalog, decl: cached.decl, mount};
   }
-  const {catalog, decl, readIssues, loadIssues, issues} = await compileWorldbook(WORLDBOOK_ROOT, mount);
+  const {catalog, decl, readIssues, loadIssues, issues} = await compileWorldbook(wbRoot, mount);
   const errors = [...readIssues, ...loadIssues].filter(item => item.级别 === '错误');
   if (errors.length) fail('worldbook', errors);
   if (cacheable && !issues.some(item => item.级别 === '错误')) {
@@ -128,16 +184,22 @@ export async function compilePlayFiles(files) {
 }
 
 export async function checkPlayFiles(files, sampling) {
-  const check = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(files), sampling, checkBasemapFiles: false});
+  const check = await checkWorldbookCore(worldbookRootOf(files), {...mountFiles(files), sampling, checkBasemapFiles: false});
   if (check.errors.length) fail('worldbook', check.errors);
   return check;
 }
 
 export function readFace(files) {
-  if (!has(files, '卡面.yaml')) return null;
-  const face = parseYaml(files['卡面.yaml']);
-  if (!isMap(face)) throw new Error('卡面须为 YAML 映射');
-  return face;
+  const hasEn = has(files, 'card.yaml');
+  const hasZh = has(files, '卡面.yaml');
+  if (hasEn && hasZh) throw new Error('目录.双语冲突：同一项目根内同时存在 card.yaml 与 卡面.yaml');
+  if (!hasEn && !hasZh) return null;
+  const key = hasEn ? 'card.yaml' : '卡面.yaml';
+  const raw = parseYaml(files[key]);
+  if (!isMap(raw)) throw new Error('卡面须为 YAML 映射');
+  const norm = normalizeCard(raw, key);
+  if (norm.issues.length) throw new Error(norm.issues.map(item => item.说明).join('；'));
+  return norm.value;
 }
 
 export function differences(before, after, moved = []) {
@@ -239,14 +301,74 @@ export function collectKeptRollbackGrowth(byFloor, nextFiles, targetFloor, curre
     }
     for (const id of record.expansions?.新增角色 ?? []) {
       if (typeof id !== 'string' || seenRoles.has(id)) continue;
-      const prefix = `世界书/角色/${id}/`;
-      if (fileKeys.some(p => p.startsWith(prefix))) {
+      if (fileKeys.some(p => p.startsWith(`世界书/角色/${id}/`) || p.startsWith(`worldbook/characters/${id}/`))) {
         seenRoles.add(id);
         addedRoles.push(id);
       }
     }
   }
   return {createdFiles, movedFiles, addedRoles};
+}
+
+export function prepareCanonizeBundle(exportedFiles, face, decl) {
+  const wbPrefix = worldbookPrefixOf(exportedFiles), isEn = wbPrefix === 'worldbook';
+  if (!isEn) {
+    return {
+      isEn: false,
+      bundle: {
+        root: WORLDBOOK_ROOT,
+        files: Object.fromEntries(Object.entries(exportedFiles).map(([k, v]) => [`${PROJECT_ROOT}/${k}`, v])),
+        planOpenings: face?.按方案, openingGreeting: face?.开场白,
+      },
+      applyPatch(patch) {
+        for (const key of patch.deletedFiles) delete exportedFiles[fileKey(key.slice(PROJECT_ROOT.length + 1))];
+        for (const [key, value] of Object.entries(patch.filesPatch)) exportedFiles[fileKey(key.slice(PROJECT_ROOT.length + 1))] = value;
+      },
+    };
+  }
+  const libMap = Object.create(null);
+  for (const [internal, disk] of Object.entries(decl?.libraryDiskNames ?? {})) libMap[disk] = internal;
+  const internalToEn = new Map();
+  const virtualFiles = {};
+  for (const [key, value] of Object.entries(exportedFiles)) {
+    if (key.startsWith('worldbook/')) {
+      const rel = key.slice('worldbook/'.length);
+      const internal = normalizeWorldbookPath(rel, libMap).internalPath;
+      const vKey = `${WORLDBOOK_ROOT}/${internal}`;
+      internalToEn.set(vKey, key);
+      virtualFiles[vKey] = value;
+    } else {
+      virtualFiles[`${PROJECT_ROOT}/${key}`] = value;
+    }
+  }
+  const toEnKey = vKey => {
+    if (internalToEn.has(vKey)) return internalToEn.get(vKey);
+    const rel = vKey.slice(`${WORLDBOOK_ROOT}/`.length);
+    return `worldbook/${denormalizeWorldbookPathToEnglish(rel)}`;
+  };
+  return {
+    isEn: true,
+    bundle: {root: WORLDBOOK_ROOT, files: virtualFiles, planOpenings: face?.按方案, openingGreeting: face?.开场白},
+    applyPatch(patch) {
+      for (const key of patch.deletedFiles) delete exportedFiles[toEnKey(key)];
+      for (const [key, value] of Object.entries(patch.filesPatch)) {
+        const dest = toEnKey(key);
+        const rel = key.slice(`${WORLDBOOK_ROOT}/`.length);
+        const parts = rel.split('/');
+        let nextVal = value;
+        if (parts[0] === '历史' && (parts[1] === '开局方案' || parts[1] === '事件')) {
+          try {
+            const parsed = parseYaml(value);
+            if (isMap(parsed)) {
+              const converted = denormalizeWorldbookRecordToEnglish('历史', parts, parts[0], parsed);
+              nextVal = stringifyYaml(converted, {lineWidth: 0});
+            }
+          } catch {}
+        }
+        exportedFiles[dest] = nextVal;
+      }
+    },
+  };
 }
 
 export function restoreKeptRoleGroups(restoredState, addedRoles) {

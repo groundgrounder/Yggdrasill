@@ -12,10 +12,11 @@ import {protocolText} from '../text.mjs';
 import {readSettings} from '../settings.mjs';
 import {has, isMap, isText} from '../utils.mjs';
 import {DEFAULT_PLAY_TEMPLATES, DEFAULT_SANDBOX_FILES} from './constants.mjs';
+import {denormalizeCardToEnglish} from '../schema-i18n.mjs';
 import {
   buildDefaultOpeningCommands, checkPlayFiles, collectKeptRollbackGrowth, compilePlayFiles, differences, ensureClone,
-  fail, failure, fileKey, fromError, historyFile, jsonClone, normalizeFiles, parseKeep, pick, PROJECT_ROOT,
-  pruneUnknownFields, readFace, restoreKeptRoleGroups, timestamp, WORLDBOOK_ROOT, worldbookFile,
+  fail, failure, fileKey, fromError, historyFile, jsonClone, normalizeFiles, parseKeep, pick,
+  prepareCanonizeBundle, PROJECT_ROOT, pruneUnknownFields, readFace, restoreKeptRoleGroups, timestamp, worldbookPrefixOf,
 } from './helpers.mjs';
 import {
   defaultPreferencesCopy, formatNarratorIsolationBlock, formatPlayPreferencesBlock,
@@ -453,17 +454,13 @@ export async function exportPlayToCanon({files, session, state, chatLines = [], 
     const {catalog, decl} = await compilePlayFiles(exportedFiles);
     const face = readFace(exportedFiles);
     const messages = chatLines.map(line => typeof line === 'string' ? JSON.parse(line) : line);
-    const bundle = {
-      root: WORLDBOOK_ROOT,
-      files: Object.fromEntries(Object.entries(exportedFiles).map(([key, value]) => [`${PROJECT_ROOT}/${key}`, value])),
-      planOpenings: face?.按方案, openingGreeting: face?.开场白,
-    };
-    const patch = await buildContinuationPatch({catalog, decl, bundle, state, messages, options: {...options,
+    const wbPrefix = worldbookPrefixOf(exportedFiles), isEn = wbPrefix === 'worldbook';
+    const canonize = prepareCanonizeBundle(exportedFiles, face, decl);
+    const patch = await buildContinuationPatch({catalog, decl, bundle: canonize.bundle, state, messages, options: {...options,
       adoptCustomPlayer: options.adoptCustomPlayer ?? options.adoptPlayer ?? false,
       promoteDynamicEvents: options.promoteDynamicEvents ?? options.promoteEvents ?? false}});
     if (!patch.ok) return failure('export', patch.warnings);
-    for (const key of patch.deletedFiles) delete exportedFiles[fileKey(key.slice(PROJECT_ROOT.length + 1))];
-    for (const [key, value] of Object.entries(patch.filesPatch)) exportedFiles[fileKey(key.slice(PROJECT_ROOT.length + 1))] = value;
+    canonize.applyPatch(patch);
     const {planID, planOpening} = patch;
     const greeting = [planOpening.开场白, face?.开场白].find(value => isText(value) && !/<\/?命令>/u.test(value))
       ?? '故事从这里继续。';
@@ -476,12 +473,12 @@ export async function exportPlayToCanon({files, session, state, chatLines = [], 
       }),
       按方案: {...face?.按方案, [planID]: {...opening, 可选在场: [], 必需角色组: []}},
     };
-    const faceYaml = formatAsYaml(nextFace);
-    exportedFiles['卡面.yaml'] = faceYaml;
+    const faceYaml = formatAsYaml(isEn ? denormalizeCardToEnglish(nextFace) : nextFace);
+    exportedFiles[isEn ? 'card.yaml' : '卡面.yaml'] = faceYaml;
     // 成品卡只记录文件。用检查器忽略的占位文件让解包保留空的固定根。
     const paths = Object.keys(exportedFiles);
-    for (const name of FIXED_ROOTS) {
-      const prefix = worldbookFile(`${name}/`);
+    for (const name of (isEn ? ['characters', 'history', 'settings'] : FIXED_ROOTS)) {
+      const prefix = `${wbPrefix}/${name}/`;
       if (!paths.some(file => file.startsWith(prefix))) exportedFiles[`${prefix}.gitkeep`] = '';
     }
     const check = await checkPlayFiles(exportedFiles, true);

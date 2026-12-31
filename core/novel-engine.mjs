@@ -4,7 +4,15 @@ import {createCalendar} from './calendar.mjs';
 import {compileWorldbook} from './catalog.mjs';
 import {evaluateCondition} from './conditions.mjs';
 import {DEFAULT_PLAY_TEMPLATES} from './play/constants.mjs';
-import {ensureClone, jsonClone, mountFiles, normalizeFiles, PROJECT_ROOT, readFace, WORLDBOOK_ROOT} from './play/helpers.mjs';
+import {
+  ensureClone,
+  jsonClone,
+  mountFiles,
+  normalizeFiles,
+  PROJECT_ROOT,
+  readFace,
+  worldbookRootOf,
+} from './play/helpers.mjs';
 import {groupDisplayName, resolveEffectiveProfile} from './profiles.mjs';
 import {createProtocol} from './protocol.mjs';
 import {createRouter, renderContext, route} from './router.mjs';
@@ -36,12 +44,22 @@ function firstTextField(obj, preferredKeys = ['概况', '简介', '背景概况'
 export function stripNovelFromWorldFiles(filesInput) {
   if (!isMap(filesInput)) return {};
   const filtered = Object.create(null);
+  let hasEnGuidelines = false;
+  let hasZhGuidelines = false;
+  let hasEnNovel = false;
+  let hasZhNovel = false;
   for (const [rawKey, content] of Object.entries(filesInput)) {
     if (typeof content !== 'string') continue;
     const clean = String(rawKey).replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/^\/+/u, '');
-    if (clean === '小说' || clean.startsWith('小说/') || clean.startsWith('作者资料/') || clean === '规范' || clean.startsWith('规范/')) continue;
+    if (clean === 'novel' || clean.startsWith('novel/')) { hasEnNovel = true; continue; }
+    if (clean === '小说' || clean.startsWith('小说/')) { hasZhNovel = true; continue; }
+    if (clean === 'guidelines' || clean.startsWith('guidelines/')) { hasEnGuidelines = true; continue; }
+    if (clean === '规范' || clean.startsWith('规范/')) { hasZhGuidelines = true; continue; }
+    if (clean.startsWith('作者资料/') || clean.startsWith('author/')) continue;
     filtered[clean] = content;
   }
+  if (hasEnNovel && hasZhNovel) throw new Error('目录.双语冲突：同一项目根内同时存在 novel/ 与 小说/');
+  if (hasEnGuidelines && hasZhGuidelines) throw new Error('目录.双语冲突：同一项目根内同时存在 guidelines/ 与 规范/');
   return normalizeFiles(filtered);
 }
 
@@ -49,7 +67,8 @@ export async function compileNovelWorldbook(worldFiles) {
   ensureClone();
   const normalized = stripNovelFromWorldFiles(worldFiles);
   const mount = mountFiles(normalized);
-  const {catalog, decl, issues} = await compileWorldbook(WORLDBOOK_ROOT, mount);
+  const wbRoot = worldbookRootOf(normalized);
+  const {catalog, decl, issues} = await compileWorldbook(wbRoot, mount);
   const errors = issues.filter(item => item.级别 === '错误');
   if (errors.length > 0) {
     throw new Error(errors.map(item => `${item.文件}：${item.说明}`).join('；'));
@@ -64,6 +83,7 @@ export async function compileNovelWorldbook(worldFiles) {
   return {
     files: normalized,
     mount,
+    worldbookRoot: wbRoot,
     catalog,
     decl,
     calendar,
@@ -977,45 +997,60 @@ export async function checkNovelConsistency(worldFiles, novelTree, targetChapter
     const targetEventSet = new Set(anchor.targetEvents);
 
     // 规则 2c：正文显式日期检查（非法月日或晚于锚点日期）
-    if (calendar && decl.calendar?.前缀) {
+    if (calendar && decl.calendar?.前缀 !== undefined) {
       const prefix = decl.calendar.前缀;
       const digits = Number(decl.calendar.年位数 ?? 4);
       const monthCount = Number(decl.calendar.月数 ?? 12);
       const monthsDays = Array.isArray(decl.calendar.每月天数)
         ? decl.calendar.每月天数
         : Array(monthCount).fill(Number(decl.calendar.每月天数 ?? 30));
-      const dateRegex = new RegExp(`${escapeRegexLiteral(prefix)}(前)?(\\d{1,11})年(?:(\\d{1,2})月(\\d{1,2})日)?`, 'gu');
-      let match;
-      while ((match = dateRegex.exec(bodyText)) !== null) {
-        const rawMatched = match[0];
-        const isPre = Boolean(match[1]);
-        const yearNum = Number(match[2]);
-        const hasMd = match[3] !== undefined && match[4] !== undefined;
-        const monthNum = hasMd ? Number(match[3]) : null;
-        const dayNum = hasMd ? Number(match[4]) : null;
-        if (hasMd && (monthNum < 1 || monthNum > monthCount || dayNum < 1 || dayNum > monthsDays[monthNum - 1])) {
-          push(chapter.path, 'timeline', 'timeline.calendar_range', 'warning', {
-            title: `正文纪年日期超出历法范围「${rawMatched}」`,
-            matchedText: rawMatched,
-            excerpt: extractMatchExcerpt(bodyText, match.index, rawMatched.length),
-            evidence: `本世界历法共 ${monthCount} 个月，第 ${monthNum} 月有效日数为 1–${monthsDays[monthNum - 1] ?? 0} 日。`,
-            suggestion: '核对 设定/纪年.yaml 并修正日期。',
+      const isIso = calendar.style === 'iso';
+      const datePatterns = [];
+      if (prefix) {
+        datePatterns.push({
+          iso: false,
+          re: new RegExp(`${escapeRegexLiteral(prefix)}(前)?(\\d{1,11})年(?:(\\d{1,2})月(\\d{1,2})日)?`, 'gu'),
+        });
+        if (isIso) {
+          datePatterns.push({
+            iso: true,
+            re: new RegExp(`${escapeRegexLiteral(prefix)}(-)?(\\d{${digits}})(?:-(\\d{2})-(\\d{2}))?(?![0-9-])`, 'gu'),
           });
-          continue;
         }
-        const paddedYear = String(yearNum).padStart(digits, '0');
-        const normalizedDate = hasMd
-          ? `${prefix}${isPre ? '前' : ''}${paddedYear}年${String(monthNum).padStart(2, '0')}月${String(dayNum).padStart(2, '0')}日`
-          : `${prefix}${isPre ? '前' : ''}${paddedYear}年`;
-        const interval = resolveCalendarInterval(calendar, normalizedDate);
-        if (interval && anchorEnd !== null && anchorStart !== null && interval[0] >= anchorEnd) {
-          push(chapter.path, 'timeline', 'timeline.future_date', 'error', {
-            title: `正文出现晚于本章锚点时间的日期「${rawMatched}」`,
-            matchedText: rawMatched,
-            excerpt: extractMatchExcerpt(bodyText, match.index, rawMatched.length),
-            evidence: `正文日期「${rawMatched}」晚于本章时间锚点「${resolvedTime}」。`,
-            suggestion: '修正日期或后移本章时间锚点。',
-          });
+      }
+      for (const {iso, re: dateRegex} of datePatterns) {
+        let match;
+        while ((match = dateRegex.exec(bodyText)) !== null) {
+          const rawMatched = match[0];
+          const isPre = Boolean(match[1]);
+          const yearNum = Number(match[2]);
+          const hasMd = match[3] !== undefined && match[4] !== undefined;
+          const monthNum = hasMd ? Number(match[3]) : null;
+          const dayNum = hasMd ? Number(match[4]) : null;
+          if (hasMd && (monthNum < 1 || monthNum > monthCount || dayNum < 1 || dayNum > monthsDays[monthNum - 1])) {
+            push(chapter.path, 'timeline', 'timeline.calendar_range', 'warning', {
+              title: `正文纪年日期超出历法范围「${rawMatched}」`,
+              matchedText: rawMatched,
+              excerpt: extractMatchExcerpt(bodyText, match.index, rawMatched.length),
+              evidence: `本世界历法共 ${monthCount} 个月，第 ${monthNum} 月有效日数为 1–${monthsDays[monthNum - 1] ?? 0} 日。`,
+              suggestion: '核对 设定/纪年.yaml 并修正日期。',
+            });
+            continue;
+          }
+          const paddedYear = String(yearNum).padStart(digits, '0');
+          const normalizedDate = iso
+            ? (hasMd ? `${prefix}${isPre ? '-' : ''}${paddedYear}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}` : `${prefix}${isPre ? '-' : ''}${paddedYear}`)
+            : (hasMd ? `${prefix}${isPre ? '前' : ''}${paddedYear}年${String(monthNum).padStart(2, '0')}月${String(dayNum).padStart(2, '0')}日` : `${prefix}${isPre ? '前' : ''}${paddedYear}年`);
+          const interval = resolveCalendarInterval(calendar, normalizedDate);
+          if (interval && anchorEnd !== null && anchorStart !== null && interval[0] >= anchorEnd) {
+            push(chapter.path, 'timeline', 'timeline.future_date', 'error', {
+              title: `正文出现晚于本章锚点时间的日期「${rawMatched}」`,
+              matchedText: rawMatched,
+              excerpt: extractMatchExcerpt(bodyText, match.index, rawMatched.length),
+              evidence: `正文日期「${rawMatched}」晚于本章时间锚点「${resolvedTime}」。`,
+              suggestion: '修正日期或后移本章时间锚点。',
+            });
+          }
         }
       }
     }

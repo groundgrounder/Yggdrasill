@@ -2,7 +2,7 @@ import {resolveDomain} from '../fields.mjs';
 import {detectKind, formatAsYaml} from '../format-text.mjs';
 import {isValidId} from '../ids.mjs';
 import {has, isText} from '../utils.mjs';
-import {jsonClone, pick, worldbookFile} from './helpers.mjs';
+import {jsonClone, pick, worldbookPrefixOf} from './helpers.mjs';
 
 const libraries = [
   {key: 'locations', name: '地点', action: '新增地点', preferred: '场所'},
@@ -129,15 +129,19 @@ export function buildLivingExtensionRules(decl) {
 }
 
 export function expansionWriter(files, {catalog, decl}, {initial = false} = {}) {
+  const wbPrefix = worldbookPrefixOf(files);
+  const isEn = wbPrefix === 'worldbook';
+  const wbFile = file => `${wbPrefix}/${file}`;
   const caps = extractLivingCapabilities(decl);
   const entries = Object.fromEntries(libraries.map(({name}) => [name,
-    new Map((catalog.entries[name] ?? []).map(entry => [entry.id, worldbookFile(entry.文件)]))]));
+    new Map((catalog.entries[name] ?? []).map(entry => [entry.id, wbFile(entry.文件)]))]));
   const roleIDs = new Set(catalog.groups.map(group => group.id));
   const created = new Set(), moves = [];
   const expansions = {};
   function put(file, value) {
     if (has(files, file)) throw new Error(`扩展文件已存在：${file}`);
-    files[file] = formatAsYaml(value, {kind: detectKind(file.slice('世界书/'.length), decl.libraries), libraries: decl.libraries});
+    const rel = file.slice(wbPrefix.length + 1);
+    files[file] = formatAsYaml(value, {kind: detectKind(rel, decl.libraries), libraries: decl.libraries});
     created.add(file);
   }
   function entry(item, name, cap) {
@@ -147,7 +151,8 @@ export function expansionWriter(files, {catalog, decl}, {initial = false} = {}) 
     const fields = pick(item, Object.keys(library.字段));
     if (initial && !has(fields, '类型') && cap.defaultType) fields.类型 = cap.defaultType;
     const value = {[`${name}ID`]: id, ...pick(item, ['名称', ...(name === '装备' ? ['唯一'] : [])]), ...fields};
-    let directory = worldbookFile(name);
+    const diskLib = decl.libraryDiskNames?.[name] ?? name;
+    let directory = wbFile(diskLib);
     if (cap.byKind) {
       const levels = cap.levels.map(level => {
         const value = fields[level];
@@ -163,7 +168,7 @@ export function expansionWriter(files, {catalog, decl}, {initial = false} = {}) 
       const from = paths.get(parent);
       if (!from) throw new Error(`${name}“${id}”的上级不存在：${parent}`);
       directory = dirname(from);
-      if (directory.split('/').at(-1) !== parent || directory === worldbookFile(name)) {
+      if (directory.split('/').at(-1) !== parent || directory === wbFile(diskLib)) {
         directory = `${directory}/${parent}`;
         const to = `${directory}/${parent}.txt`;
         if (has(files, to)) throw new Error(`上级条目目标路径已存在：${to}`);
@@ -186,7 +191,7 @@ export function expansionWriter(files, {catalog, decl}, {initial = false} = {}) 
   function role(item) {
     const id = entryId(item.id);
     if (roleIDs.has(id)) throw new Error(`角色组 ID 已存在：${id}`);
-    const dir = `世界书/角色/${id}`, profileID = `${id}·初遇期`;
+    const dir = isEn ? `worldbook/characters/${id}` : `世界书/角色/${id}`, profileID = `${id}·初遇期`;
     const name = initial && item.显示名 === id ? id : clean(item.显示名, id);
     const aliases = texts(item.别名, cleanValue => clean(cleanValue)).filter(alias => alias !== name && alias !== id);
     const traits = texts(item.体貌特征, phrase), attire = texts(item.穿着习惯, sentence);
@@ -195,7 +200,7 @@ export function expansionWriter(files, {catalog, decl}, {initial = false} = {}) 
       const line = sentence(value);
       return line && !line.startsWith('不') ? `不${line}` : line;
     });
-    put(`${dir}/角色组.yaml`, {
+    put(isEn ? `${dir}/group.yaml` : `${dir}/角色组.yaml`, {
       显示名: name, ...(aliases.length ? {别名: aliases} : {}),
       ...(caps.rolePackage ? {角色包: caps.rolePackage} : {}),
       ...(caps.roleCategory ? {分类: caps.roleCategory} : {}),
@@ -203,7 +208,7 @@ export function expansionWriter(files, {catalog, decl}, {initial = false} = {}) 
       ...(isText(item.初始所在) ? {初始所在: item.初始所在} : {}),
       档案: [{档案ID: profileID, 默认: true}],
     });
-    put(`${dir}/基本信息.txt`, {
+    put(isEn ? `${dir}/basic-info.txt` : `${dir}/基本信息.txt`, {
       姓名: name, 性别: clean(item.性别, '未知'), 种族: clean(item.种族, '人类'), 出身: sentence(item.出身, '来历尚待展开'),
       稳定体貌: {体型: sentence(item.体型或外貌, '寻常身形'), ...(traits.length ? {特征: traits} : {})},
       ...(attire.length ? {穿着习惯: attire} : {}),
@@ -211,7 +216,7 @@ export function expansionWriter(files, {catalog, decl}, {initial = false} = {}) 
     });
     const reactions = (item.通用反应 ?? []).filter(value => isText(value?.情境) && isText(value?.表现))
       .map(value => ({[phrase(value.情境)]: sentence(value.表现)}));
-    put(`${dir}/档案/${profileID}/角色印象.txt`, {
+    put(isEn ? `${dir}/profiles/${profileID}/persona.txt` : `${dir}/档案/${profileID}/角色印象.txt`, {
       核心身份: identities.length ? identities : [name],
       行为准则: fillTwo(texts(item.行为准则, sentence), ['按当下处境与自身利害行事。', '依据实际相处态度回应他人。']),
       价值优先: fillTwo(texts(item.价值优先, phrase), ['自身安危', '眼前目标']),

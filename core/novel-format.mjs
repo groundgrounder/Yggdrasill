@@ -1,4 +1,12 @@
 // 零 node:* 纯 JS 小说目录、Frontmatter、自然排序与树扫描内核。
+import {
+  denormalizeNovelFrontmatterToEnglish,
+  normalizeNovelBook,
+  normalizeNovelBranchMeta,
+  normalizeNovelFrontmatter,
+  normalizeNovelVolumeMeta,
+  NOVEL_FRONTMATTER_ZH_TO_EN,
+} from './schema-i18n.mjs';
 import {codepointCompare, freeze, has, isMap, isText} from './utils.mjs';
 import {parseYaml, stringifyYaml} from './yaml.mjs';
 
@@ -31,8 +39,9 @@ export function normalizeNovelPath(raw) {
   if (typeof raw !== 'string') return '';
   let text = raw.replace(/\\/gu, '/').trim();
   text = text.replace(/^\.\//u, '').replace(/^\/+/u, '').replace(/\/+$/u, '');
-  if (text === '小说') return '';
+  if (text === '小说' || text === 'novel') return '';
   if (text.startsWith('小说/')) text = text.slice('小说/'.length);
+  else if (text.startsWith('novel/')) text = text.slice('novel/'.length);
   return text;
 }
 
@@ -128,6 +137,7 @@ export function parseNovelMarkdown(text) {
     return {
       hasFrontmatter: false,
       frontmatter: {},
+      schemaLocale: 'unknown',
       body: raw,
       rawFrontmatter: '',
       comments: extractAuthorComments(raw),
@@ -139,6 +149,7 @@ export function parseNovelMarkdown(text) {
     return {
       hasFrontmatter: false,
       frontmatter: {},
+      schemaLocale: 'unknown',
       body: raw,
       rawFrontmatter: '',
       comments: extractAuthorComments(raw),
@@ -148,26 +159,46 @@ export function parseNovelMarkdown(text) {
   let afterClose = rest.slice(closeMatch.index + closeMatch[0].length);
   if (afterClose.startsWith('\n')) afterClose = afterClose.slice(1);
   let frontmatter = {};
+  let schemaLocale = 'unknown';
   if (rawFrontmatter.trim()) {
     const parsed = parseYaml(rawFrontmatter);
     if (parsed !== null && parsed !== undefined) {
       if (!isMap(parsed)) {
         throw new Error('章节 YAML Frontmatter 根节点须为映射');
       }
-      frontmatter = parsed;
+      const norm = normalizeNovelFrontmatter(parsed);
+      if (norm.issues.length) {
+        throw new Error(norm.issues.map(item => item.说明).join('；'));
+      }
+      frontmatter = norm.value;
+      schemaLocale = norm.locale;
     }
   }
   return {
     hasFrontmatter: true,
     frontmatter,
+    schemaLocale,
     body: afterClose,
     rawFrontmatter,
     comments: extractAuthorComments(afterClose),
   };
 }
 
-export function orderFrontmatter(frontmatter) {
+export function orderFrontmatter(frontmatter, {locale = 'zh'} = {}) {
   if (!isMap(frontmatter)) return {};
+  if (locale === 'en') {
+    const enObj = denormalizeNovelFrontmatterToEnglish(frontmatter);
+    const ordered = {};
+    const enKeys = Object.values(NOVEL_FRONTMATTER_ZH_TO_EN);
+    for (const key of enKeys) {
+      if (has(enObj, key) && enObj[key] !== undefined) ordered[key] = enObj[key];
+    }
+    const extras = Object.keys(enObj)
+      .filter(key => !enKeys.includes(key) && enObj[key] !== undefined)
+      .sort(codepointCompare);
+    for (const key of extras) ordered[key] = enObj[key];
+    return ordered;
+  }
   const ordered = {};
   for (const key of NOVEL_FRONTMATTER_KEYS) {
     if (has(frontmatter, key) && frontmatter[key] !== undefined) {
@@ -183,8 +214,15 @@ export function orderFrontmatter(frontmatter) {
   return ordered;
 }
 
-export function stringifyNovelMarkdown(frontmatter, body = '') {
-  const ordered = orderFrontmatter(frontmatter ?? {});
+export function stringifyNovelMarkdown(frontmatter, body = '', options = {}) {
+  let locale = options?.locale;
+  let normalizedFm = frontmatter ?? {};
+  if (!locale && isMap(normalizedFm)) {
+    const detected = normalizeNovelFrontmatter(normalizedFm);
+    locale = detected.locale === 'en' ? 'en' : 'zh';
+    if (detected.locale === 'en' && !detected.issues.length) normalizedFm = detected.value;
+  }
+  const ordered = orderFrontmatter(normalizedFm, {locale: locale || 'zh'});
   const keys = Object.keys(ordered);
   const normalizedBody = String(body ?? '').replace(/\r\n/gu, '\n');
   const bodyOut = normalizedBody
@@ -227,12 +265,34 @@ function applyOrderOverride(items, orderList, getCandidateKeys, fallbackCompare)
   });
 }
 
-function parseOptionalYamlMap(text, label) {
+function parseOptionalYamlMap(text, label, normalizer = null) {
   if (typeof text !== 'string' || !text.trim()) return {};
   const parsed = parseYaml(text);
   if (parsed === null || parsed === undefined) return {};
   if (!isMap(parsed)) throw new Error(`${label} 须为 YAML 映射`);
-  return parsed;
+  if (!normalizer) return parsed;
+  const res = normalizer(parsed, label);
+  if (res.issues.length) throw new Error(res.issues.map(item => item.说明).join('；'));
+  return res.value;
+}
+
+const CHAPTER_META_FILES = ['章节.yaml', 'chapter.yaml'];
+const VOLUME_META_FILES = ['卷.yaml', 'volume.yaml'];
+const BRANCH_META_FILES = ['支线.yaml', 'branch.yaml', 'storyline.yaml'];
+const BOOK_META_FILES = ['书目.yaml', 'book.yaml'];
+const OUTLINE_FILES = ['总纲.md', 'outline.md'];
+const MAIN_SUBDIRS = ['正文', 'chapters'];
+const BRANCH_SUBDIRS = ['番外', '剧情线', 'branches', 'storylines'];
+const NOTE_SUBDIRS = ['笔记', 'notes'];
+
+function pickMetaFile(mapOrArray, candidates, label) {
+  const hasFn = key => mapOrArray instanceof Map ? mapOrArray.has(key) : Boolean(mapOrArray.get?.(key));
+  const getFn = key => mapOrArray instanceof Map ? mapOrArray.get(key) : undefined;
+  const found = candidates.filter(name => hasFn(name));
+  if (found.length > 1) {
+    throw new Error(`目录.双语冲突：${label}内同时存在 ${found.join(' 与 ')}`);
+  }
+  return found.length ? {name: found[0], text: getFn(found[0])} : null;
 }
 
 function buildSceneNode(relPath, rawText, {branchId = null, volume = null, parentMeta = null} = {}) {
@@ -254,6 +314,7 @@ function buildSceneNode(relPath, rawText, {branchId = null, volume = null, paren
     narrativeOrder,
     accounted,
     hasFrontmatter: parsed.hasFrontmatter,
+    schemaLocale: parsed.schemaLocale,
     frontmatter: fm,
     effectiveFrontmatter: mergedFm,
     body: parsed.body,
@@ -267,8 +328,8 @@ function buildSceneNode(relPath, rawText, {branchId = null, volume = null, paren
 }
 
 function isVolumeDirectory(dirName, childFiles, childDirs) {
-  if (childFiles.has('章节.yaml')) return false;
-  if (childFiles.has('卷.yaml')) return true;
+  if (CHAPTER_META_FILES.some(name => childFiles.has(name))) return false;
+  if (VOLUME_META_FILES.some(name => childFiles.has(name))) return true;
   if (childDirs.size > 0) return true;
   if (VOLUME_NAME_RE.test(dirName)) return true;
   if (/^\d+[-_.\s]/u.test(dirName)) return false;
@@ -277,12 +338,13 @@ function isVolumeDirectory(dirName, childFiles, childDirs) {
 
 function buildMultiSceneChapter(dirRelPath, dirFilesMap, {branchId = null, volume = null, orderOverride = []} = {}) {
   const dirName = dirRelPath.split('/').at(-1);
-  const chapterMetaRaw = dirFilesMap.get('章节.yaml');
-  const chapterMeta = chapterMetaRaw !== undefined
-    ? parseOptionalYamlMap(chapterMetaRaw, `${dirRelPath}/章节.yaml`)
+  const metaEntry = pickMetaFile(dirFilesMap, CHAPTER_META_FILES, dirRelPath);
+  const chapterMeta = metaEntry
+    ? parseOptionalYamlMap(metaEntry.text, `${dirRelPath}/${metaEntry.name}`, normalizeNovelFrontmatter)
     : {};
   const inheritedMeta = {...chapterMeta};
   delete inheritedMeta.排序;
+  delete inheritedMeta.order;
   delete inheritedMeta.标题;
 
   const sceneItems = [];
@@ -291,16 +353,18 @@ function buildMultiSceneChapter(dirRelPath, dirFilesMap, {branchId = null, volum
     const scenePath = `${dirRelPath}/${fileName}`;
     sceneItems.push(buildSceneNode(scenePath, text, {branchId, volume, parentMeta: inheritedMeta}));
   }
-  const sceneOrder = [...(Array.isArray(chapterMeta.排序) ? chapterMeta.排序 : []), ...orderOverride];
+  const chOrderList = Array.isArray(chapterMeta.排序) ? chapterMeta.排序 : (Array.isArray(chapterMeta.order) ? chapterMeta.order : []);
+  const sceneOrder = [...chOrderList, ...orderOverride];
   const scenes = applyOrderOverride(
     sceneItems,
     sceneOrder,
-    item => [item.path, item.path.replace(/^正文\//u, ''), item.name],
+    item => [item.path, item.path.replace(/^(?:正文|chapters)\//u, ''), item.name],
     (a, b) => compareNaturalPath(a.path, b.path),
   );
   const firstFm = scenes[0]?.frontmatter ?? {};
   const mergedFm = {...firstFm, ...chapterMeta};
   delete mergedFm.排序;
+  delete mergedFm.order;
   const title = isText(chapterMeta.标题) ? chapterMeta.标题.trim() : defaultTitleFromPath(dirName);
   const status = isText(mergedFm.状态) ? mergedFm.状态.trim() : (scenes[0]?.status ?? '草稿');
   const narrativeOrder = isText(mergedFm.叙事顺序) ? mergedFm.叙事顺序.trim() : '顺叙';
@@ -355,14 +419,14 @@ function scanChapterContainer(prefix, entries, {branchId = null, volume = null, 
       if (!innerPath.includes('/')) flatFiles.set(innerPath, text);
     }
     const chapter = buildMultiSceneChapter(`${prefix}/${dirName}`, flatFiles, {branchId, volume, orderOverride});
-    if (chapter.scenes.length > 0 || flatFiles.has('章节.yaml')) {
+    if (chapter.scenes.length > 0 || CHAPTER_META_FILES.some(name => flatFiles.has(name))) {
       chapters.push(chapter);
     }
   }
   return applyOrderOverride(
     chapters,
     orderOverride,
-    item => [item.path, item.path.replace(/^正文\//u, ''), item.path.replace(/^番外\/[^/]+\//u, ''), item.name],
+    item => [item.path, item.path.replace(/^(?:正文|chapters)\//u, ''), item.path.replace(/^(?:番外|剧情线|branches|storylines)\/[^/]+\//u, ''), item.name],
     (a, b) => compareNaturalPath(a.path, b.path),
   );
 }
@@ -374,36 +438,76 @@ export function scanNovelTree(filesMap) {
       ? Object.entries(filesMap)
       : [];
 
-  const hasNovelPrefix = entries.some(([key]) => String(key).replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/^\/+/u, '').startsWith('小说/'));
+  let hasEnNovelPrefix = false;
+  let hasZhNovelPrefix = false;
+  for (const [rawKey, text] of entries) {
+    if (typeof text !== 'string') continue;
+    const clean = String(rawKey).replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/^\/+/u, '');
+    if (clean.startsWith('novel/')) hasEnNovelPrefix = true;
+    else if (clean.startsWith('小说/')) hasZhNovelPrefix = true;
+  }
+  if (hasEnNovelPrefix && hasZhNovelPrefix) {
+    throw new Error('目录.双语冲突：同一项目根内同时存在 novel/ 与 小说/');
+  }
+
+  const hasNovelPrefix = hasEnNovelPrefix || hasZhNovelPrefix;
+  const rootDir = hasEnNovelPrefix ? 'novel' : '小说';
+  const schemaLocale = hasEnNovelPrefix ? 'en' : (hasZhNovelPrefix ? 'zh' : 'none');
   const novelEntries = [];
   for (const [rawKey, text] of entries) {
     if (typeof text !== 'string') continue;
     const clean = String(rawKey).replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/^\/+/u, '');
     if (hasNovelPrefix) {
-      if (!clean.startsWith('小说/')) continue;
-      const rel = clean.slice('小说/'.length);
+      const prefix = `${rootDir}/`;
+      if (!clean.startsWith(prefix)) continue;
+      const rel = clean.slice(prefix.length);
       if (rel) novelEntries.push([rel, text]);
     } else if (
-      clean === '书目.yaml' ||
-      clean.startsWith('正文/') ||
-      clean.startsWith('番外/') ||
-      clean.startsWith('笔记/')
+      BOOK_META_FILES.includes(clean) ||
+      OUTLINE_FILES.includes(clean) ||
+      MAIN_SUBDIRS.some(d => clean.startsWith(`${d}/`)) ||
+      BRANCH_SUBDIRS.some(d => clean.startsWith(`${d}/`)) ||
+      NOTE_SUBDIRS.some(d => clean.startsWith(`${d}/`))
     ) {
       novelEntries.push([clean, text]);
     }
   }
 
   const fileTable = new Map(novelEntries);
-  const hasBookMeta = fileTable.has('书目.yaml');
-  const book = hasBookMeta ? parseOptionalYamlMap(fileTable.get('书目.yaml'), '小说/书目.yaml') : {};
+  const bookEntry = pickMetaFile(fileTable, BOOK_META_FILES, rootDir);
+  const hasBookMeta = Boolean(bookEntry);
+  const book = bookEntry
+    ? parseOptionalYamlMap(bookEntry.text, `${rootDir}/${bookEntry.name}`, normalizeNovelBook)
+    : {};
   const bookOrder = Array.isArray(book.排序) ? book.排序 : [];
 
-  // 1. 扫描 正文/
+  const outlineEntry = pickMetaFile(fileTable, OUTLINE_FILES, rootDir);
+  const outline = outlineEntry ? outlineEntry.text : null;
+
+  // 检测顶层子目录双语冲突
+  const presentMainDirs = MAIN_SUBDIRS.filter(d => novelEntries.some(([rel]) => rel.startsWith(`${d}/`)));
+  if (presentMainDirs.length > 1) {
+    throw new Error(`目录.双语冲突：${rootDir}/ 内同时存在 ${presentMainDirs.join(' 与 ')}`);
+  }
+  const presentBranchZh = ['番外', '剧情线'].filter(d => novelEntries.some(([rel]) => rel.startsWith(`${d}/`)));
+  const presentBranchEn = ['branches', 'storylines'].filter(d => novelEntries.some(([rel]) => rel.startsWith(`${d}/`)));
+  if (presentBranchZh.length && presentBranchEn.length) {
+    throw new Error(`目录.双语冲突：${rootDir}/ 内同时存在 ${[...presentBranchEn, ...presentBranchZh].join(' 与 ')}`);
+  }
+  const presentNoteDirs = NOTE_SUBDIRS.filter(d => novelEntries.some(([rel]) => rel.startsWith(`${d}/`)));
+  if (presentNoteDirs.length > 1) {
+    throw new Error(`目录.双语冲突：${rootDir}/ 内同时存在 ${presentNoteDirs.join(' 与 ')}`);
+  }
+
+  const mainPrefix = presentMainDirs[0] ?? '正文';
+  const notePrefix = presentNoteDirs[0] ?? '笔记';
+
+  // 1. 扫描 正文/ (或 chapters/)
   const mainDirectMd = [];
   const mainTopDirs = new Map();
   for (const [rel, text] of novelEntries) {
-    if (!rel.startsWith('正文/')) continue;
-    const rest = rel.slice('正文/'.length);
+    if (!rel.startsWith(`${mainPrefix}/`)) continue;
+    const rest = rel.slice(mainPrefix.length + 1);
     const slash = rest.indexOf('/');
     if (slash < 0) {
       if (rest.toLowerCase().endsWith('.md')) mainDirectMd.push([rel, text]);
@@ -427,10 +531,11 @@ export function scanNovelTree(filesMap) {
       if (slash < 0) childFiles.set(sub, text);
       else childDirs.add(sub.slice(0, slash));
     }
-    const dirRel = `正文/${dirName}`;
+    const dirRel = `${mainPrefix}/${dirName}`;
     if (isVolumeDirectory(dirName, childFiles, childDirs)) {
-      const volMeta = childFiles.has('卷.yaml')
-        ? parseOptionalYamlMap(childFiles.get('卷.yaml'), `${dirRel}/卷.yaml`)
+      const volMetaEntry = pickMetaFile(childFiles, VOLUME_META_FILES, dirRel);
+      const volMeta = volMetaEntry
+        ? parseOptionalYamlMap(volMetaEntry.text, `${dirRel}/${volMetaEntry.name}`, normalizeNovelVolumeMeta)
         : {};
       const volOrder = [...(Array.isArray(volMeta.排序) ? volMeta.排序 : []), ...bookOrder];
       const chapters = scanChapterContainer(
@@ -450,7 +555,7 @@ export function scanNovelTree(filesMap) {
       });
     } else {
       const chapter = buildMultiSceneChapter(dirRel, childFiles, {orderOverride: bookOrder});
-      if (chapter.scenes.length > 0 || childFiles.has('章节.yaml')) {
+      if (chapter.scenes.length > 0 || CHAPTER_META_FILES.some(name => childFiles.has(name))) {
         mainItemsRaw.push(chapter);
       }
     }
@@ -459,7 +564,7 @@ export function scanNovelTree(filesMap) {
   const mainItems = applyOrderOverride(
     mainItemsRaw,
     bookOrder,
-    item => [item.path, item.path.replace(/^正文\//u, ''), item.name],
+    item => [item.path, item.path.replace(/^(?:正文|chapters)\//u, ''), item.name],
     (a, b) => compareNaturalPath(a.path, b.path),
   );
   const volumes = mainItems.filter(item => item.kind === 'volume');
@@ -469,26 +574,31 @@ export function scanNovelTree(filesMap) {
     else mainChapters.push(item);
   }
 
-  // 2. 扫描 番外/<支线ID>/
+  // 2. 扫描 番外/<支线ID>/ (或 剧情线/ / branches/ / storylines/)
+  const activeBranchDirs = [...presentBranchEn, ...presentBranchZh];
   const branchBuckets = new Map();
-  for (const [rel, text] of novelEntries) {
-    if (!rel.startsWith('番外/')) continue;
-    const rest = rel.slice('番外/'.length);
-    const slash = rest.indexOf('/');
-    if (slash < 0) continue;
-    const branchId = rest.slice(0, slash);
-    if (!branchBuckets.has(branchId)) branchBuckets.set(branchId, []);
-    branchBuckets.get(branchId).push([rel, text, rest.slice(slash + 1)]);
+  for (const bDir of activeBranchDirs) {
+    for (const [rel, text] of novelEntries) {
+      if (!rel.startsWith(`${bDir}/`)) continue;
+      const rest = rel.slice(bDir.length + 1);
+      const slash = rest.indexOf('/');
+      if (slash < 0) continue;
+      const branchId = rest.slice(0, slash);
+      const key = `${bDir}/${branchId}`;
+      if (!branchBuckets.has(key)) branchBuckets.set(key, {bDir, branchId, items: []});
+      branchBuckets.get(key).items.push([rel, text, rest.slice(slash + 1)]);
+    }
   }
   const branchesRaw = [];
-  for (const [branchId, items] of branchBuckets.entries()) {
-    const branchPrefix = `番外/${branchId}`;
-    const metaEntry = items.find(([, , sub]) => sub === '支线.yaml');
-    const meta = metaEntry ? parseOptionalYamlMap(metaEntry[1], `${branchPrefix}/支线.yaml`) : {};
+  for (const {bDir, branchId, items} of branchBuckets.values()) {
+    const branchPrefix = `${bDir}/${branchId}`;
+    const directMap = new Map(items.filter(([, , sub]) => !sub.includes('/')).map(([, text, sub]) => [sub, text]));
+    const metaEntry = pickMetaFile(directMap, BRANCH_META_FILES, branchPrefix);
+    const meta = metaEntry ? parseOptionalYamlMap(metaEntry.text, `${branchPrefix}/${metaEntry.name}`, normalizeNovelBranchMeta) : {};
     const branchOrder = [...(Array.isArray(meta.排序) ? meta.排序 : []), ...bookOrder];
     const chapters = scanChapterContainer(
       branchPrefix,
-      items.filter(([, , sub]) => sub !== '支线.yaml').map(([rel, text]) => [rel, text]),
+      items.filter(([, , sub]) => !BRANCH_META_FILES.includes(sub)).map(([rel, text]) => [rel, text]),
       {branchId, orderOverride: branchOrder},
     );
     const words = chapters.reduce((sum, ch) => sum + ch.words, 0);
@@ -512,9 +622,9 @@ export function scanNovelTree(filesMap) {
     (a, b) => compareNaturalPath(a.id, b.id),
   );
 
-  // 3. 扫描 笔记/
+  // 3. 扫描 笔记/ (或 notes/)
   const notes = novelEntries
-    .filter(([rel]) => rel.startsWith('笔记/'))
+    .filter(([rel]) => rel.startsWith(`${notePrefix}/`))
     .map(([rel, text]) => ({
       path: rel,
       name: rel.split('/').at(-1),
@@ -547,6 +657,9 @@ export function scanNovelTree(filesMap) {
   return {
     book,
     hasBookMeta,
+    outline,
+    rootDir,
+    schemaLocale,
     volumes,
     mainItems,
     mainChapters,

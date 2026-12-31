@@ -28,8 +28,8 @@ import {
   jsonClone,
   mountFiles,
   pick,
-  WORLDBOOK_ROOT,
   worldbookFile,
+  worldbookRootOf,
 } from './play/helpers.mjs';
 import {writableFields} from './text.mjs';
 import {has, isMap, isText, list} from './utils.mjs';
@@ -405,7 +405,7 @@ function prepareEntries(items, decl, catalog, warnings) {
   };
 }
 
-function writeCustomLibraryEntry(files, decl, item, created, moved, paths) {
+function writeCustomLibraryEntry(files, decl, item, created, moved, paths, wbPrefix = '世界书') {
   const {libName, id, library, cleaned: rawFields, parent} = item;
   const declaredFieldNames = Object.keys(library.字段 ?? {});
   const fields = pick(rawFields, declaredFieldNames);
@@ -415,7 +415,7 @@ function writeCustomLibraryEntry(files, decl, item, created, moved, paths) {
     ...fields,
   };
 
-  let directory = worldbookFile(libName);
+  let directory = `${wbPrefix}/${libName}`;
   if (library.分法 === '按种类') {
     for (const level of list(library.分级)) {
       const levelVal = fields[level];
@@ -430,7 +430,7 @@ function writeCustomLibraryEntry(files, decl, item, created, moved, paths) {
     const from = paths.get(parent);
     if (!from) throw new Error(`${libName}「${id}」的上级不存在：${parent}`);
     directory = from.slice(0, from.lastIndexOf('/'));
-    if (directory.split('/').at(-1) !== parent || directory === worldbookFile(libName)) {
+    if (directory.split('/').at(-1) !== parent || directory === `${wbPrefix}/${libName}`) {
       directory = `${directory}/${parent}`;
       const to = `${directory}/${parent}.txt`;
       if (has(files, to)) throw new Error(`上级条目目标路径已存在：${to}`);
@@ -447,7 +447,8 @@ function writeCustomLibraryEntry(files, decl, item, created, moved, paths) {
   }
   const file = `${directory}/${id}.txt`;
   if (has(files, file)) throw new Error(`条目文件已存在：${file}`);
-  files[file] = formatAsYaml(value, {kind: detectKind(file.slice('世界书/'.length), decl.libraries), libraries: decl.libraries});
+  const relKey = file.replace(/^(?:世界书|worldbook)\//u, '');
+  files[file] = formatAsYaml(value, {kind: detectKind(relKey, decl.libraries), libraries: decl.libraries});
   created.add(file);
   paths.set(id, file);
   return {library: libName, id, file};
@@ -589,7 +590,8 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
 
   const before = stripNovelFromWorldFiles(worldFiles);
   const nextFiles = {...before};
-  const beforeCheck = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(before), sampling: false, checkBasemapFiles: false});
+  const wbRoot = worldbookRootOf(before);
+  const beforeCheck = await checkWorldbookCore(wbRoot, {...mountFiles(before), sampling: false, checkBasemapFiles: false});
   const baseErrors = new Set(beforeCheck.errors.map(e => `${e.规则}|${e.文件}|${e.说明}`));
 
   let runtime;
@@ -600,6 +602,9 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
   }
 
   const {catalog, decl} = runtime;
+  const isEnWorldbook = wbRoot.endsWith('/worldbook');
+  const wbPrefix = isEnWorldbook ? 'worldbook' : '世界书';
+  const writeWbFile = rel => `${wbPrefix}/${rel}`;
   const calendar = decl.calendar ? createCalendar(decl.calendar) : null;
   const created = new Set();
   const moved = [];
@@ -620,7 +625,7 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
         warnings.push(`${item.libName}「${item.id}」已忽略不存在的上级「${item.parent}」`);
         item.parent = '';
       }
-      const written = writeCustomLibraryEntry(nextFiles, decl, item, created, moved, pathsByLibrary.get(item.libName));
+      const written = writeCustomLibraryEntry(nextFiles, decl, item, created, moved, pathsByLibrary.get(item.libName), wbPrefix);
       applied.newEntries.push(written);
     }
 
@@ -653,7 +658,7 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
       for (const file of roleRes.created) created.add(file);
       applied.newRoles.push(...(roleRes.expansions.新增角色 ?? []));
       for (const role of newRoles) {
-        const basicPath = `世界书/角色/${role.id}/基本信息.txt`;
+        const basicPath = writeWbFile(isEnWorldbook ? `characters/${role.id}/basic-info.txt` : `角色/${role.id}/基本信息.txt`);
         if (role.出生年 && has(nextFiles, basicPath)) {
           const parsedBasic = parseNovelMarkdown(`---\n${nextFiles[basicPath]}\n---\n`).frontmatter;
           parsedBasic.出生年 = role.出生年.trim();
@@ -685,7 +690,7 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
         continue;
       }
       const yamlText = buildDynamicEventYaml(evItem, midRuntime, {calendar, knownRoles, knownLocations, fallbackTime}, warnings);
-      const file = `世界书/历史/事件/${evItem.id}/事件.txt`;
+      const file = writeWbFile(isEnWorldbook ? `history/events/${evItem.id}/event.txt` : `历史/事件/${evItem.id}/事件.txt`);
       if (has(nextFiles, file)) throw new Error(`事件文件已存在：${file}`);
       nextFiles[file] = yamlText;
       created.add(file);
@@ -727,7 +732,7 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
   }
 
   // 5. 在内存中复检，只有未引入错误的提案才返回文件差异。
-  const afterCheck = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(nextFiles), sampling: false, checkBasemapFiles: false});
+  const afterCheck = await checkWorldbookCore(wbRoot, {...mountFiles(nextFiles), sampling: false, checkBasemapFiles: false});
   const newErrors = afterCheck.errors.filter(e => !baseErrors.has(`${e.规则}|${e.文件}|${e.说明}`));
   if (newErrors.length > 0) {
     return reject('worldbook-check', newErrors.map(e => `${e.规则} ${e.文件}：${e.说明}`), {checkErrors: newErrors});
@@ -738,10 +743,12 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
   if (typeof options.chapterText === 'string') {
     const parsedCh = parseNovelMarkdown(options.chapterText);
     const nextFm = {...parsedCh.frontmatter, 已记账: true};
-    updatedChapterMarkdown = stringifyNovelMarkdown(nextFm, parsedCh.body);
+    const chLocale = options.locale ?? (parsedCh.schemaLocale === 'en' ? 'en' : 'zh');
+    updatedChapterMarkdown = stringifyNovelMarkdown(nextFm, parsedCh.body, {locale: chLocale});
   } else if (options.chapterDoc) {
     const nextFm = {...(options.chapterDoc.frontmatter ?? {}), 已记账: true};
-    updatedChapterMarkdown = stringifyNovelMarkdown(nextFm, options.chapterDoc.body ?? '');
+    const chLocale = options.locale ?? (options.chapterDoc.schemaLocale === 'en' ? 'en' : 'zh');
+    updatedChapterMarkdown = stringifyNovelMarkdown(nextFm, options.chapterDoc.body ?? '', {locale: chLocale});
   }
 
   return {
@@ -1012,7 +1019,8 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
     ...selectedFloors.map(fl => fl.narration || fl.input).filter(Boolean),
   ];
   const body = bodyParts.join('\n\n');
-  const chapterMarkdown = stringifyNovelMarkdown(frontmatter, body);
+  const draftLocale = options.locale ?? (options.novelTree?.schemaLocale === 'en' ? 'en' : 'zh');
+  const chapterMarkdown = stringifyNovelMarkdown(frontmatter, body, {locale: draftLocale});
 
   const style = isText(options.style) ? options.style.trim() : '克制流畅的长篇文学叙事';
   const hasNormsOption = Boolean(
