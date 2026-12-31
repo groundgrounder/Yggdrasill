@@ -161,7 +161,7 @@ Layer 1 changes only by revising the Yggdrasill specification; cards cannot over
 
 - Text-tier edits never grant Session State: do not write "married," "owns X," "holds office," or "mastered technique Y" into prose or another field; do not shift Narrative Condition scope through rewording; do not touch structure, declarations, tests, or the checker. When a fact sits in the wrong place, remove the invalid assertion, keep behavioral phrasing, and flag the gap for a structural-tier edit instead of writing new events yourself.
 - Before schema-tier and structural-tier edits, run checks and tests to record baseline failures. Afterward, run the same checks and separate newly introduced failures from pre-existing ones in your handoff.
-- Before structural-tier edits, run `ygg trace <worldbook-dir> <object-key>` (for example, `ygg trace examples/三国演义/世界书 '事件:桃园结义'`) in the project to list every reference before updating them together.
+- Before structural-tier edits, run `ygg trace <worldbook-dir> <object-key>` (for example, `ygg trace examples/camelot/worldbook '事件:The Coronation of Arthur'`) in the project to list every reference before updating them together.
 - Never alter tests or the checker just to pass checks. When counts or snapshots change legitimately, report the exact assertion and confirm before updating.
 - Event IDs, profile IDs, and similar keys are saved-state references. Before renaming an ID, confirm no compatible saves exist or build an old-to-new migration table.
 - Never claim an unrun check passed. In handoffs, state what changed, which tier it belongs to, which checks ran, and their results.

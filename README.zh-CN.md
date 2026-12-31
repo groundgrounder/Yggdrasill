@@ -21,7 +21,8 @@ Yggdrasill/
 ├── client/            # 全平台原生客户端（Flutter + Rust / QuickJS，含桌面端本机 CLI Agent 与随包 MCP）
 ├── adapter/           # SillyTavern 兼容导出扩展、打包解包与冒烟脚本
 ├── presets/           # SillyTavern 可选对话补全预设
-├── examples/三国演义/ # 公版示例世界书与示范 SVG 空间底图
+├── examples/three-kingdoms/ # 公版中文示例世界书（《三国演义》第一至三回）与示范 SVG 空间底图
+├── examples/camelot/  # 公版纯英文示例世界书（The Rise of Camelot）与示范 SVG 空间底图
 ├── docs/              # 快速上手、规范正本、作者指南、写作规范与参考表
 └── test/              # 自动化测试套件
 ```

@@ -60,7 +60,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Protocol Text** (协议文本): The rules sent as the first section of context, rendered from the three templates with declarations and roleplay guidelines filled in. Separate versions exist for Background State Update enabled vs disabled (see Chapters 1, 5, and 6).
 
-**Sample** (示例): The public-domain sample Worldbook *Romance of the Three Kingdoms* (`examples/三国演义/`), used to illustrate conventions and tools. Automated test fixtures live separately under `test/fixtures/雾港/`.
+**Sample** (示例): The pure-English public-domain sample Worldbook *The Rise of Camelot* (`examples/camelot/`) and the Chinese sample *Romance of the Three Kingdoms* (`examples/three-kingdoms/`), used to illustrate conventions and tools. Automated test fixtures live separately under `test/fixtures/雾港/`.
 
 ## Layers
 
@@ -442,6 +442,6 @@ External UI and documentation follow [`client/lib/l10n/copy-glossary.json`](../.
 | registered skill | Skill in entry library | `skills/` |
 | late opening | Opening time after some events | — |
 | set of ranks | Rank sequence | `settings/ranks.yaml` |
-| sample world | Sample *Romance of the Three Kingdoms* | `examples/三国演义/` |
+| sample world | Sample *The Rise of Camelot* / *Romance of the Three Kingdoms* | `examples/camelot/` / `examples/three-kingdoms/` |
 | category / type (generic) | Kind (`type`/`category` kept for specific fields) | — |
 | same-named readme | Library notes file (YAML key stays `同名说明`) | `长度预算.同名说明` |

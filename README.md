@@ -23,7 +23,8 @@ Yggdrasill/
 ├── client/            # Cross-platform native client (Flutter + Rust / QuickJS, with desktop Local CLI Agent and bundled MCP)
 ├── adapter/           # SillyTavern compatibility export extension, pack/unpack, and smoke scripts
 ├── presets/           # optional Chat Completion preset for SillyTavern
-├── examples/三国演义/ # Public-domain sample Worldbook (Romance of the Three Kingdoms) and demo SVG map
+├── examples/camelot/  # Public-domain pure-English sample Worldbook (The Rise of Camelot) and demo SVG maps
+├── examples/three-kingdoms/ # Public-domain Chinese sample Worldbook (Romance of the Three Kingdoms) and demo SVG maps
 ├── docs/              # Quickstart, specification documents, authoring guides, writing rules, and reference tables
 └── test/              # Automated test suite
 ```

@@ -72,8 +72,8 @@ Before making edits, run the check once and record existing errors and hints. Re
 Examples:
 
 ```sh
-ygg check examples/三国演义/世界书
-ygg check examples/三国演义/世界书 --static-only
+ygg check examples/camelot/worldbook
+ygg check examples/camelot/worldbook --static-only
 ```
 
 ## trace
@@ -109,8 +109,8 @@ Variants and Character Perspectives have no standalone `trace` key; inspect thei
 Examples:
 
 ```sh
-ygg trace examples/三国演义/世界书 '事件:桃园结义'
-ygg trace examples/三国演义/世界书 '角色组:刘备'
+ygg trace examples/camelot/worldbook '事件:The Coronation of Arthur'
+ygg trace examples/camelot/worldbook '角色组:Arthur'
 ```
 
 ## if
@@ -145,10 +145,10 @@ Two additional sections are included:
 Example:
 
 ```sh
-ygg if examples/三国演义/世界书 --branch 张飞怒欲杀卓:提刀杀卓
+ygg if examples/camelot/worldbook --branch 'Ector Kneels to Arthur:Arthur Refuses the Crown'
 ```
 
-This switches `张飞怒欲杀卓` from its default branch `提刀悬置` to `提刀杀卓`, causing 30 downstream events—including `丁原吕布败董卓`, `丁原怒斥董卓`, `温明园议废立`, and `省中强废立`—not to occur. After editing events or branches, first run the default path to confirm no unintended changes, then run affected plans, exclusions, or branches to verify only expected path shifts.
+This switches `Ector Kneels to Arthur` from its default branch to `Arthur Refuses the Crown`, causing 38 downstream events not to occur (0 new events, 0 stalled arcs) at timeline end `AD502`. After editing events or branches, first run the default path to confirm no unintended changes, then run affected plans, exclusions, or branches to verify only expected path shifts.
 
 `if` compares preset events and branches only; First-Appearance Initialization and dynamic events are excluded. It inspects structural paths, not narrative quality.
 
@@ -170,10 +170,10 @@ This switches `张飞怒欲杀卓` from its default branch `提刀悬置` to `�
 Examples:
 
 ```sh
-ygg preview examples/三国演义/世界书 刘备 --time 中平001年04月02日 --show-state
-ygg preview examples/三国演义/世界书 刘备 --plan 榜前长叹 --json
-ygg preview examples/三国演义/世界书 张飞 --show-state --json
-ygg preview examples/三国演义/世界书 刘备 --state /tmp/本局.json
+ygg preview examples/camelot/worldbook Arthur --time AD498-01-01 --show-state
+ygg preview examples/camelot/worldbook Arthur --plan "New Year's Morning in London" --json
+ygg preview examples/camelot/worldbook 'Sir Kay' --show-state --json
+ygg preview examples/camelot/worldbook Arthur --state /tmp/session.json
 ```
 
 `preview` checks only First-Appearance Initialization and post-sealing character state; it does not evaluate narrative quality or replace `check` sampling. Sealing failures, missing Character Groups or plans, or indeterminate timelines exit non-zero using the error codes in [Reference: Checker Rules](checker-rules.md#commands).
@@ -201,7 +201,7 @@ Unless `--no-auto-init` is passed, unappeared Character Groups listed via `--pre
 Example:
 
 ```sh
-ygg context examples/三国演义/世界书 --plan 榜前长叹 --location 涿县 --present 刘备 --present 张飞
+ygg context examples/camelot/worldbook --plan "New Year's Morning in London" --location 'The Tourney Field' --present Arthur --present 'Sir Kay'
 ```
 
 ## tree
@@ -220,8 +220,8 @@ Output paths are validated: targeting anywhere inside `<worldbook-dir>` (includi
 Examples:
 
 ```sh
-ygg tree examples/三国演义/世界书 --stats-only
-ygg tree examples/三国演义/世界书 --out /tmp/三国事件树.md
+ygg tree examples/camelot/worldbook --stats-only
+ygg tree examples/camelot/worldbook --out /tmp/camelot-event-tree.md
 ```
 
 ## map
@@ -258,7 +258,7 @@ Static-check errors are recorded in the result without changing the exit code; o
 Example:
 
 ```sh
-ygg status examples/三国演义
+ygg status examples/camelot
 ```
 
 ## init
@@ -302,7 +302,7 @@ Formatting uses 2-space indentation and LF line endings, block style for non-emp
 Example:
 
 ```sh
-ygg format examples/三国演义/世界书 --check
+ygg format examples/camelot/worldbook --check
 ```
 
 ## migrate
@@ -352,9 +352,9 @@ Packing validates required Card Manifest fields (`card_id`, `card_version`, `nam
 Examples:
 
 ```sh
-ygg pack examples/三国演义
+ygg pack examples/camelot
 # Or specify the project path from any directory
-node cli/ygg.mjs pack examples/三国演义 --prepare-only
+node cli/ygg.mjs pack examples/camelot --prepare-only
 ```
 
 ## unpack

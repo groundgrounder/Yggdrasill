@@ -169,14 +169,14 @@ Yggdrasill defines only the parts of Author Notes read or written by tools. `rea
 
 ## Sample Walkthrough
 
-The public-domain sample *Romance of the Three Kingdoms* (`examples/三国演义/`) illustrates how these rules apply to a concrete card, supplemented with neutral generic examples for a few syntax features unused by the main sample. Built from the public-domain Wikisource text of Chapters 1–3 of *Romance of the Three Kingdoms*, the sample contains 37 Character Groups, 45 profiles, 150 events, 15 event arcs, and 80 entries across 3 entry libraries (59 locations, 13 equipment, 8 factions), exercising both organization modes, multiple field kinds, and all five layers. It uses a uniform calendar: `中平` with 3-digit years, 12 months per year, and 30 days per month. A card with uneven month lengths (such as a four-season calendar `days_per_month: [91, 91, 91, 92]`, legacy Chinese `每月天数`) lists each month's days the same way in `settings/calendar.yaml`.
+The primary English sample *The Rise of Camelot* (`examples/camelot/`) is a 100% English-schema, zero-CJK Worldbook with 21 Character Groups, 32 profiles, 56 events, 10 event arcs, and 52 entries across 4 entry libraries (23 locations, 7 equipment, 10 factions, 12 skills), ISO dates (`AD498-01-01`), 3 SVG maps (`Britain.svg`, `Logres.svg`, `London.svg`), and an appearance theme. The Chinese public-domain sample *Romance of the Three Kingdoms* (`examples/three-kingdoms/`) illustrates how these rules apply to a Chinese literary work (preserving `format: cjk` traditional era dates, Chinese literary prose, Chinese entity IDs, and Chinese custom fields), supplemented with neutral generic examples for a few syntax features unused by the main sample. Built from the public-domain Wikisource text of Chapters 1–3 of *Romance of the Three Kingdoms*, it contains 37 Character Groups, 45 profiles, 150 events, 15 event arcs, and 80 entries across 3 entry libraries (59 locations, 13 equipment, 8 factions), exercising both organization modes, multiple field kinds, and all five layers. It uses a uniform calendar: `中平` with 3-digit years, 12 months per year, and 30 days per month. A card with uneven month lengths (such as a four-season calendar `days_per_month: [91, 91, 91, 92]`, legacy Chinese `每月天数`) lists each month's days the same way in `settings/calendar.yaml`.
 
 ### Layout
 
 The *Romance of the Three Kingdoms* project directory looks like this (listing only a sample of repeated file kinds):
 
 ```text
-examples/三国演义/
+examples/three-kingdoms/
 ├── worldbook/
 │   ├── characters/
 │   │   ├── 刘备/

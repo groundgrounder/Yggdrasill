@@ -16,11 +16,11 @@ Core mechanics, prose rules, and CLI flags stay in their canonical documents for
 
 For first-time users, download the cross-platform client directly (it bundles the pure JS engine and offline `yggdrasill-skills v0.4.0`). Installation and initial setup are covered in [Quickstart](quickstart.md). To install the `ygg` CLI (`Node.js >= 20`) and official skills inside an external AI Agent without the client, see [External Integrations](integrations.md). For client architecture and building from source, see [`client/README.md`](../../client/README.md).
 
-To get familiar with tool feedback first, run two read-only commands against the bundled public-domain sample *Romance of the Three Kingdoms* (Chapters 1–3, `examples/三国演义/世界书`):
+To get familiar with tool feedback first, run two read-only commands against the pure-English public-domain sample *The Rise of Camelot* (`examples/camelot/worldbook`; the Chinese sample *Romance of the Three Kingdoms* lives at `examples/three-kingdoms/worldbook`):
 
 ```sh
-ygg check examples/三国演义/世界书
-ygg tree examples/三国演义/世界书 --stats-only
+ygg check examples/camelot/worldbook
+ygg tree examples/camelot/worldbook --stats-only
 ```
 
 ### Initializing a Project
@@ -166,7 +166,7 @@ If you only write and roleplay in the client or CLI, you can stop at the previou
 #### Theme Customization
 
 - **Skill**: `ygg-theme` ([`ygg-theme`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-theme/SKILL.md)).
-- **Output**: Add `<project-dir>/appearance/` (single-theme `theme.yaml` with optional `theme.css`, or multi-theme subdirectories) to customize panels, per-turn status bars, and prose typography using declarative style variables and scoped CSS (see `examples/三国演义/外观/`).
+- **Output**: Add `<project-dir>/appearance/` (single-theme `theme.yaml` with optional `theme.css`, or multi-theme subdirectories) to customize panels, per-turn status bars, and prose typography using declarative style variables and scoped CSS (see `examples/camelot/appearance/` or `examples/three-kingdoms/appearance/`).
 - **Safety check**: Run `scripts/theme-tool.mjs validate` inside `ygg-theme` to verify red lines (no JS, no external URLs, no bare global selectors), and run `preview` to generate an offline single-file HTML preview for checking light/dark themes and narrow screens. `appearance/` sits outside `worldbook/`, so adding or editing themes never changes existing saves' Worldbook hash.
 
 #### Layer 5: Character Card Packing
