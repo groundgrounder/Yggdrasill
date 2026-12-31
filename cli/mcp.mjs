@@ -44,12 +44,12 @@ export const MCP_USAGE = '用法：ygg mcp [--project <项目目录>] [--skills-
 
 const PROJECT_DIR_PROP = {
   type: 'string',
-  description: '可选。作品根目录或其中的 世界书/ 目录；未传时回退至 --project 或启动 cwd。',
+  description: 'Optional. Project root directory or its worldbook subdirectory; falls back to --project or cwd.',
 };
 
 const SAVES_DIR_PROP = {
   type: 'string',
-  description: '可选。扮演存档根目录；未传时默认使用作品目录下的 saves/。',
+  description: 'Optional. Root directory for play saves; defaults to saves/ inside the project directory.',
 };
 
 const objSchema = (properties = {}, required = []) => ({
@@ -440,10 +440,10 @@ function buildTools(runtime) {
     {
       name: 'ygg_check',
       readOnly: true,
-      description: '校验世界书目录的静态规则与抽样一致性，返回结构化 JSON 检查报告。',
+      description: 'Validate static rules and sampling consistency for the worldbook, returning a structured JSON report.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        static_only: {type: 'boolean', description: '为 true 时仅执行静态检查，跳过抽样封卷。'},
+        static_only: {type: 'boolean', description: 'When true, run static checks only and skip sampling.'},
       }),
       handler: async args => {
         const {projectDir, worldbookDir} = resolveDirs(args);
@@ -454,7 +454,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_status',
       readOnly: true,
-      description: '只读盘点作品第 0 至 5 层构筑进度、缺口清单与推荐技能。',
+      description: 'Inspect layer 0-5 project build progress, gaps, and recommended skills (read-only).',
       inputSchema: objSchema({project_dir: PROJECT_DIR_PROP}),
       handler: async args => {
         const {projectDir} = resolveDirs(args);
@@ -464,7 +464,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_context',
       readOnly: true,
-      description: '只读封卷并推演指定场景的路由上下文与字符预算审计明细。',
+      description: 'Preview routed context and character budget audit details for a scene (read-only).',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         worldline: {type: 'string'},
@@ -473,8 +473,8 @@ function buildTools(runtime) {
         state_file: {type: 'string'},
         location: {type: 'string'},
         scene: {type: 'string'},
-        present: stringListSchema('在场角色组 ID 列表。'),
-        messages: stringListSchema('最近消息文本列表。'),
+        present: stringListSchema('List of character group IDs present in the scene.'),
+        messages: stringListSchema('List of recent message texts.'),
         no_auto_init: {type: 'boolean'},
         raw: {type: 'boolean'},
       }),
@@ -498,18 +498,18 @@ function buildTools(runtime) {
     {
       name: 'ygg_what_if',
       readOnly: true,
-      description: '在时间轴末尾对比默认路径与指定分支、方案、排除事件或停用角色组的差异与影响面。',
+      description: 'Compare the default timeline path against specified branches, plans, excluded events, or disabled character groups.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         worldline: {type: 'string'},
         plan: {type: 'string'},
-        exclude: stringListSchema('要排除的事件 ID 列表。'),
+        exclude: stringListSchema('List of event IDs to exclude.'),
         branch: {
           type: 'array',
-          description: '指定分支列表，每项为 "事件ID:分支ID" 字符串或 {event_id, branch_id} 对象。',
+          description: 'List of branch overrides as "eventId:branchId" strings or {event_id, branch_id} objects.',
           items: {anyOf: [{type: 'string'}, {type: 'object', properties: {event_id: {type: 'string'}, branch_id: {type: 'string'}}, required: ['event_id', 'branch_id'], additionalProperties: false}]},
         },
-        disable_group: stringListSchema('要停用的角色组 ID 列表。'),
+        disable_group: stringListSchema('List of character group IDs to disable.'),
       }),
       handler: async args => {
         const {projectDir, worldbookDir} = resolveDirs(args);
@@ -528,7 +528,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_tree',
       readOnly: true,
-      description: '只读生成世界书事件树与候选台词统计（不写出磁盘文件）。',
+      description: 'Generate the worldbook event tree and candidate line statistics without writing files.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         stats_only: {type: 'boolean'},
@@ -542,7 +542,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_map_tree',
       readOnly: true,
-      description: '只读查看世界书地点树、坐标、底图引用与通道边。',
+      description: 'Inspect the worldbook location tree, coordinates, basemap references, and route edges (read-only).',
       inputSchema: objSchema({project_dir: PROJECT_DIR_PROP}),
       handler: async args => {
         const {projectDir, worldbookDir} = resolveDirs(args);
@@ -552,12 +552,12 @@ function buildTools(runtime) {
     {
       name: 'ygg_map_distance',
       readOnly: true,
-      description: '计算两个地点之间的直线距离、通道路径与行程耗时。',
+      description: 'Calculate straight-line distance, route path, and travel time between two locations.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        from: {type: 'string', description: '起点地点 ID。'},
-        to: {type: 'string', description: '终点地点 ID。'},
-        rate: {type: 'string', description: '可选行程速率名称。'},
+        from: {type: 'string', description: 'Origin location ID.'},
+        to: {type: 'string', description: 'Destination location ID.'},
+        rate: {type: 'string', description: 'Optional travel rate name.'},
       }, ['from', 'to']),
       handler: async args => {
         const {projectDir, worldbookDir} = resolveDirs(args);
@@ -569,15 +569,15 @@ function buildTools(runtime) {
     {
       name: 'ygg_map_slice',
       readOnly: true,
-      description: '提取指定焦点地点的空间切片（位置链、邻近出口、下级区域与角色分布）。',
+      description: 'Extract a spatial slice for a focus location (ancestry chain, nearby exits, child areas, and character distribution).',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        location: {type: 'string', description: '焦点地点 ID。'},
+        location: {type: 'string', description: 'Focus location ID.'},
         worldline: {type: 'string'},
         time: {type: 'string'},
         plan: {type: 'string'},
         state_file: {type: 'string'},
-        present: stringListSchema('在场角色组 ID 列表。'),
+        present: stringListSchema('List of character group IDs present in the scene.'),
         max_nearby: {type: 'integer', minimum: 1},
       }, ['location']),
       handler: async args => {
@@ -595,7 +595,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_map_canvas',
       readOnly: true,
-      description: '计算指定层级地点底图的 viewBox、物理范围与子地点像素坐标对照表。',
+      description: 'Compute viewBox, physical bounds, and pixel coordinate mapping for child locations at a map layer.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         parent_id: {type: 'string'},
@@ -617,11 +617,11 @@ function buildTools(runtime) {
     {
       name: 'ygg_map_validate_svg',
       readOnly: true,
-      description: '校验 SVG 文本或本地 SVG 文件是否符合离线静态安全限制。',
+      description: 'Validate whether SVG markup or a local SVG file meets offline static safety restrictions.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        svg: {type: 'string', description: '待校验的 SVG 文本内容。'},
-        file_path: {type: 'string', description: '待校验的 SVG 文件路径（与 svg 二选一）。'},
+        svg: {type: 'string', description: 'SVG markup to validate.'},
+        file_path: {type: 'string', description: 'Path to an SVG file to validate (mutually exclusive with svg).'},
       }),
       handler: async args => {
         const hasSvg = typeof args.svg === 'string';
@@ -642,7 +642,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_status',
       readOnly: true,
-      description: '只读查看指定扮演存档的当前轮次、时空状态与待结算提示。',
+      description: 'Inspect current turn, time/location state, and pending status for a play save (read-only).',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
@@ -658,7 +658,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_context',
       readOnly: true,
-      description: '只读生成指定扮演存档下一轮的路由上下文与审计信息。',
+      description: 'Generate next-turn routing context and audit details for a play save (read-only).',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
@@ -676,14 +676,14 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_bookkeeper_prompt',
       readOnly: true,
-      description: '生成扮演后台状态更新提示词与 JSON Schema。',
+      description: 'Generate the background state-update (bookkeeper) prompt and JSON Schema for a play turn.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
-        narration: {type: 'string', description: '本轮叙事正文（pending 为 true 时可省略）。'},
-        input: {type: 'string', description: '可选玩家输入文本。'},
-        hint: {type: 'string', description: '可选修补提示文本。'},
-        pending: {type: 'boolean', description: '为 true 时读取存档暂存轮次。'},
+        narration: {type: 'string', description: 'Narration text for the turn (optional when pending is true).'},
+        input: {type: 'string', description: 'Optional player input text.'},
+        hint: {type: 'string', description: 'Optional repair hint text.'},
+        pending: {type: 'boolean', description: 'When true, read the staged turn from the save.'},
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id']),
       handler: async args => {
@@ -726,7 +726,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_novel_list',
       readOnly: true,
-      description: '列出作品写作目录（小说/）中的书目、卷章与支线统计。',
+      description: 'List book metadata, volumes, chapters, and branch statistics in the project novel directory.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         branch: {type: 'string'},
@@ -741,10 +741,10 @@ function buildTools(runtime) {
     {
       name: 'ygg_novel_context',
       readOnly: true,
-      description: '按指定章节锚点与视角执行无剧透封卷路由，返回写作上下文。',
+      description: 'Run spoiler-free routed context generation for a chapter anchor and POV.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        chapter: {type: 'string', description: '章节相对路径。'},
+        chapter: {type: 'string', description: 'Relative path to the chapter.'},
       }, ['chapter']),
       handler: async args => {
         const {projectDir} = resolveDirs(args);
@@ -754,7 +754,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_novel_check',
       readOnly: true,
-      description: '执行写作目录确定性防吃书检查。',
+      description: 'Run deterministic continuity checks on the novel directory.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         chapter: {type: 'string'},
@@ -772,7 +772,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_novel_review_prompt',
       readOnly: true,
-      description: '生成指定章节或全书的无剧透深校提示词与 JSON Schema。',
+      description: 'Generate a spoiler-free deep review prompt and JSON Schema for a chapter or the whole novel.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         chapter: {type: 'string'},
@@ -788,10 +788,10 @@ function buildTools(runtime) {
     {
       name: 'ygg_novel_sync_prompt',
       readOnly: true,
-      description: '生成章末事实提炼提示词与世界书同步提案 Schema。',
+      description: 'Generate an end-of-chapter fact extraction prompt and worldbook sync proposal schema.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        chapter: {type: 'string', description: '章节相对路径。'},
+        chapter: {type: 'string', description: 'Relative path to the chapter.'},
       }, ['chapter']),
       handler: async args => {
         const {projectDir} = resolveDirs(args);
@@ -803,7 +803,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_norms_list',
       readOnly: true,
-      description: '列出作品级与内置创作规范预设池及默认绑定配置。',
+      description: 'List project and built-in norms presets and default binding configuration.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         category: {type: 'string', enum: ['文本规范', '文风', '旁白']},
@@ -818,7 +818,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_norms_show',
       readOnly: true,
-      description: '查看指定分类与名称的创作规范预设内容与元数据。',
+      description: 'Show content and metadata for a norms preset by category and name.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         category: {type: 'string', enum: ['文本规范', '文风', '旁白']},
@@ -836,11 +836,11 @@ function buildTools(runtime) {
     {
       name: 'ygg_norms_parse_st_preset',
       readOnly: true,
-      description: '只读解析并清洗 SillyTavern 预设 JSON，返回分类条目与可选整理提示词。',
+      description: 'Read-only parse and sanitize a SillyTavern preset JSON, returning categorized entries and an optional conversion prompt.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        preset_json: jsonOrObjectSchema('预设 JSON 字符串或对象。'),
-        file_path: {type: 'string', description: '预设 JSON 文件路径（与 preset_json 二选一）。'},
+        preset_json: jsonOrObjectSchema('Preset JSON string or object.'),
+        file_path: {type: 'string', description: 'Path to a preset JSON file (mutually exclusive with preset_json).'},
         source_name: {type: 'string'},
         include_disabled: {type: 'boolean'},
         prompt_only: {type: 'boolean'},
@@ -881,11 +881,11 @@ function buildTools(runtime) {
     {
       name: 'ygg_pack_preview',
       readOnly: true,
-      description: '只读预览角色卡打包清单、世界书哈希、程序指纹与检查结果（不写入磁盘）。',
+      description: 'Preview the character card packaging manifest, worldbook hash, program fingerprint, and check results without writing to disk.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        face: {type: 'string', description: '可选卡面 YAML 文件路径，默认 <项目目录>/卡面.yaml。'},
-        compatible: stringListSchema('可选兼容旧程序指纹列表（64 位小写十六进制）。'),
+        face: {type: 'string', description: 'Optional card face YAML path; defaults to the project card face YAML.'},
+        compatible: stringListSchema('Optional list of compatible legacy program fingerprints (64-char lowercase hex).'),
       }),
       handler: async args => {
         const {projectDir, worldbookDir} = resolveDirs(args);
@@ -957,7 +957,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_skills_list',
       readOnly: true,
-      description: '只读发现当前环境可用的 Yggdrasill 官方技能目录。',
+      description: 'Discover official Yggdrasill skills available in the current environment (read-only).',
       inputSchema: objSchema({}),
       handler: async () => {
         const result = await discoverSkills({skillsDir, env, fsImpl, pathImpl});
@@ -974,10 +974,10 @@ function buildTools(runtime) {
     {
       name: 'load_skill',
       readOnly: true,
-      description: '按技能 ID 只读加载 SKILL.md 或该技能目录下的安全相对子路径参考文档。',
+      description: 'Load SKILL.md or a safe relative reference file inside a skill directory by skill ID (read-only).',
       inputSchema: objSchema({
-        skill_id: {type: 'string', description: '技能 ID，例如 ygg-guide。'},
-        reference_path: {type: 'string', description: '可选。技能目录内的相对路径，例如 references/guide.md。'},
+        skill_id: {type: 'string', description: 'Skill ID, e.g. ygg-guide.'},
+        reference_path: {type: 'string', description: 'Optional relative path inside the skill directory, e.g. references/guide.md.'},
       }, ['skill_id']),
       handler: async args => {
         const skillId = assertArgString(args.skill_id, 'skill_id').trim();
@@ -1028,7 +1028,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_init',
       readOnly: false,
-      description: '初始化新作品目录及四份基础声明。',
+      description: 'Initialize a new project directory with the four baseline declaration files.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         era_prefix: {type: 'string'},
@@ -1052,7 +1052,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_format',
       readOnly: false,
-      description: '统一世界书 YAML 排版与键顺序（默认写入；传 check_only=true 仅检查）。',
+      description: 'Format worldbook YAML layout and key ordering (writes by default; pass check_only=true to verify only).',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         check_only: {type: 'boolean'},
@@ -1065,7 +1065,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_migrate',
       readOnly: false,
-      description: '将单层角色档案等价上提为组级基线并去重可继承初始能力。',
+      description: 'Hoist single-layer character profiles to group-level baselines and deduplicate inherited initial capabilities.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         dry_run: {type: 'boolean'},
@@ -1082,15 +1082,15 @@ function buildTools(runtime) {
     {
       name: 'ygg_map_save_svg_basemap',
       readOnly: false,
-      description: '校验静态安全 SVG 后写入 <作品>/地图/，并可按需更新对应地点文件的 底图 字段。',
+      description: 'Validate and save a safe static SVG under the project maps directory, optionally updating the location basemap binding.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        file_name: {type: 'string', description: '地图/ 下的安全相对 .svg 文件路径，例如 天下.svg。'},
-        svg: {type: 'string', description: '静态安全 SVG 文本内容。'},
-        location_id: {type: 'string', description: '可选。要绑定底图的地点 ID；省略且提供 bounds 时写入 地点/地点.txt。'},
+        file_name: {type: 'string', description: 'Safe relative .svg file path inside the maps directory, e.g. world.svg.'},
+        svg: {type: 'string', description: 'Safe static SVG markup.'},
+        location_id: {type: 'string', description: 'Optional location ID to bind the basemap to; omit with bounds to update the root locations file.'},
         bounds: {
           type: 'array',
-          description: '可选。长度 4 的物理范围数组 [西, 南, 东, 北]；提供时将更新对应地点文件的 底图 字段。',
+          description: 'Optional 4-element physical bounds array [west, south, east, north]; updates the location basemap binding when provided.',
           minItems: 4,
           maxItems: 4,
           items: {anyOf: [{type: 'string'}, {type: 'number'}]},
@@ -1203,12 +1203,12 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_init_sandbox',
       readOnly: false,
-      description: '从零设定 spec 初始化新的扮演存档。',
+      description: 'Initialize a new play save from a zero-setup sandbox spec.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
-        spec: jsonOrObjectSchema('零设定开局 spec 对象或 JSON 字符串。'),
-        prefs: jsonOrObjectSchema('可选扮演偏好对象或 JSON 字符串。'),
+        spec: jsonOrObjectSchema('Sandbox initialization spec object or JSON string.'),
+        prefs: jsonOrObjectSchema('Optional play preferences object or JSON string.'),
         force: {type: 'boolean'},
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id', 'spec']),
@@ -1229,17 +1229,17 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_init_card',
       readOnly: false,
-      description: '从作品目录或成品角色卡初始化新的扮演存档。',
+      description: 'Initialize a new play save from a project directory or packaged character card.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
-        source: {type: 'string', description: '可选。作品目录或角色卡路径；默认使用当前作品目录。'},
+        source: {type: 'string', description: 'Optional project directory or character card path; defaults to the current project directory.'},
         plan: {type: 'string'},
         worldline: {type: 'string'},
         time: {type: 'string'},
         roleplay: {type: 'string'},
-        player_spec: jsonOrObjectSchema('可选玩家定制对象或 JSON 字符串。'),
-        prefs: jsonOrObjectSchema('可选扮演偏好对象或 JSON 字符串。'),
+        player_spec: jsonOrObjectSchema('Optional player customization object or JSON string.'),
+        prefs: jsonOrObjectSchema('Optional play preferences object or JSON string.'),
         living: {type: 'boolean'},
         force: {type: 'boolean'},
         saves_dir: SAVES_DIR_PROP,
@@ -1264,11 +1264,11 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_commit',
       readOnly: false,
-      description: '提交一轮扮演正文与后台状态更新 JSON，写入新楼层快照。',
+      description: 'Commit a play turn narration and background state-update JSON, writing a new floor snapshot.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
-        keep_json: jsonOrObjectSchema('后台状态更新 JSON 对象或字符串。'),
+        keep_json: jsonOrObjectSchema('Background state-update JSON object or string.'),
         narration: {type: 'string'},
         input: {type: 'string'},
         pending: {type: 'boolean'},
@@ -1306,12 +1306,12 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_rollback',
       readOnly: false,
-      description: '将扮演存档回退至上一轮或指定轮次。可选布尔属性 rollbackGrowth（默认 true，传 false 时保留已写入的世界书扩展设定文件）。',
+      description: 'Roll back a play save to the previous turn or a specified floor. Optional rollbackGrowth defaults to true; pass false to keep written worldbook growth files.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
         to: {type: 'integer', minimum: 0},
-        rollbackGrowth: {type: 'boolean', description: '可选，默认 true；传 false 时保留已写入的世界书扩展设定文件。'},
+        rollbackGrowth: {type: 'boolean', description: 'Optional, defaults to true; pass false to keep written worldbook growth files.'},
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id']),
       handler: async args => {
@@ -1326,7 +1326,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_export',
       readOnly: false,
-      description: '将扮演存档导出为可继续编辑或打包的作品目录。',
+      description: 'Export a play save as an editable or packagable project directory.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
@@ -1353,12 +1353,12 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_config',
       readOnly: false,
-      description: '查看或更新扮演存档的偏好与动态扩写开关。',
+      description: 'View or update preferences and dynamic world-growth toggle for a play save.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
         living: {type: 'boolean'},
-        prefs: jsonOrObjectSchema('扮演偏好补丁对象或 JSON 字符串。'),
+        prefs: jsonOrObjectSchema('Play preferences patch object or JSON string.'),
         text_norms: {type: 'string'},
         text_norms_custom: {type: 'string'},
         clear_text_norms: {type: 'boolean'},
@@ -1409,11 +1409,11 @@ function buildTools(runtime) {
     {
       name: 'ygg_novel_sync_apply',
       readOnly: false,
-      description: '校验章末同步提案并在复检无新增错误后写入世界书。',
+      description: 'Validate an end-of-chapter sync proposal and apply it to the worldbook when re-check introduces no new errors.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         chapter: {type: 'string'},
-        proposal: jsonOrObjectSchema('同步提案 JSON 对象或字符串。'),
+        proposal: jsonOrObjectSchema('Sync proposal JSON object or string.'),
         dry_run: {type: 'boolean'},
       }, ['chapter', 'proposal']),
       handler: async args => {
@@ -1432,7 +1432,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_novel_export',
       readOnly: false,
-      description: '导出写作目录为 Markdown、TXT 或 EPUB 3 文件。',
+      description: 'Export the novel directory as Markdown, TXT, or EPUB 3.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         format: {type: 'string', enum: ['md', 'txt', 'epub']},
@@ -1450,7 +1450,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_novel_config',
       readOnly: false,
-      description: '更新小说书目或指定支线的创作规范绑定与文风补充说明。',
+      description: 'Update norms bindings and style note for the novel book or a specific branch.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         branch: {type: 'string'},
@@ -1474,7 +1474,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_norms_save',
       readOnly: false,
-      description: '保存自定义文本规范、文风或旁白预设到 <作品>/规范/。',
+      description: 'Save a custom text norms, style, or narrator preset inside the project norms directory.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         category: {type: 'string', enum: ['文本规范', '文风', '旁白']},
@@ -1498,7 +1498,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_norms_delete',
       readOnly: false,
-      description: '删除作品自定义创作规范预设（内置只读预设不可删除）。',
+      description: 'Delete a custom project norms preset (built-in read-only presets cannot be deleted).',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         category: {type: 'string', enum: ['文本规范', '文风', '旁白']},
@@ -1512,7 +1512,7 @@ function buildTools(runtime) {
     {
       name: 'ygg_norms_use',
       readOnly: false,
-      description: '更新作品级默认文本规范与文风绑定（写入 规范/配置.yaml）。',
+      description: 'Update project-level default text norms and style bindings in the project norms config.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         text_norms: {type: 'string'},
@@ -1530,12 +1530,12 @@ function buildTools(runtime) {
     {
       name: 'ygg_pack',
       readOnly: false,
-      description: '校验并打包作品为 SillyTavern 增强角色卡 JSON（可选仅生成 bundle）。',
+      description: 'Validate and package a project into a SillyTavern enhanced character card JSON (optionally bundle only).',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         face: {type: 'string'},
         prepare_only: {type: 'boolean'},
-        compatible: stringListSchema('兼容旧程序指纹列表（64 位小写十六进制）。'),
+        compatible: stringListSchema('List of compatible legacy program fingerprints (64-char lowercase hex).'),
       }),
       handler: async args => {
         const {projectDir} = resolveDirs(args);
@@ -1555,19 +1555,19 @@ const RESOURCES = Object.freeze([
   {
     uri: RESOURCE_GUIDE,
     name: 'Yggdrasill MCP Guide',
-    description: '作品目录分层结构、写作与扮演协同约定及 MCP 工具速查。',
+    description: 'Project directory layout, novel and play collaboration conventions, and MCP tool reference.',
     mimeType: 'text/markdown',
   },
   {
     uri: RESOURCE_INSTRUCTIONS,
     name: 'Project Instructions',
-    description: '只读合并当前作品根目录 AGENTS.md 的创作指令。',
+    description: 'Read-only view of authoring instructions in the project root AGENTS.md.',
     mimeType: 'text/markdown',
   },
   {
     uri: RESOURCE_SKILLS_CATALOG,
     name: 'Skills Catalog',
-    description: '当前发现的 Yggdrasill 技能目录 JSON。',
+    description: 'JSON catalog of discovered Yggdrasill skills.',
     mimeType: 'application/json',
   },
 ]);

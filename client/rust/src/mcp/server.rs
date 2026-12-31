@@ -217,19 +217,19 @@ impl McpServerState {
                 {
                     "uri": URI_GUIDE,
                     "name": "Yggdrasill Guide",
-                    "description": "作品目录结构（世界书/、小说/、规范/、地图/）、分层编辑准则与 MCP 工具速查",
+                    "description": "Project directory layout (worldbook, novel, norms, maps), layered editing guidelines, and MCP tool reference",
                     "mimeType": "text/markdown"
                 },
                 {
                     "uri": URI_INSTRUCTIONS,
                     "name": "Yggdrasill Instructions",
-                    "description": "合并全局与当前作品 AGENTS.md 的有效创作指令",
+                    "description": "Effective authoring instructions merged from global and project AGENTS.md",
                     "mimeType": "text/markdown"
                 },
                 {
                     "uri": URI_SKILLS_CATALOG,
                     "name": "Yggdrasill Skills Catalog",
-                    "description": "当前可用技能目录 JSON",
+                    "description": "JSON catalog of currently available skills",
                     "mimeType": "application/json"
                 }
             ]

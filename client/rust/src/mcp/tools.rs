@@ -76,282 +76,282 @@ macro_rules! spec {
 }
 
 const TOOL_SPECS: &[ToolSpec] = &[
-    // --- 只读工具（27 项） ---
+    // --- Read-only tools (27) ---
     spec!(
         "read_file",
-        "读取 UTF-8 文件（支持只读 来源资料/），行号从 1 开始，首尾均包含。",
+        "Read a UTF-8 file (supports read-only source materials). Line numbers are 1-based and inclusive.",
         false,
         ["path"],
         ["start_line", "end_line"]
     ),
     spec!(
         "list_files",
-        "列出项目内受管文件与只读来源资料。",
+        "List managed project files and read-only source materials.",
         false,
         [],
         ["prefix"]
     ),
     spec!(
         "search_files",
-        "按关键词或正则检索 UTF-8 行（支持只读 来源资料/）。",
+        "Search UTF-8 lines by keyword or regex (supports read-only source materials).",
         false,
         ["query"],
         ["prefix", "regex", "limit"]
     ),
-    spec!("ygg_check", "检查当前世界书。", false, [], []),
+    spec!("ygg_check", "Check the current worldbook.", false, [], []),
     spec!(
         "ygg_status",
-        "盘点当前项目的构筑进度。",
+        "Inspect build progress for the current project.",
         false,
         [],
         ["options"]
     ),
     spec!(
         "ygg_context",
-        "预览世界书路由上下文。",
+        "Preview worldbook routing context.",
         false,
         [],
         ["options"]
     ),
-    spec!("ygg_what_if", "推演事件分支。", false, [], ["options"]),
-    spec!("ygg_tree", "生成事件树 Markdown。", false, [], ["options"]),
+    spec!("ygg_what_if", "Simulate event branches.", false, [], ["options"]),
+    spec!("ygg_tree", "Generate event tree Markdown.", false, [], ["options"]),
     spec!(
         "ygg_map_tree",
-        "查询空间分区、地点坐标、通道拓扑与既有底图绑定概况。",
+        "Query spatial partitions, location coordinates, route topology, and existing basemap bindings.",
         false,
         [],
         []
     ),
     spec!(
         "ygg_map_distance",
-        "查询两地直线与通道最短路距离、方位、高差与各速率耗时。",
+        "Query straight-line and shortest-path distances, bearing, elevation delta, and travel time per rate.",
         false,
         ["from_id", "to_id"],
         ["rate"]
     ),
     spec!(
         "ygg_map_slice",
-        "渲染指定焦点地点的空间切片与周边角色分布。",
+        "Render the spatial slice and nearby character distribution for a focus location.",
         false,
         ["focus_id"],
         ["options"]
     ),
     spec!(
         "ygg_map_canvas",
-        "计算目标层物理覆盖范围、等比 viewBox 及地点/通道像素对照表。",
+        "Compute target-layer physical bounds, aspect-preserving viewBox, and pixel lookup tables for locations and routes.",
         false,
         [],
         ["parent_id", "space_id", "width", "height", "padding_ratio"]
     ),
     spec!(
         "ygg_map_validate_svg",
-        "只读校验静态 SVG 是否安全合规（不含脚本、外链或事件属性）。",
+        "Read-only validation ensuring a static SVG is safe (no scripts, external links, or event handlers).",
         false,
         ["svg_content"],
         []
     ),
     spec!(
         "ygg_play_status",
-        "查看游玩状态摘要，使用当前会话或 payload。",
+        "Inspect play state summary using the active session or payload.",
         false,
         [],
         ["payload"]
     ),
     spec!(
         "ygg_play_context",
-        "生成游玩路由上下文，使用当前会话或 payload。",
+        "Generate play routing context using the active session or payload.",
         false,
         [],
         ["payload"]
     ),
     spec!(
         "ygg_play_bookkeeper_prompt",
-        "生成独立游玩记账提示词，payload 可含 input 和 narration。",
+        "Generate a standalone play bookkeeper prompt; payload may include input and narration.",
         false,
         [],
         ["payload"]
     ),
-    spec!("ygg_novel_list", "扫描卷章与故事线。", false, [], []),
+    spec!("ygg_novel_list", "Scan novel volumes, chapters, and story branches.", false, [], []),
     spec!(
         "ygg_novel_context",
-        "生成小说章节 POV 上下文。",
+        "Generate POV context for a novel chapter.",
         false,
         ["chapter_path"],
         ["options"]
     ),
     spec!(
         "ygg_novel_check",
-        "检查指定章节或全书的一致性。",
+        "Check consistency for a chapter or the entire novel.",
         false,
         [],
         ["chapter_path"]
     ),
     spec!(
         "ygg_novel_review_prompt",
-        "生成隔离深校提示词。",
+        "Generate an isolated deep review prompt.",
         false,
         ["chapter_path"],
         ["fast_check"]
     ),
     spec!(
         "ygg_novel_sync_prompt",
-        "生成章末记账提案提示词。",
+        "Generate an end-of-chapter bookkeeping proposal prompt.",
         false,
         ["chapter_path"],
         ["options"]
     ),
     spec!(
         "ygg_norms_list",
-        "列出内置预设、当前作品 规范/ 预设、作品默认配置与全局只读可见预设。",
+        "List built-in presets, project norms presets, project defaults, and read-only global presets.",
         false,
         [],
         []
     ),
     spec!(
         "ygg_norms_show",
-        "查看指定分类与名称的预设完整 Markdown 内容。",
+        "Show the full Markdown content of a preset by category and name.",
         false,
         ["category", "name"],
         []
     ),
     spec!(
         "ygg_norms_parse_st_preset",
-        "只读解析并清洗 SillyTavern 预设 JSON（path 或 json_text 二选一）。",
+        "Read-only parse and sanitize a SillyTavern preset JSON (provide either path or json_text).",
         false,
         [],
         ["path", "json_text", "include_disabled"]
     ),
-    spec!("ygg_pack_preview", "生成成品卡打包预览。", false, [], []),
+    spec!("ygg_pack_preview", "Generate a character card packaging preview.", false, [], []),
     spec!(
         "ygg_skills_list",
-        "列出当前可用的全部 Skill（含内置与自定义技能）。",
+        "List all currently available skills (built-in and custom).",
         false,
         [],
         []
     ),
     spec!(
         "load_skill",
-        "按需加载指定 Skill 的 SKILL.md 或 references/ 子路径参考资料。",
+        "Load a skill's SKILL.md or a reference file under references/ on demand.",
         false,
         ["skill_id"],
         ["reference_path"]
     ),
-    // --- 写入工具（17 项，--read-only 下隐藏并拒收） ---
+    // --- Write tools (17, hidden and rejected in --read-only mode) ---
     spec!(
         "ygg_init",
-        "在指定或默认目录初始化空白世界树作品结构。",
+        "Initialize a blank Yggdrasill project structure in the target or default directory.",
         true,
         [],
         ["title", "premise", "protagonist_name", "opening_greeting"]
     ),
     spec!(
         "ygg_format",
-        "格式化世界书，dry_run 默认 true。",
+        "Format the worldbook; dry_run defaults to true.",
         true,
         [],
         ["options", "dry_run"]
     ),
     spec!(
         "ygg_migrate",
-        "迁移世界书角色档案，dry_run 默认 true。",
+        "Migrate worldbook character profiles; dry_run defaults to true.",
         true,
         [],
         ["options", "dry_run"]
     ),
     spec!(
         "ygg_map_save_svg_basemap",
-        "校验静态安全 SVG 并原子写入 地图/<file> 且更新世界根或指定地点的底图绑定。",
+        "Validate a safe static SVG, atomically write it under the maps directory, and bind it to the world root or a location.",
         true,
         ["file", "svg_content", "bounds"],
         ["location_id"]
     ),
     spec!(
         "ygg_play_init_sandbox",
-        "创建沙盒游玩会话，dry_run=false 时写入沙盒文件。",
+        "Create a sandbox play session; writes sandbox files when dry_run is false.",
         true,
         [],
         ["options", "dry_run"]
     ),
     spec!(
         "ygg_play_init_card",
-        "从当前世界书创建游玩会话。",
+        "Create a play session from the current worldbook.",
         true,
         [],
         ["options"]
     ),
     spec!(
         "ygg_play_commit",
-        "提交游玩记账，payload 含 narration、keepJson，可含 input。",
+        "Commit a play bookkeeping turn; payload requires narration and keepJson, optionally input.",
         true,
         ["payload"],
         ["dry_run"]
     ),
     spec!(
         "ygg_play_rollback",
-        "回退游玩层数，payload 含 targetFloor。",
+        "Roll back play floors; payload requires targetFloor.",
         true,
         ["payload"],
         ["dry_run"]
     ),
     spec!(
         "ygg_play_export",
-        "预览游玩续章，dry_run=false 时写回世界书。",
+        "Preview a play continuation export; writes back to the worldbook when dry_run is false.",
         true,
         [],
         ["payload", "dry_run"]
     ),
     spec!(
         "ygg_play_config",
-        "配置当前扮演会话的偏好补丁与动态新增设定开关（living）。",
+        "Update preferences patch and dynamic world-growth toggle (living) for the active play session.",
         true,
         ["patch"],
         ["living", "payload"]
     ),
     spec!(
         "ygg_novel_sync_apply",
-        "验证并应用章末记账提案，dry_run 默认 true。",
+        "Validate and apply an end-of-chapter bookkeeping proposal; dry_run defaults to true.",
         true,
         ["proposal"],
         ["chapter_path", "options", "dry_run"]
     ),
     spec!(
         "ygg_novel_export",
-        "预览或导出小说成书（output_path 须位于 小说/导出/ 或 作者资料/导出/）。",
+        "Preview or export the novel (output_path must be under the novel or author exports directory).",
         true,
         [],
         ["format", "scope", "options", "output_path"]
     ),
     spec!(
         "ygg_novel_config",
-        "更新当前作品 小说/书目.yaml 或指定故事线 支线.yaml 的规范与文风绑定。",
+        "Update norms and style bindings in the project book manifest or a branch manifest.",
         true,
         [],
         ["branch_id", "text_norms", "style_preset", "default_style"]
     ),
     spec!(
         "ygg_norms_save",
-        "仅在当前作品 规范/{分类}/{名称}.md 保存或新建预设。",
+        "Save or create a preset strictly inside the current project's norms directory.",
         true,
         ["category", "name", "body"],
         ["meta"]
     ),
     spec!(
         "ygg_norms_delete",
-        "仅删除当前作品 规范/{分类}/{名称}.md 并在引用时重置 规范/配置.yaml。",
+        "Delete a project-level preset and reset the project norms config if referenced.",
         true,
         ["category", "name"],
         []
     ),
     spec!(
         "ygg_norms_use",
-        "更新当前作品 规范/配置.yaml 的共用默认绑定。",
+        "Update shared default bindings in the current project's norms config.",
         true,
         [],
         ["text_norms", "style_preset"]
     ),
     spec!(
         "ygg_pack",
-        "打包成品卡；仅当 output_path 指向 作者资料/导出/ 下 .png 时落盘。",
+        "Package a character card; writes to disk only when output_path points to a .png under author exports.",
         true,
         [],
         ["output_path"]
@@ -362,7 +362,7 @@ fn parameter_schema(name: &str) -> Value {
     match name {
         "project_dir" => json!({
             "type": "string",
-            "description": "可选：目标作品根目录；省略时回退至 --project 或当前工作目录"
+            "description": "Optional target project root directory; falls back to --project or the current working directory."
         }),
         "start_line" | "end_line" | "limit" => json!({"type": "integer", "minimum": 1}),
         "width" | "height" => json!({"type": "integer", "minimum": 200, "maximum": 8000}),

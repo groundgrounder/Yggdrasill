@@ -54,189 +54,189 @@ macro_rules! tool {
 const TOOLS: &[Tool] = &[
     tool!(
         "read_file",
-        "读取 UTF-8 文件，行号从 1 开始，首尾均包含。",
+        "Read a UTF-8 file; line numbers are 1-based and inclusive.",
         ["path"],
         ["start_line", "end_line"]
     ),
     tool!(
         "write_file",
-        "写入完整 UTF-8 文件，覆盖时会记录轮次快照。",
+        "Write a full UTF-8 file, recording a turn snapshot when overwriting.",
         ["path", "content"],
         []
     ),
     tool!(
         "edit_file",
-        "仅替换恰好出现一次的旧文本。",
+        "Replace old_text only when it matches exactly once.",
         ["path", "old_text", "new_text"],
         []
     ),
-    tool!("delete_file", "删除受管文件。", ["path"], []),
+    tool!("delete_file", "Delete a managed file.", ["path"], []),
     tool!(
         "list_files",
-        "列出项目内受管文件与只读来源资料。",
+        "List managed project files and read-only source materials.",
         [],
         ["prefix"]
     ),
     tool!(
         "search_files",
-        "按关键词或正则检索 UTF-8 行。",
+        "Search UTF-8 lines by keyword or regex.",
         ["query"],
         ["prefix", "regex", "limit"]
     ),
     tool!(
         "list_skills",
-        "列出当前可用的全部 Skill（含内置与自定义技能）。",
+        "List all currently available skills (built-in and custom).",
         [],
         []
     ),
     tool!(
         "load_skill",
-        "读取指定 Skill 的操作说明及参考清单。",
+        "Load instructions and reference list for the specified skill.",
         ["skill_id"],
         []
     ),
     tool!(
         "load_skill_reference",
-        "读取指定 Skill 的参考资料。",
+        "Load a reference document for the specified skill.",
         ["skill_id", "reference_path"],
         []
     ),
-    tool!("ygg_check", "检查当前世界书。", [], []),
+    tool!("ygg_check", "Check the current worldbook.", [], []),
     tool!(
         "ygg_map_tree",
-        "查询空间分区、地点坐标、通道拓扑与既有底图绑定概况。",
+        "Query spatial partitions, location coordinates, route topology, and existing basemap bindings.",
         [],
         []
     ),
     tool!(
         "ygg_map_distance",
-        "查询两地直线与通道最短路距离、方位、高差与各速率耗时。",
+        "Query straight-line and shortest-path distances, bearing, elevation delta, and travel time per rate.",
         ["from_id", "to_id"],
         ["rate"]
     ),
     tool!(
         "ygg_map_slice",
-        "渲染指定焦点地点的空间切片与周边角色分布。",
+        "Render the spatial slice and nearby character distribution for a focus location.",
         ["focus_id"],
         ["options"]
     ),
     tool!(
         "ygg_map_canvas",
-        "计算目标层物理覆盖范围、等比 viewBox 及各地点/通道的 (svgX, svgY) 像素对照表与可选主题语义变量。",
+        "Compute target-layer physical bounds, aspect-preserving viewBox, (svgX, svgY) pixel lookup tables, and optional semantic theme variables.",
         [],
         ["parent_id", "space_id", "width", "height", "padding_ratio"]
     ),
     tool!(
         "ygg_map_save_svg_basemap",
-        "校验静态安全 SVG 并原子写入 地图/<file> 且更新世界根或指定地点的 底图 绑定（同一快照支持整体撤销）。",
+        "Validate a safe static SVG, atomically write it under the maps directory, and bind it to the world root or a location in one undoable snapshot.",
         ["file", "svg_content", "bounds"],
         ["location_id"]
     ),
-    tool!("ygg_status", "盘点当前项目的构筑进度。", [], ["options"]),
-    tool!("ygg_context", "预览世界书路由上下文。", [], ["options"]),
-    tool!("ygg_what_if", "推演事件分支。", [], ["options"]),
-    tool!("ygg_tree", "生成事件树 Markdown。", [], ["options"]),
+    tool!("ygg_status", "Inspect build progress for the current project.", [], ["options"]),
+    tool!("ygg_context", "Preview worldbook routing context.", [], ["options"]),
+    tool!("ygg_what_if", "Simulate event branches.", [], ["options"]),
+    tool!("ygg_tree", "Generate event tree Markdown.", [], ["options"]),
     tool!(
         "ygg_format",
-        "格式化世界书，dry_run 默认 true。",
+        "Format the worldbook; dry_run defaults to true.",
         [],
         ["options", "dry_run"]
     ),
     tool!(
         "ygg_migrate",
-        "迁移世界书角色档案，dry_run 默认 true。",
+        "Migrate worldbook character profiles; dry_run defaults to true.",
         [],
         ["options", "dry_run"]
     ),
-    tool!("ygg_novel_list", "扫描卷章与故事线。", [], []),
+    tool!("ygg_novel_list", "Scan novel volumes, chapters, and story branches.", [], []),
     tool!(
         "ygg_novel_context",
-        "生成小说章节 POV 上下文。",
+        "Generate POV context for a novel chapter.",
         ["chapter_path"],
         ["options"]
     ),
     tool!(
         "ygg_novel_check",
-        "检查指定章节或全书的一致性。",
+        "Check consistency for a chapter or the entire novel.",
         [],
         ["chapter_path"]
     ),
     tool!(
         "ygg_novel_review_prompt",
-        "生成隔离深校提示词。",
+        "Generate an isolated deep review prompt.",
         ["chapter_path"],
         ["fast_check"]
     ),
     tool!(
         "ygg_novel_sync_prompt",
-        "生成章末记账提案提示词。",
+        "Generate an end-of-chapter bookkeeping proposal prompt.",
         ["chapter_path"],
         ["options"]
     ),
     tool!(
         "ygg_novel_sync_apply",
-        "验证记账提案，dry_run 默认 true。",
+        "Validate a bookkeeping proposal; dry_run defaults to true.",
         ["proposal"],
         ["chapter_path", "options", "dry_run"]
     ),
     tool!(
         "ygg_novel_export",
-        "预览成书。指定 小说/导出/ 或 作者资料/导出/ 下的 output_path 可落盘。",
+        "Preview book export. Provide output_path under the novel or author exports directory to write to disk.",
         [],
         ["format", "scope", "options", "output_path"]
     ),
     tool!(
         "ygg_norms_list",
-        "列出内置预设、当前作品 规范/ 预设、作品默认配置与全局只读可见预设。",
+        "List built-in presets, project norms presets, project defaults, and read-only global presets.",
         [],
         []
     ),
     tool!(
         "ygg_norms_show",
-        "查看指定分类与名称的预设完整 Markdown 内容（支持内置、作品级与全局只读查看）。",
+        "Show full Markdown content of a preset by category and name (supports built-in, project, and read-only global presets).",
         ["category", "name"],
         []
     ),
     tool!(
         "ygg_norms_save",
-        "仅在当前作品 规范/{分类}/{名称}.md 保存或新建预设（纳入回合快照可撤销，禁止写全局目录）。",
+        "Save or create a preset strictly inside the current project's norms directory (undoable via turn snapshot; global writes disallowed).",
         ["category", "name", "body"],
         ["meta"]
     ),
     tool!(
         "ygg_norms_delete",
-        "仅删除当前作品 规范/{分类}/{名称}.md 并在引用时重置 规范/配置.yaml（纳入回合快照可撤销，禁止删全局预设）。",
+        "Delete a project-level preset and reset project norms config if referenced (undoable via turn snapshot; global deletes disallowed).",
         ["category", "name"],
         []
     ),
     tool!(
         "ygg_norms_use",
-        "更新当前作品 规范/配置.yaml 的共用默认绑定（纳入回合快照可撤销）。",
+        "Update shared default bindings in the current project's norms config (undoable via turn snapshot).",
         [],
         ["text_norms", "style_preset"]
     ),
     tool!(
         "ygg_norms_parse_st_preset",
-        "只读解析并清洗 SillyTavern 预设 JSON（支持受管工作区路径如 作者资料/xxx.json 或粘贴文本，自动剥离顶层 extensions、解包宏变量并过滤噪声，最高 16 MB）。",
+        "Read-only parse and sanitize a SillyTavern preset JSON (managed workspace path or pasted text, strips extensions, unwraps macros, max 16 MB).",
         [],
         ["path", "json_text", "include_disabled"]
     ),
     tool!(
         "ygg_novel_config",
-        "更新当前作品 小说/书目.yaml 或指定故事线 支线.yaml 的文本规范、文风预设与默认文风（纳入回合快照可撤销）。",
+        "Update text norms, style preset, and default style note in the project book manifest or a branch manifest (undoable via turn snapshot).",
         [],
         ["branch_id", "text_norms", "style_preset", "default_style"]
     ),
-    tool!("ygg_pack_preview", "生成成品卡打包预览。", [], []),
+    tool!("ygg_pack_preview", "Generate a character card packaging preview.", [], []),
     tool!(
         "ygg_pack",
-        "预览打包。仅 output_path 指定 作者资料/导出/ 下 PNG 时落盘。",
+        "Preview packaging. Writes to disk only when output_path points to a PNG under author exports.",
         [],
         ["output_path"]
     ),
     tool!(
         "run_isolated_subcall",
-        "使用独立模型请求，响应模式为 text、prompt_json 或 json_schema。",
+        "Run an isolated model request with response_mode set to text, prompt_json, or json_schema.",
         ["system_prompt", "user_prompt", "response_mode"],
         ["json_schema"]
     ),
@@ -247,53 +247,53 @@ fn parameter_schema(name: &str) -> Value {
         "start_line" | "end_line" | "limit" => json!({"type":"integer","minimum":1}),
         "width" | "height" => json!({
             "type":"integer","minimum":200,"maximum":8000,
-            "description": if name == "width" { "画布宽度（像素）" } else { "画布高度（像素）" }
+            "description": if name == "width" { "Canvas width in pixels" } else { "Canvas height in pixels" }
         }),
         "padding_ratio" => json!({
-            "type":"number","minimum":0,"maximum":1,"description":"画布边缘留白占坐标跨度的比例"
+            "type":"number","minimum":0,"maximum":1,"description":"Margin padding as a fraction of the coordinate span"
         }),
         "bounds" => json!({
             "type": "array",
             "items": {"type": "string"},
             "minItems": 4,
             "maxItems": 4,
-            "description": "按西、南、东、北排列的四边物理坐标。可直接使用 ygg_map_canvas 返回的 boundsFormatted。"
+            "description": "Physical bounds ordered as [west, south, east, north]. Can reuse boundsFormatted from ygg_map_canvas."
         }),
-        "file" => json!({"type":"string","description":"地图目录内的相对文件名，须以 .svg 结尾"}),
+        "file" => json!({"type":"string","description":"Relative filename inside the maps directory, must end with .svg"}),
         "svg_content" => {
-            json!({"type":"string","description":"完整的静态 SVG 文本，使用目标画布返回的 viewBox"})
+            json!({"type":"string","description":"Complete static SVG markup using the viewBox returned by ygg_map_canvas"})
         }
         "location_id" => {
-            json!({"type":"string","description":"绑定底图的地点 ID，省略或传 __world__ 表示世界根层"})
+            json!({"type":"string","description":"Location ID to bind the basemap to; omit or pass __world__ for the world root layer"})
         }
         "parent_id" => {
-            json!({"type":"string","description":"要绘制子画布的父地点 ID，省略或传 __world__ 表示世界根层"})
+            json!({"type":"string","description":"Parent location ID for the sub-canvas; omit or pass __world__ for the world root layer"})
         }
         "space_id" => {
-            json!({"type":"string","description":"目标空间 ID，省略时按父地点推断空间或使用世界空间"})
+            json!({"type":"string","description":"Target space ID; inferred from parent_id or world space when omitted"})
         }
-        "from_id" => json!({"type":"string","description":"测距起点的地点 ID"}),
-        "to_id" => json!({"type":"string","description":"测距终点的地点 ID"}),
-        "rate" => json!({"type":"string","description":"用于换算耗时的行程速率名称，如步行"}),
-        "focus_id" => json!({"type":"string","description":"作为空间切片焦点的地点 ID"}),
+        "from_id" => json!({"type":"string","description":"Origin location ID for distance calculation"}),
+        "to_id" => json!({"type":"string","description":"Destination location ID for distance calculation"}),
+        "rate" => json!({"type":"string","description":"Travel rate name used to convert distance to time (e.g., walking)"}),
+        "focus_id" => json!({"type":"string","description":"Focus location ID for the spatial slice"}),
         "regex" | "dry_run" | "include_disabled" => json!({"type":"boolean"}),
         "json_text" => {
-            json!({"type":"string","description":"粘贴的 SillyTavern 预设 JSON 文本（与 path 二选一）"})
+            json!({"type":"string","description":"Pasted SillyTavern preset JSON text (mutually exclusive with path)"})
         }
         "options" | "proposal" | "fast_check" | "json_schema" | "meta" => {
             json!({"type":"object"})
         }
         "category" => json!({"type":"string","enum":["文本规范","文风","旁白"]}),
-        "name" => json!({"type":"string","description":"预设名称"}),
-        "body" => json!({"type":"string","description":"预设正文 Markdown"}),
+        "name" => json!({"type":"string","description":"Preset name"}),
+        "body" => json!({"type":"string","description":"Preset Markdown body"}),
         "text_norms" => {
-            json!({"type":"string","description":"文本规范绑定值：关闭 / 内置默认 / 跟随作品默认 / 预设名"})
+            json!({"type":"string","description":"Text norms binding value: off / builtin / follow project default / preset name"})
         }
         "style_preset" => {
-            json!({"type":"string","description":"文风预设绑定值：不限定 / 跟随作品默认 / 预设名"})
+            json!({"type":"string","description":"Style preset binding value: unset / follow project default / preset name"})
         }
-        "branch_id" => json!({"type":"string","description":"故事线 ID，省略或 main 表示书目默认"}),
-        "default_style" => json!({"type":"string","description":"书目默认文风补充说明"}),
+        "branch_id" => json!({"type":"string","description":"Story branch ID; omit or pass main for book-level defaults"}),
+        "default_style" => json!({"type":"string","description":"Supplemental default style note for the book or branch"}),
         "response_mode" => json!({"type":"string","enum":["text","prompt_json","json_schema"]}),
         "format" => json!({"type":"string","enum":["md","txt","epub","markdown","text"]}),
         _ => json!({"type":"string"}),
@@ -306,7 +306,7 @@ pub(super) fn native_definitions() -> Vec<Value> {
             .map(|name| {
                 let mut schema = parameter_schema(name);
                 if tool.name == "ygg_map_slice" && *name == "options" {
-                    schema["description"] = json!("空间切片的渲染选项，可省略以使用默认设置");
+                    schema["description"] = json!("Optional rendering options for the spatial slice");
                 }
                 (name.to_string(), schema)
             }).collect();
