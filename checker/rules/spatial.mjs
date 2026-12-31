@@ -50,19 +50,34 @@ export async function checkSpatial(catalog, decl, options) {
     }
     const {root, fs, path, checkBasemapFiles} = options;
     if (checkBasemapFiles === false) return;
+    const isDir = async dir => {
+      if (typeof fs.stat === 'function') {
+        try { return (await fs.stat(dir)).isDirectory(); }
+        catch { return false; }
+      }
+      try { await fs.readdir(dir, {withFileTypes: true}); return true; }
+      catch { return false; }
+    };
+    const project = path.dirname(root);
+    const hasEnMaps = await isDir(path.resolve(project, 'maps'));
+    const hasZhMaps = await isDir(path.resolve(project, '地图'));
+    if (hasEnMaps && hasZhMaps) {
+      issues.push(issue('目录.双语冲突', '错误', 'maps', '同一项目根下同时存在 maps/ 与 地图/ 目录'));
+      return;
+    }
+    const mapDirName = hasEnMaps ? 'maps' : hasZhMaps ? '地图' : (decl?.schemaLocale === 'en' ? 'maps' : '地图');
     try {
-      const project = path.dirname(root);
-      const base = path.resolve(project, '地图'), target = path.resolve(base, name);
+      const base = path.resolve(project, mapDirName), target = path.resolve(base, name);
       const inside = (dir, value) => value.startsWith(dir + (path.sep ?? '/'));
       if (!inside(base, target)) throw new Error('路径越界');
       if (fs.realpath) {
-        const realBase = path.join(await fs.realpath(project), '地图');
+        const realBase = path.join(await fs.realpath(project), mapDirName);
         if (!inside(realBase, await fs.realpath(target))) throw new Error('链接越界');
       }
       const svg = /\.svg$/iu.test(name);
       const content = await fs.readFile(target, svg ? 'utf8' : undefined);
       if (svg) for (const message of validateSafeSvg(content).errors) report('SVG安全', file, `${name}：${message}`);
-    } catch { report('底图文件', file, `无法安全读取地图/${name}`); }
+    } catch { report('底图文件', file, `无法安全读取${mapDirName}/${name}`); }
   }
 }
 

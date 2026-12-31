@@ -1,4 +1,8 @@
 import {compileWorldbook} from '../core/catalog.mjs';
+import {
+  DECLARATION_FILE_ZH_TO_EN, FIXED_ROOT_ZH_TO_EN, HISTORY_SUBDIR_ZH_TO_EN,
+  TEXT_CONTAINER_ZH_TO_EN, remapIssueFile,
+} from '../core/schema-i18n.mjs';
 import {checkLayout} from './rules/layout.mjs';
 import {checkDeclarations} from './rules/declarations.mjs';
 import {checkSpatial} from './rules/spatial.mjs';
@@ -18,6 +22,53 @@ import {issue} from './issue.mjs';
 
 export {issue} from './issue.mjs';
 export {checkSampling, samplingYears} from './rules/sampling.mjs';
+
+function fallbackEnglishPath(file) {
+  if (typeof file !== 'string') return file;
+  const hashIdx = file.indexOf('#');
+  const base = hashIdx > 0 ? file.slice(0, hashIdx) : file;
+  const suffix = hashIdx > 0 ? file.slice(hashIdx) : '';
+  const parts = base.split('/');
+  if (parts[0] === '设定') {
+    parts[0] = 'settings';
+    if (parts.length === 2) {
+      const m = parts[1].match(/^([^.]+)(\..+)$/u);
+      if (m && DECLARATION_FILE_ZH_TO_EN[m[1]]) parts[1] = `${DECLARATION_FILE_ZH_TO_EN[m[1]]}${m[2]}`;
+    }
+    return `${parts.join('/')}${suffix}`;
+  }
+  if (parts[0] === '历史') {
+    parts[0] = 'history';
+    if (parts.length >= 2 && HISTORY_SUBDIR_ZH_TO_EN[parts[1]]) {
+      parts[1] = HISTORY_SUBDIR_ZH_TO_EN[parts[1]];
+      if (parts[1] === 'events') {
+        if (parts.length === 4 && parts[3] === '事件.txt') parts[3] = 'event.txt';
+        else if (parts.length >= 4 && parts[3] === '角色') parts[3] = 'characters';
+      }
+    } else if (parts.length === 2 && parts[1] === '开局选项.yaml') parts[1] = 'opening-options.yaml';
+    return `${parts.join('/')}${suffix}`;
+  }
+  if (parts[0] === '角色') {
+    parts[0] = FIXED_ROOT_ZH_TO_EN.角色;
+    if (parts.length === 3) {
+      if (parts[2] === '角色组.yaml') parts[2] = 'group.yaml';
+      else if (parts[2] === '基本信息.txt') parts[2] = 'basic-info.txt';
+    } else if (parts.length >= 4 && parts[2] === '档案') {
+      parts[2] = 'profiles';
+      if (parts.length === 5) {
+        if (parts[4] === '基本信息.txt') parts[4] = 'basic-info.txt';
+        else if (parts[4] === '角色印象.txt') parts[4] = 'persona.txt';
+      }
+    }
+    return `${parts.join('/')}${suffix}`;
+  }
+  if (TEXT_CONTAINER_ZH_TO_EN[parts[0]]) {
+    parts[0] = TEXT_CONTAINER_ZH_TO_EN[parts[0]];
+    if (parts[0] === 'overview' && parts[1] === '世界线') parts[1] = 'worldlines';
+    return `${parts.join('/')}${suffix}`;
+  }
+  return file;
+}
 
 export async function checkWorldbookCore(root, {fs, path, sampling = true, checkBasemapFiles = true}) {
   const {raw, compiled, decl, catalog, readIssues, loadIssues} = await compileWorldbook(root, {fs, path});
@@ -56,7 +107,19 @@ export async function checkWorldbookCore(root, {fs, path, sampling = true, check
     if (issues.some(value => value.级别 === '错误')) issues.push(issue('抽样.未执行', '提示', '历史', '静态检查有错误，未执行抽样'));
     else issues.push(...await run('抽样', 'checkSampling', () => checkSampling(catalog, decl)));
   }
-  const unique = [...new Map(issues.map(value => [JSON.stringify(value), value])).values()];
+  const diskMap = Object.assign(Object.create(null), catalog?.diskPathMap ?? {});
+  if (raw?.__diskFiles) {
+    for (const [zhName, diskFile] of Object.entries(raw.__diskFiles)) {
+      diskMap[`设定/${zhName}.yaml`] = diskFile;
+    }
+  }
+  const isEnglish = catalog?.schemaLocale === 'en' || decl?.schemaLocale === 'en';
+  const mappedIssues = issues.map(value => {
+    let file = remapIssueFile(value.文件, diskMap);
+    if (file === value.文件 && isEnglish) file = fallbackEnglishPath(value.文件);
+    return file === value.文件 ? value : {...value, 文件: file};
+  });
+  const unique = [...new Map(mappedIssues.map(value => [JSON.stringify(value), value])).values()];
   const errors = unique.filter(value => value.级别 === '错误'), hints = unique.filter(value => value.级别 === '提示');
   const summary = {错误: errors.length, 提示: hints.length, 文件: catalog.files.length, 角色组: catalog.groups.length,
     档案: catalog.groups.reduce((sum, group) => sum + group.档案.length, 0),

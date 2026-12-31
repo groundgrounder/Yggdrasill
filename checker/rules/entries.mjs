@@ -25,7 +25,7 @@ export function checkEntries(catalog, decl) {
       else if (value[idKey] !== entry.id) add('命名.文件名不符', file, `${idKey}必须等于文件名“${entry.id}”`);
       if (has(value, '名称') && !isText(value.名称)) add('条目.形态', file, '名称须为非空文本');
       if (library === '装备' && has(value, '唯一') && typeof value.唯一 !== 'boolean') add('条目.形态', file, '唯一须为布尔');
-      const type = value.类型;
+      const type = has(value, '类型') ? value.类型 : value.type;
       for (const [field, fieldSchema] of pairs(fields)) {
         if (!has(value, field)) {
           if (fieldSchema?.必填 && (!fieldSchema.适用类型 || list(fieldSchema.适用类型).includes(type))) add('条目.缺必填', file, `缺少必填字段“${field}”`);
@@ -52,7 +52,8 @@ export function checkEntries(catalog, decl) {
         if (entry.上级 && !parent) add('条目.上级类型', file, `上级条目“${entry.上级}”不存在`);
         if (parent && isMap(schema.上级类型)) {
           const allowed = schema.上级类型[type] ?? [];
-          if (!list(allowed).includes(parent.内容?.类型)) add('条目.上级类型', file, `类型“${type}”不能挂在“${parent.内容?.类型}”之下`);
+          const parentType = has(parent.内容, '类型') ? parent.内容.类型 : parent.内容?.type;
+          if (!list(allowed).includes(parentType)) add('条目.上级类型', file, `类型“${type}”不能挂在“${parentType}”之下`);
         }
         if (!entry.上级 && isMap(schema.上级类型) && (!has(schema.上级类型, type) || list(schema.上级类型[type]).length !== 0)) add('条目.上级类型', file, `类型“${type}”不允许放在库根`);
       }
