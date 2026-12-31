@@ -35,13 +35,13 @@ branches:
       - path: world.plot_flags.The Kings' Rebellion
         op: set
         value: Broken
-      - path: character.King Lot of Orkney.关系.Arthur
+      - path: character.King Lot of Orkney.relationship.Arthur
         op: set
         value: Hostile
   - branch_id: A Bloody Stalemate
     branch_conditions: Arthur fights without allies.
     branch_outcomes: Both hosts are torn apart and neither will yield.
     changes:
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: He cannot destroy the eleven kings with his own host alone.

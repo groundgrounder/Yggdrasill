@@ -1,6 +1,6 @@
 id: Saint Stephen's Church
-类型: Church
-概况: The church of Camelot, where the King is wed and new knights keep their vigil.
+type: Church
+summary: The church of Camelot, where the King is wed and new knights keep their vigil.
 coords:
   - -250 yard
   - -120 yard

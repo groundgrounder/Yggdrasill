@@ -1,6 +1,6 @@
 id: Kingdom of North Wales
-类型: Rival Realm
-构成: King Rience and a host that has already beaten eleven kings in the west.
-行事特点:
+type: Rival Realm
+composition: King Rience and a host that has already beaten eleven kings in the west.
+conduct:
   - Demands tribute in the form of humiliation.
   - Raids across the marches whenever its neighbours are weak.

@@ -25,12 +25,12 @@ branches:
     branch_conditions: Gawain asks knighthood as his boon.
     branch_outcomes: Arthur dubs him knight with his own hand.
     changes:
-      - path: character.Sir Gawain.关系.Arthur
+      - path: character.Sir Gawain.relationship.Arthur
         op: set
         value: Kin
-      - path: character.Arthur.关系.Sir Gawain
+      - path: character.Arthur.relationship.Sir Gawain
         op: set
         value: Kin
-      - path: character.Sir Gawain.身份
+      - path: character.Sir Gawain.identity
         op: add
         value: Knight of the King's own making

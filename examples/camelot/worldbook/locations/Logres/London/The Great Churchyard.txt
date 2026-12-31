@@ -1,7 +1,7 @@
 id: The Great Churchyard
-类型: Churchyard
-概况: A walled churchyard beside the high altar end of the Great Church, where a square stone and an anvil stand by the path.
-风物:
+type: Churchyard
+summary: A walled churchyard beside the high altar end of the Great Church, where a square stone and an anvil stand by the path.
+features:
   - Letters of gold are cut into the stone, promising the crown to whoever draws the sword.
   - On feast days the knights set to guard the stone leave it for the jousts.
 coords:

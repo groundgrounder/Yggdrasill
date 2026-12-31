@@ -1,7 +1,7 @@
 id: Forest of Bedegraine
-类型: Forest
-概况: A vast oak forest in the middle of the land, with a castle in a clearing and room to hide a whole army.
-风物:
+type: Forest
+summary: A vast oak forest in the middle of the land, with a castle in a clearing and room to hide a whole army.
+features:
   - Deep ditches and fallen oaks break up any line of horsemen.
   - A narrow valley runs along its edge, a good place for an ambush.
 coords:

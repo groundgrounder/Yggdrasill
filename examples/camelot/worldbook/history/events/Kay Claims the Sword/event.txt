@@ -32,13 +32,13 @@ branches:
         value:
           state: Whole
           position: In his hand
-      - path: character.Sir Ector.知识
+      - path: character.Sir Ector.knowledge
         op: add
         value: Kay holds the sword of the stone and claims it as his own.
   - branch_id: Kay Tells the Truth at Once
     branch_conditions: Kay cannot bring himself to lie to his father.
     branch_outcomes: Kay tells Ector that Arthur brought him the sword.
     changes:
-      - path: character.Sir Ector.知识
+      - path: character.Sir Ector.knowledge
         op: add
         value: Arthur brought Kay the sword from the stone.

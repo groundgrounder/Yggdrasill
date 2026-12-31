@@ -24,7 +24,7 @@ branches:
     branch_conditions: Arthur and his barons accept the counsel.
     branch_outcomes: Arthur promises the brothers help against Claudas and sends messengers.
     changes:
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: Ban and Bors are at war with King Claudas and would value an ally.
   - branch_id: Arthur Stands Alone

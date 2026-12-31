@@ -1,7 +1,7 @@
 locations:
   organization: hierarchy
   fields:
-    类型:
+    type:
       required: true
       values:
         - Realm
@@ -17,34 +17,34 @@ locations:
         - Forest
         - Lake
         - Wilderness
-    概况:
+    summary:
       required: true
       shape: text
-    风物:
+    features:
       shape: text_list
 equipment:
   organization: category
   levels:
-    - 类型
+    - type
   fields:
-    类型:
+    type:
       required: true
       values:
         - Weapon
         - Relic
         - Regalia
         - Furnishing
-    简介:
+    summary:
       required: true
       shape: text
-    特点:
+    traits:
       shape: text_list
-势力:
+factions:
   organization: category
   levels:
-    - 类型
+    - type
   fields:
-    类型:
+    type:
       required: true
       values:
         - Crown
@@ -53,35 +53,35 @@ equipment:
         - Ally
         - Fay
         - Church
-    构成:
+    composition:
       shape: text
-    行事特点:
+    conduct:
       shape: text_list
 skills:
   organization: category
   levels:
-    - 类型
+    - type
   fields:
-    类型:
+    type:
       required: true
       values:
         - Knightly Art
         - Sorcery
         - Boon
-    技艺:
+    art:
       values: abilities.Arts
       applies_to:
         - Knightly Art
         - Sorcery
-    门槛:
+    threshold:
       values: ranks.Mastery
       applies_to:
         - Knightly Art
         - Sorcery
-    简介:
+    summary:
       required: true
       shape: text
-    表现:
+    effects:
       shape: text_list
-    代价:
+    cost:
       shape: text_list

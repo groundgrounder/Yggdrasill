@@ -1,6 +1,6 @@
 id: Gore
-类型: Kingdom
-概况: A northern kingdom of moor and river crossings, held by King Uriens and his young queen Morgan.
+type: Kingdom
+summary: A northern kingdom of moor and river crossings, held by King Uriens and his young queen Morgan.
 coords:
   - -125 mile
   - 215 mile

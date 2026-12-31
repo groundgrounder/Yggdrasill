@@ -29,6 +29,6 @@ branches:
       - path: world.plot_flags.The Kings' Rebellion
         op: set
         value: Uneasy Truce
-      - path: character.King Lot of Orkney.关系.Arthur
+      - path: character.King Lot of Orkney.relationship.Arthur
         op: set
         value: Estranged

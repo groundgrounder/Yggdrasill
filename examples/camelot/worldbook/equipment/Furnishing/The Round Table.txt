@@ -1,7 +1,7 @@
 id: The Round Table
 unique: true
-类型: Furnishing
-简介: A great round table made for Uther, so that no knight sitting at it could claim the place of honour.
-特点:
+type: Furnishing
+summary: A great round table made for Uther, so that no knight sitting at it could claim the place of honour.
+traits:
   - It seats a hundred and fifty knights.
   - Names in gold appear on the seats of the knights who are worthy of them.

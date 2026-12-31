@@ -25,6 +25,6 @@ branches:
     branch_conditions: Merlin will not let the King die at a fountain.
     branch_outcomes: Merlin takes Arthur to a hermit, who heals his wounds in three days.
     changes:
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: Pellinore will serve him well and father two great knights.

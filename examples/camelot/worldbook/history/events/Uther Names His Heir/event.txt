@@ -30,7 +30,7 @@ branches:
       - path: world.plot_flags.Uther's Last Word
         op: set
         value: Arthur Named
-      - path: character.Merlin.知识
+      - path: character.Merlin.knowledge
         op: add
         value: Uther named his son Arthur heir before the barons with his dying breath.
   - branch_id: Uther Dies Silent

@@ -1,6 +1,6 @@
 id: Orkney
-类型: Kingdom
-概况: Wind-scoured isles beyond the northern firths, where King Lot keeps his hall and raises his four sons.
+type: Kingdom
+summary: Wind-scoured isles beyond the northern firths, where King Lot keeps his hall and raises his four sons.
 coords:
   - -120 mile
   - 520 mile

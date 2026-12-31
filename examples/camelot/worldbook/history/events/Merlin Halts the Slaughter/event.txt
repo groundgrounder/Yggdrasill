@@ -25,6 +25,6 @@ branches:
     branch_conditions: Arthur heeds the prophet.
     branch_outcomes: The killing ends, and Arthur shares the spoils with Ban and Bors.
     changes:
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: Merlin says the rebel kings will be harried by invaders and trouble him no more for three years.

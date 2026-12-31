@@ -23,9 +23,9 @@ branches:
     branch_conditions: Guinevere thanks the King for saving her father.
     branch_outcomes: Arthur rides home with her face in his mind.
     changes:
-      - path: character.Arthur.关系.Guinevere
+      - path: character.Arthur.relationship.Guinevere
         op: set
         value: Friendly
-      - path: character.Guinevere.关系.Arthur
+      - path: character.Guinevere.relationship.Arthur
         op: set
         value: Acquainted

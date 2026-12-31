@@ -1,6 +1,6 @@
 id: Saint Albans
-类型: Town
-概况: A hill town north of London where old King Uther, carried in a horse litter, broke the northern host.
+type: Town
+summary: A hill town north of London where old King Uther, carried in a horse litter, broke the northern host.
 coords:
   - -9 mile
   - 17 mile

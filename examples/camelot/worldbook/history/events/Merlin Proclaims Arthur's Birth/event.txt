@@ -29,6 +29,6 @@ branches:
       - path: world.plot_flags.Arthur's Birth
         op: set
         value: Proclaimed by Merlin
-      - path: character.King Lot of Orkney.知识
+      - path: character.King Lot of Orkney.knowledge
         op: add
         value: Merlin claims Arthur is the son of Uther and Igraine.

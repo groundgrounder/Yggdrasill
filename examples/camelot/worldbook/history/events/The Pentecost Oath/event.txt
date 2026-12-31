@@ -28,6 +28,6 @@ branches:
       - path: world.plot_flags.The Round Table
         op: set
         value: Fellowship Sworn
-      - path: character.Arthur.职位.Fellowship of the Round Table
+      - path: character.Arthur.office.Fellowship of the Round Table
         op: set
         value: Head of the Fellowship

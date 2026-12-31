@@ -23,9 +23,9 @@ branches:
     branch_conditions: Arthur hears the message out.
     branch_outcomes: He tells the messenger his beard is too young for trimming and that Rience will lose his head.
     changes:
-      - path: character.Arthur.关系.King Rience
+      - path: character.Arthur.relationship.King Rience
         op: set
         value: Hostile
-      - path: character.King Rience.关系.Arthur
+      - path: character.King Rience.relationship.Arthur
         op: set
         value: Hostile

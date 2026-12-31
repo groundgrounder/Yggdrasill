@@ -27,6 +27,6 @@ branches:
       - path: world.plot_flags.The Kings' Rebellion
         op: set
         value: Open War
-      - path: character.Arthur.身份
+      - path: character.Arthur.identity
         op: add
         value: Victor of Caerleon

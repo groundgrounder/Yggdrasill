@@ -23,6 +23,6 @@ branches:
     branch_conditions: Arthur trusts no one with it.
     branch_outcomes: The scabbard never leaves him.
     changes:
-      - path: character.Arthur.身份
+      - path: character.Arthur.identity
         op: add
         value: Bears the scabbard always at his side

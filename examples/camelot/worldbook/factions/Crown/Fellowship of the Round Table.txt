@@ -1,6 +1,6 @@
 id: Fellowship of the Round Table
-类型: Crown
-构成: The knights seated at the Round Table and sworn to the King at Pentecost.
-行事特点:
+type: Crown
+composition: The knights seated at the Round Table and sworn to the King at Pentecost.
+conduct:
   - Rides out on quests and reports each adventure back at court.
   - Gives mercy to any foe who asks for it.

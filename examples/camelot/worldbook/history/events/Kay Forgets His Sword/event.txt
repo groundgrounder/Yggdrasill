@@ -25,6 +25,6 @@ branches:
     branch_conditions: Kay will not ride into the lists without a sword.
     branch_outcomes: Arthur turns his horse and rides back alone toward the lodging.
     changes:
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: Kay's sword was left at the lodging, and Kay must have one before the jousts.

@@ -1,9 +1,9 @@
 id: Enchanted Sleep
-类型: Sorcery
-技艺: Enchantment
-门槛: Adept
-简介: A spell that drops a man into a deep sleep in the middle of rage or battle.
-表现:
+type: Sorcery
+art: Enchantment
+threshold: Adept
+summary: A spell that drops a man into a deep sleep in the middle of rage or battle.
+effects:
   - Ends a deadly fight in a single breath.
-代价:
+cost:
   - The sleeper wakes in a few hours and may remember everything.

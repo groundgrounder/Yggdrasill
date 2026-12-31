@@ -1,6 +1,6 @@
 id: Logres
-类型: Realm
-概况: The southern realm of Britain, from the Cornish sea to the Humber, left without a lawful king since Uther died.
+type: Realm
+summary: The southern realm of Britain, from the Cornish sea to the Humber, left without a lawful king since Uther died.
 coords:
   - 0 mile
   - 0 mile

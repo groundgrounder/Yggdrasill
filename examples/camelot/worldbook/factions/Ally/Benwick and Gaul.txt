@@ -1,6 +1,6 @@
 id: Benwick and Gaul
-类型: Ally
-构成: The brother kings Ban of Benwick and Bors of Gaul and their seasoned knights.
-行事特点:
+type: Ally
+composition: The brother kings Ban of Benwick and Bors of Gaul and their seasoned knights.
+conduct:
   - Keep their word, and expect it kept.
   - Fight best as a hidden reserve that strikes at the turn of the day.

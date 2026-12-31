@@ -1,7 +1,7 @@
 id: Scabbard of Excalibur
 unique: true
-类型: Relic
-简介: A scabbard of the fay, worked with gold and enchantment, worth ten of the sword it holds.
-特点:
+type: Relic
+summary: A scabbard of the fay, worked with gold and enchantment, worth ten of the sword it holds.
+traits:
   - While its bearer wears it, he loses no blood however sore he is wounded.
   - It looks like ordinary rich work, and a skilled hand could copy it.

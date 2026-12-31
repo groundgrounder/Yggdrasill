@@ -26,7 +26,7 @@ branches:
     branch_conditions: Arthur will have no other.
     branch_outcomes: Merlin rides to Cameliard to ask for her hand.
     changes:
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: He has chosen Guinevere of Cameliard to be his queen.
   - branch_id: Arthur Heeds Merlin's Warning

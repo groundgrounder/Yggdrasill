@@ -25,12 +25,12 @@ branches:
     branch_outcomes: The three kings award the prize to Sir Kay.
     changes:
       - path: character.Sir Kay.Prowess
-        op: 提升
+        op: set
         value: Valiant
   - branch_id: Griflet Wins Renown
     branch_conditions: Griflet unhorses a knight of Gaul.
     branch_outcomes: The young squire is praised by all three kings.
     changes:
       - path: character.Sir Griflet.Arts.Lance
-        op: 提升
+        op: set
         value: Adept

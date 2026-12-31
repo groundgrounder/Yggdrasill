@@ -40,7 +40,7 @@ branches:
       - path: world.plot_flags.Keeper of the Scabbard
         op: set
         value: Morgan le Fay
-      - path: character.Arthur.关系.Morgan le Fay
+      - path: character.Arthur.relationship.Morgan le Fay
         op: set
         value: Trusted
       - path: character.Arthur.Gifts

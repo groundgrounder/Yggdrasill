@@ -28,13 +28,13 @@ branches:
       - path: character.King Lot of Orkney.life_state
         op: set
         value: deceased
-      - path: character.King Pellinore.知识
+      - path: character.King Pellinore.knowledge
         op: add
         value: He killed King Lot, and Lot's sons will never forgive it.
   - branch_id: Lot Escapes the Field
     branch_conditions: Lot's men drag him out of the fight.
     branch_outcomes: Lot flees north, beaten but alive.
     changes:
-      - path: character.King Lot of Orkney.关系.King Pellinore
+      - path: character.King Lot of Orkney.relationship.King Pellinore
         op: set
         value: Hostile

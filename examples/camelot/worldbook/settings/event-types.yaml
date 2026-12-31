@@ -17,13 +17,13 @@ tags:
   - Embassy
 outcomes:
   Identity Change:
-    - 身份
-    - 职位
+    - identity
+    - office
     - profile_transition
   Relationship Change:
-    - 关系
+    - relationship
   Knowledge Change:
-    - 知识
+    - knowledge
   Power Change:
     - Prowess
     - Arts

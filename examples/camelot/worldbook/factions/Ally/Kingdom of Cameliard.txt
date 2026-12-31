@@ -1,6 +1,6 @@
 id: Kingdom of Cameliard
-类型: Ally
-构成: King Leodegrance, his daughter Guinevere, and the old knights of the Round Table who serve him.
-行事特点:
+type: Ally
+composition: King Leodegrance, his daughter Guinevere, and the old knights of the Round Table who serve him.
+conduct:
   - Stays true to the house of Uther.
   - Is too small to hold off Rience alone.

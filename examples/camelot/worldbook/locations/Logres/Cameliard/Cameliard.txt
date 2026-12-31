@@ -1,6 +1,6 @@
 id: Cameliard
-类型: Kingdom
-概况: A small, fertile kingdom in the western marches, loyal to the memory of Uther and ruled by gentle Leodegrance.
+type: Kingdom
+summary: A small, fertile kingdom in the western marches, loyal to the memory of Uther and ruled by gentle Leodegrance.
 coords:
   - -109 mile
   - 75 mile

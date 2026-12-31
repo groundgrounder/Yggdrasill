@@ -35,16 +35,16 @@ branches:
       - path: world.plot_flags.Arthur's Resolve
         op: set
         value: Claims the Throne
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: He is not Ector's son; Merlin brought him as a babe to be fostered.
-      - path: character.Arthur.身份
+      - path: character.Arthur.identity
         op: add
         value: Foster son of Sir Ector
-      - path: character.Sir Ector.关系.Arthur
+      - path: character.Sir Ector.relationship.Arthur
         op: set
         value: Sworn
-      - path: character.Sir Kay.关系.Arthur
+      - path: character.Sir Kay.relationship.Arthur
         op: set
         value: Kin
   - branch_id: Arthur Refuses the Crown
@@ -54,6 +54,6 @@ branches:
       - path: world.plot_flags.Arthur's Resolve
         op: set
         value: Refuses the Throne
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: He is not Ector's son; Merlin brought him as a babe to be fostered.

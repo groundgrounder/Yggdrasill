@@ -23,6 +23,6 @@ branches:
     branch_conditions: Igraine will not be shamed.
     branch_outcomes: She says the child was taken from her at birth by Uther's command, and she never learned his name.
     changes:
-      - path: character.Sir Ulfius.知识
+      - path: character.Sir Ulfius.knowledge
         op: add
         value: Igraine never knew what became of her son.

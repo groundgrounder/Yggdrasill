@@ -30,12 +30,12 @@ branches:
       - path: world.plot_flags.Ban and Bors
         op: set
         value: Landed
-      - path: character.Arthur.关系.King Ban of Benwick
+      - path: character.Arthur.relationship.King Ban of Benwick
         op: set
         value: Sworn
-      - path: character.Arthur.关系.King Bors of Gaul
+      - path: character.Arthur.relationship.King Bors of Gaul
         op: set
         value: Sworn
-      - path: character.King Ban of Benwick.关系.Arthur
+      - path: character.King Ban of Benwick.relationship.Arthur
         op: set
         value: Sworn

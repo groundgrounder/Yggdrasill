@@ -25,9 +25,9 @@ branches:
     branch_conditions: Gawain's brother holds him back.
     branch_outcomes: Gawain waits for a better time, and the feast goes on.
     changes:
-      - path: character.King Pellinore.职位.Fellowship of the Round Table
+      - path: character.King Pellinore.office.Fellowship of the Round Table
         op: set
         value: Knight of the Round Table
-      - path: character.Sir Gawain.关系.King Pellinore
+      - path: character.Sir Gawain.relationship.King Pellinore
         op: set
         value: Hostile

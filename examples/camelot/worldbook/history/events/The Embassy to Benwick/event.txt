@@ -31,12 +31,12 @@ branches:
       - path: world.plot_flags.Ban and Bors
         op: set
         value: Pledged
-      - path: character.King Ban of Benwick.身份
+      - path: character.King Ban of Benwick.identity
         op: add
         value: Sworn ally of King Arthur
-      - path: character.King Bors of Gaul.身份
+      - path: character.King Bors of Gaul.identity
         op: add
         value: Sworn ally of King Arthur
-      - path: character.King Ban of Benwick.关系.Sir Ulfius
+      - path: character.King Ban of Benwick.relationship.Sir Ulfius
         op: set
         value: Friendly

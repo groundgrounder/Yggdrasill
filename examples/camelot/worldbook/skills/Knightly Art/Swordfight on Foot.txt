@@ -1,9 +1,9 @@
 id: Swordfight on Foot
-类型: Knightly Art
-技艺: Swordplay
-门槛: Adept
-简介: Hard fighting with sword and shield once both knights are down from their horses.
-表现:
+type: Knightly Art
+art: Swordplay
+threshold: Adept
+summary: Hard fighting with sword and shield once both knights are down from their horses.
+effects:
   - Can keep up a long, grinding fight without tiring.
-代价:
+cost:
   - Ordinary steel may break against a better blade.

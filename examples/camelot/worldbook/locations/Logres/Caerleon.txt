@@ -1,6 +1,6 @@
 id: Caerleon
-类型: City
-概况: An old walled city on the Usk at the edge of Wales, with a strong tower that has withstood many sieges.
+type: City
+summary: An old walled city on the Usk at the edge of Wales, with a strong tower that has withstood many sieges.
 coords:
   - -119 mile
   - 7 mile

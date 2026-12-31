@@ -30,7 +30,7 @@ branches:
       - path: world.plot_flags.Merlin's Warning
         op: set
         value: Sword Prized
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: Merlin warned that the scabbard is worth ten of the sword.
   - branch_id: Arthur Prizes the Scabbard
@@ -40,6 +40,6 @@ branches:
       - path: world.plot_flags.Merlin's Warning
         op: set
         value: Scabbard Prized
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: The scabbard, not the sword, keeps him alive.

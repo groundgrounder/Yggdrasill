@@ -33,19 +33,19 @@ branches:
       - path: world.plot_flags.The Kings' Rebellion
         op: set
         value: Open Defiance
-      - path: character.King Lot of Orkney.关系.Arthur
+      - path: character.King Lot of Orkney.relationship.Arthur
         op: set
         value: Hostile
-      - path: character.King Uriens of Gore.关系.Arthur
+      - path: character.King Uriens of Gore.relationship.Arthur
         op: set
         value: Hostile
   - branch_id: The Kings Accept the Gifts
     branch_conditions: The kings decide a rich young king is better than a war.
     branch_outcomes: They take the gifts and watch him warily.
     changes:
-      - path: character.King Lot of Orkney.关系.Arthur
+      - path: character.King Lot of Orkney.relationship.Arthur
         op: set
         value: Acquainted
-      - path: character.King Uriens of Gore.关系.Arthur
+      - path: character.King Uriens of Gore.relationship.Arthur
         op: set
         value: Acquainted

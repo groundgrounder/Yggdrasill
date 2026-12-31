@@ -1,7 +1,7 @@
 id: Pellinore's Fountain
-类型: Wilderness
-概况: A spring in the forest beyond Caerleon, where a knight has pitched a pavilion and fights every rider who passes.
-风物:
+type: Wilderness
+summary: A spring in the forest beyond Caerleon, where a knight has pitched a pavilion and fights every rider who passes.
+features:
   - A shield and a long spear hang from a tree beside the water.
 coords:
   - -100 mile

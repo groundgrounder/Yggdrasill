@@ -1,9 +1,9 @@
 id: Unhorsing Stroke
-类型: Knightly Art
-技艺: Lance
-门槛: Master
-简介: A perfectly aimed lance blow to the shield boss that lifts even a strong knight from his saddle.
-表现:
+type: Knightly Art
+art: Lance
+threshold: Master
+summary: A perfectly aimed lance blow to the shield boss that lifts even a strong knight from his saddle.
+effects:
   - Breaks spears like reeds and topples horse and rider together.
-代价:
+cost:
   - Needs a fresh spear and a good run for every pass.

@@ -25,12 +25,12 @@ branches:
     branch_conditions: The new king rewards those who stood by him.
     branch_outcomes: The old knights of Uther and Ector's son hold the great offices of the realm.
     changes:
-      - path: character.Sir Kay.职位.House of Pendragon
+      - path: character.Sir Kay.office.House of Pendragon
         op: set
         value: Seneschal of England
-      - path: character.Sir Ulfius.职位.House of Pendragon
+      - path: character.Sir Ulfius.office.House of Pendragon
         op: set
         value: Chamberlain
-      - path: character.Sir Brastias.职位.House of Pendragon
+      - path: character.Sir Brastias.office.House of Pendragon
         op: set
         value: Warden of the North beyond Trent

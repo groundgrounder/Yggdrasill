@@ -1,7 +1,7 @@
 id: Leechcraft
-类型: Sorcery
-技艺: Healing
-门槛: Novice
-简介: Herbs, salves, and patient nursing that close wounds and break fevers.
-表现:
+type: Sorcery
+art: Healing
+threshold: Novice
+summary: Herbs, salves, and patient nursing that close wounds and break fevers.
+effects:
   - Can heal a deep wound in three days of rest.

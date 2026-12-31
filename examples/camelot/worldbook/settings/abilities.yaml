@@ -20,23 +20,23 @@ dimensions:
     member:
       library: skills
       where:
-        类型: Boon
+        type: Boon
 skill_rules:
   - when:
-      类型: Knightly Art
+      type: Knightly Art
     rule: rank_threshold
     dimension: Arts
-    key_field: 技艺
-    rank_field: 门槛
+    key_field: art
+    rank_field: threshold
     key_group: Knightly Arts
   - when:
-      类型: Sorcery
+      type: Sorcery
     rule: rank_threshold
     dimension: Arts
-    key_field: 技艺
-    rank_field: 门槛
+    key_field: art
+    rank_field: threshold
     key_group: Hidden Arts
   - when:
-      类型: Boon
+      type: Boon
     rule: set_member
     dimension: Gifts

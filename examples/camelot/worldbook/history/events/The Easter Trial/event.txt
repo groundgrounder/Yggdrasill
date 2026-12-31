@@ -24,9 +24,9 @@ branches:
     branch_conditions: Some barons are angry enough to do the boy harm.
     branch_outcomes: Ulfius, Brastias, and other old knights of Uther keep watch over Arthur.
     changes:
-      - path: character.Sir Ulfius.关系.Arthur
+      - path: character.Sir Ulfius.relationship.Arthur
         op: set
         value: Sworn
-      - path: character.Sir Brastias.关系.Arthur
+      - path: character.Sir Brastias.relationship.Arthur
         op: set
         value: Sworn

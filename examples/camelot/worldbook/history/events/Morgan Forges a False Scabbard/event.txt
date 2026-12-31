@@ -24,6 +24,6 @@ branches:
     branch_conditions: Morgan works her craft alone at night.
     branch_outcomes: The false scabbard lies ready, and the true one is hidden.
     changes:
-      - path: character.Morgan le Fay.知识
+      - path: character.Morgan le Fay.knowledge
         op: add
         value: She holds the true scabbard and a perfect counterfeit of it.

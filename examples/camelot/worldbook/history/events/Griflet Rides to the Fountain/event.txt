@@ -24,9 +24,9 @@ branches:
     branch_conditions: Pellinore's spear is too much for a new knight.
     branch_outcomes: Griflet is carried back to court badly hurt, and Arthur resolves to ride out himself.
     changes:
-      - path: character.Sir Griflet.身份
+      - path: character.Sir Griflet.identity
         op: add
         value: Knight of the King's own making
-      - path: character.King Pellinore.关系.Sir Griflet
+      - path: character.King Pellinore.relationship.Sir Griflet
         op: set
         value: Acquainted

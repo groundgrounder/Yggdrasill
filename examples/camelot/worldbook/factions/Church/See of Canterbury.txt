@@ -1,6 +1,6 @@
 id: See of Canterbury
-类型: Church
-构成: The Archbishop of Canterbury, his clerks, and the bishops who crown kings.
-行事特点:
+type: Church
+composition: The Archbishop of Canterbury, his clerks, and the bishops who crown kings.
+conduct:
   - Holds the realm together by feast-day masses while there is no king.
   - Will not put the crown on any head that heaven has not shown.

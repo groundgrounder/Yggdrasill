@@ -31,9 +31,9 @@ branches:
       - path: world.plot_flags.Cameliard
         op: set
         value: Relieved
-      - path: character.King Leodegrance.关系.Arthur
+      - path: character.King Leodegrance.relationship.Arthur
         op: set
         value: Trusted
-      - path: character.Arthur.关系.King Leodegrance
+      - path: character.Arthur.relationship.King Leodegrance
         op: set
         value: Friendly

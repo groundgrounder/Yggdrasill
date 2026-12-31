@@ -1,6 +1,6 @@
 id: House of Pendragon
-类型: Crown
-构成: The young King, his foster brother Kay, and the old knights of Uther who stood by his claim.
-行事特点:
+type: Crown
+composition: The young King, his foster brother Kay, and the old knights of Uther who stood by his claim.
+conduct:
   - Gives gifts and offices freely to win hearts.
   - Takes counsel from Merlin before every great stroke.

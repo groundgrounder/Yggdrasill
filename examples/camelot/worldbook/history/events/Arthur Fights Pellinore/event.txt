@@ -29,13 +29,13 @@ branches:
         value:
           state: Broken
           position: In two pieces
-      - path: character.King Pellinore.关系.Arthur
+      - path: character.King Pellinore.relationship.Arthur
         op: set
         value: Hostile
   - branch_id: Arthur Holds His Ground
     branch_conditions: Arthur's blade holds firm.
     branch_outcomes: They fight to exhaustion and part with respect.
     changes:
-      - path: character.King Pellinore.关系.Arthur
+      - path: character.King Pellinore.relationship.Arthur
         op: set
         value: Acquainted

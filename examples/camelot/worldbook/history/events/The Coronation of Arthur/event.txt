@@ -35,9 +35,9 @@ branches:
         value:
           state: Whole
           position: On his head at court
-      - path: character.Arthur.职位.House of Pendragon
+      - path: character.Arthur.office.House of Pendragon
         op: set
         value: High King of Logres
       - path: character.Arthur.Prowess
-        op: 提升
+        op: set
         value: Valiant

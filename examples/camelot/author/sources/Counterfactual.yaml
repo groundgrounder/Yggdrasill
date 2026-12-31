@@ -1,4 +1,4 @@
-- 事件ID: Arthur Treats with the Kings
-  来源: Counterfactual branch event for the playable worldline; no direct source
-- 事件ID: Arthur Keeps the Scabbard Close
-  来源: Counterfactual branch event following Merlin's warning; no direct source
+- event_id: Arthur Treats with the Kings
+  source: Counterfactual branch event for the playable worldline; no direct source
+- event_id: Arthur Keeps the Scabbard Close
+  source: Counterfactual branch event following Merlin's warning; no direct source

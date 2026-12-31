@@ -1,6 +1,6 @@
-- 事件ID: The Scabbard Given to Morgan
-  来源: "Le Morte d'Arthur (Caxton, 1485), Book II, ch. 11: Arthur has betaken the scabbard to Morgan le Fay his sister"
-- 事件ID: Morgan Forges a False Scabbard
-  来源: "Le Morte d'Arthur (Caxton, 1485), Book II, ch. 11: Morgan le Fay makes another scabbard like it by enchantment"
-- 事件ID: Lot Falls to Pellinore
-  来源: "Le Morte d'Arthur (Caxton, 1485), Book II, ch. 10: King Lot is slain by King Pellinore at the battle by Castle Terrabil"
+- event_id: The Scabbard Given to Morgan
+  source: "Le Morte d'Arthur (Caxton, 1485), Book II, ch. 11: Arthur has betaken the scabbard to Morgan le Fay his sister"
+- event_id: Morgan Forges a False Scabbard
+  source: "Le Morte d'Arthur (Caxton, 1485), Book II, ch. 11: Morgan le Fay makes another scabbard like it by enchantment"
+- event_id: Lot Falls to Pellinore
+  source: "Le Morte d'Arthur (Caxton, 1485), Book II, ch. 10: King Lot is slain by King Pellinore at the battle by Castle Terrabil"

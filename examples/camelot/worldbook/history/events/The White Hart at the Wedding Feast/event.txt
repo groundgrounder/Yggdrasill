@@ -26,6 +26,6 @@ branches:
     branch_conditions: Merlin bids the King not pass over such an adventure.
     branch_outcomes: Gawain rides after the hart, Tor after the hound, and Pellinore after the lady.
     changes:
-      - path: character.Merlin.知识
+      - path: character.Merlin.knowledge
         op: add
         value: The first quests of the Round Table have begun.

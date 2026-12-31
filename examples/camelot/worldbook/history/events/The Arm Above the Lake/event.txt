@@ -26,9 +26,9 @@ branches:
     branch_conditions: Arthur asks the Lady for the sword.
     branch_outcomes: She gives it in return for a gift she will ask later and tells him to take the barge.
     changes:
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: He owes the Lady of the Lake a gift of her asking.
-      - path: character.The Lady of the Lake.关系.Arthur
+      - path: character.The Lady of the Lake.relationship.Arthur
         op: set
         value: Acquainted

@@ -22,6 +22,6 @@ branches:
     branch_conditions: The people have seen the sign too many times to doubt it.
     branch_outcomes: The great lords give way, and many kneel to ask his pardon for the delay.
     changes:
-      - path: character.Arthur.身份
+      - path: character.Arthur.identity
         op: add
         value: Chosen king of the commons

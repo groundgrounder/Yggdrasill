@@ -28,6 +28,6 @@ branches:
       - path: world.plot_flags.The Round Table
         op: set
         value: Seats Hallowed
-      - path: character.Merlin.知识
+      - path: character.Merlin.knowledge
         op: add
         value: The seats are hallowed, and the names have appeared.

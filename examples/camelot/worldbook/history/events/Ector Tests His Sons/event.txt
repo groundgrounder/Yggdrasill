@@ -35,9 +35,9 @@ branches:
         value:
           state: Whole
           position: In his hand
-      - path: character.Sir Ector.知识
+      - path: character.Sir Ector.knowledge
         op: add
         value: Arthur, not Kay, can draw the sword from the stone.
-      - path: character.Sir Kay.知识
+      - path: character.Sir Kay.knowledge
         op: add
         value: Arthur drew the sword, and Kay could not.

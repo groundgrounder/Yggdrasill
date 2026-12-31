@@ -25,6 +25,6 @@ branches:
     branch_conditions: The lords refuse to accept the sign at once.
     branch_outcomes: They put off the choice to Candlemas, hoping a greater lord will draw.
     changes:
-      - path: character.The Archbishop of Canterbury.知识
+      - path: character.The Archbishop of Canterbury.knowledge
         op: add
         value: The boy Arthur draws the sword whenever it is set back in the stone.

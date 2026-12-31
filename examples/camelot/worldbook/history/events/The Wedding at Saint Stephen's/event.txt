@@ -26,12 +26,12 @@ branches:
     branch_conditions: Both say their vows before the court.
     branch_outcomes: Guinevere is crowned Queen of Logres.
     changes:
-      - path: character.Arthur.关系.Guinevere
+      - path: character.Arthur.relationship.Guinevere
         op: set
         value: Wedded
-      - path: character.Guinevere.关系.Arthur
+      - path: character.Guinevere.relationship.Arthur
         op: set
         value: Wedded
-      - path: character.Guinevere.职位.House of Pendragon
+      - path: character.Guinevere.office.House of Pendragon
         op: set
         value: Queen of Logres

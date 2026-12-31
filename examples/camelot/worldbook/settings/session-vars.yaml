@@ -1,5 +1,5 @@
 vocab:
-  关系阶段:
+  relationship_stage:
     - Stranger
     - Acquainted
     - Friendly
@@ -15,21 +15,21 @@ vocab:
     - Notched
     - Broken
 character:
-  关系:
+  relationship:
     map:
       key:
         ref: character_group
       value:
-        values: vocab.关系阶段
-  身份:
+        values: vocab.relationship_stage
+  identity:
     set:
       shape: text
-  职位:
+  office:
     map:
       key:
-        ref: 势力
+        ref: factions
       value:
         shape: text
-  知识:
+  knowledge:
     set:
       shape: text

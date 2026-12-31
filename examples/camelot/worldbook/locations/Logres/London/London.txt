@@ -1,6 +1,6 @@
 id: London
-类型: City
-概况: The greatest city of Logres, walled above the Thames, where the barons gather whenever the realm must choose.
+type: City
+summary: The greatest city of Logres, walled above the Thames, where the barons gather whenever the realm must choose.
 coords:
   - 0 mile
   - 0 mile

@@ -26,16 +26,16 @@ branches:
     branch_conditions: The Archbishop trusts the prophet.
     branch_outcomes: He agrees to call the lords to London under pain of cursing.
     changes:
-      - path: character.The Archbishop of Canterbury.关系.Merlin
+      - path: character.The Archbishop of Canterbury.relationship.Merlin
         op: set
         value: Trusted
-      - path: character.The Archbishop of Canterbury.知识
+      - path: character.The Archbishop of Canterbury.knowledge
         op: add
         value: Merlin has promised a miracle at Christmas that will show the true king.
   - branch_id: The Archbishop Refuses
     branch_conditions: The Archbishop suspects sorcery.
     branch_outcomes: He sends Merlin away and keeps his own counsel.
     changes:
-      - path: character.The Archbishop of Canterbury.关系.Merlin
+      - path: character.The Archbishop of Canterbury.relationship.Merlin
         op: set
         value: Estranged

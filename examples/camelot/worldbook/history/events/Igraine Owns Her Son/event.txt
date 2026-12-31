@@ -30,19 +30,19 @@ branches:
       - path: world.plot_flags.Arthur's Birth
         op: set
         value: Owned by Igraine
-      - path: character.Arthur.关系.Queen Igraine
+      - path: character.Arthur.relationship.Queen Igraine
         op: set
         value: Kin
-      - path: character.Queen Igraine.关系.Arthur
+      - path: character.Queen Igraine.relationship.Arthur
         op: set
         value: Kin
-      - path: character.Arthur.知识
+      - path: character.Arthur.knowledge
         op: add
         value: Igraine is his mother and Morgan le Fay his half-sister.
   - branch_id: Igraine Holds Her Silence
     branch_conditions: Igraine dares not believe after so many years.
     branch_outcomes: She bows to the King as a subject and leaves the court.
     changes:
-      - path: character.Queen Igraine.关系.Arthur
+      - path: character.Queen Igraine.relationship.Arthur
         op: set
         value: Estranged

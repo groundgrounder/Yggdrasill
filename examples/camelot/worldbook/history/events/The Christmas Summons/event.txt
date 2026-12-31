@@ -24,6 +24,6 @@ branches:
     branch_conditions: The summons goes out under pain of cursing.
     branch_outcomes: Lords and knights crowd into London for the feast.
     changes:
-      - path: character.The Archbishop of Canterbury.知识
+      - path: character.The Archbishop of Canterbury.knowledge
         op: add
         value: The great lords of the realm are gathered in London for Christmas.

@@ -33,6 +33,6 @@ branches:
       - path: world.plot_flags.The Round Table
         op: set
         value: Promised as Dowry
-      - path: character.Guinevere.知识
+      - path: character.Guinevere.knowledge
         op: add
         value: She is to wed King Arthur, and the Round Table goes with her.
