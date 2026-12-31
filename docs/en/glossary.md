@@ -280,7 +280,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Opening Options / Opening Plans / History Choices** (开局选项 / 开局方案 / 历史选择): `历史/开局选项.yaml` declares selectable pre-start events whose latest window falls before opening time. `历史/开局方案/{planID}.yaml` bundles presets (overview, optional worldline, time, location, character groups, and history choices). History choices fix branches or exclude events during sealing; failing a chosen branch raises an error rather than silently falling back (see Chapters 3 and 4).
 
-**What-If Simulation** (分支推演 / `ygg if`): Path comparison shared between `ygg if` and the desktop **What-If Simulation** view (`core/what-if.mjs`). Seals the timeline twice (default vs modified plan, exclusions, branches, or disabled groups) and reports dropped events, new events, changed branches, stalled arcs, impact surface, and anomalies (see Chapter 3 and the [CLI Reference (Chinese)](../参考/命令.md#if)).
+**What-If Simulation** (「如果」视图 / 分支推演 / `ygg if`): Path comparison shared between `ygg if` and the desktop **What-If Simulation** view (`core/what-if.mjs`). Seals the timeline twice (default vs modified plan, exclusions, branches, or disabled groups) and reports dropped events, new events, changed branches, stalled arcs, impact surface, and anomalies (see Chapter 3 and the [CLI Reference (Chinese)](../参考/命令.md#if)).
 
 **Impact Surface** (影响面): Output of `ygg if` showing which downstream events become impossible if a single event does not occur (considering positive confirmation references only) (see Chapter 3).
 
@@ -302,11 +302,25 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Scene State** (场景状态): Four transient fields written directly via the scene-write command: current time (monotonic), current location (landmark ID + scene description), present flags, and character locations (see Chapter 4).
 
+**Current Time** (当前时间): The session clock, written in the declared calendar format. It can only advance, never move backward. After time advances, newly due events awaiting registration are registered with it (see Chapter 4).
+
+**Current Location** (当前地点): Composed of a landmark and a scene. The landmark is a location ID; the scene is text describing the surroundings, such as the landmark `涿县` and scene `张榜处` in the *Romance of the Three Kingdoms* sample. Current Location determines the location chain (see Chapters 4 and 5).
+
+*Distinction*: "Scene" (`场景`) has three uses: the `场景` subfield of Current Location, Scene State as the collective name for the four fields, and the `当前场景` condition, which compares the landmark and scene of Current Location.
+
 **Present / Treated as Present** (在场 / 视为在场): Present flags indicate characters currently in the scene. Treated as present includes characters flagged present plus the active player character (or custom `玩家`) whenever a current location is set (see Chapter 4).
+
+**Character Location** (所在): The location ID of a Character Group, present only when the card declares a location library. For a present Character Group, its location is treated as the landmark of Current Location. A group that leaves the scene without a written location stores the landmark from before the write. If location has never been written, it takes `初始所在` (Initial Location), or remains unknown when no initial location is defined (see Chapter 4).
 
 **Ability / Ability Dimension / Key / Key Group / Overall Power** (能力 / 能力维度 / 键 / 键组 / 综合实力): Current ability state recorded independently across three dimension kinds: rank map (`等级映射`, organized by keys and optional key groups), single rank (`单值等级`), and set (`集合`). At most one single-rank dimension may be marked `综合实力: true` for present-power-count conditions (see Chapter 2).
 
 **Skill / Skill Availability** (技能 / 技能可用): Public entries in the skill library. Whether a character can use a skill derives strictly from current ability values via Layer 2 availability rules (rank threshold or set membership), never from skill entries or profile supplements alone (see Chapters 1 and 2).
+
+*Distinction*: **Ability** is session state. **Available Skills** are derived from abilities by rules. **Skill** entries describe shared effects. **Skill Supplements** describe only individual presentation and restrictions and do not grant skills.
+
+**Current Abilities** (当前能力): Abilities read by the protocol from Effective State, never re-merged from profiles. Rank dimensions with no value are omitted; a set with no members outputs an empty set (see Chapters 2 and 4).
+
+**Available Skills** (可用技能): Skills derived from Current Abilities by the skill availability rules, output in the skill library's read order (see Chapters 2 and 4).
 
 **Equipment** (装备): Owned items under `角色.{groupID}.装备` keyed by equipment ID (or custom session item name), carrying status from `词表.装备状态` and location. Items marked `唯一: true` enforce single-owner exclusivity across the session (see Chapters 1, 2, and 4).
 
@@ -346,6 +360,8 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Full Check / Sampling** (检查 / 抽样): Static checks inspect files, declarations, references, profiles, events, openings, text, and provenance without running the protocol. If zero errors occur, sampling runs four dynamic checks using the protocol: profile mutual exclusion (up to 4096 combinations per version), runtime sealing across sampled years and variants, every opening plan, and every opening option branch (see Chapter 4).
 
+*Distinction*: **Check** refers to the checker's overall inspection of a Worldbook; **Validation** refers to the protocol's and checker's determination of whether a single value or command is legal.
+
 ## Context
 
 **Context Routing** (路由): Per-turn read-only calculation taking Effective State, recent messages, and runtime parameters to emit assembled context and an audit log without mutating variables (see Chapter 5).
@@ -353,6 +369,8 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 **Context** (上下文): Structured prompt input assembled for the Narrative Model in fixed Layer 1 order: protocol text, World Overview, current world state, present characters, mentioned characters, relevant entry bodies, and events (empty sections omitted) (see Chapter 5).
 
 *Distinction*: Context is only one portion of the final prompt; chat history and frontend framing sit outside Yggdrasill budgets.
+
+**Enter Context** (进入上下文): Content selected by routing, assembled, and rendered so that it becomes part of the context read by the model (see Chapter 5).
 
 **Assembly / Rendering / Audit** (组装 / 渲染 / 审计): Assembly collects items and strips machine fields. Rendering serializes sections with wrapper tags (YAML for structured sections). Audit records included/skipped items, reasons, character counts, budgets, and anomalies for the author without entering context (see Chapter 5).
 
@@ -390,7 +408,8 @@ External UI and documentation follow [`client/lib/l10n/copy-glossary.json`](../.
 | IDE | Workbench | `client/` |
 | dream-making tool, one-prompt world | AI writing and roleplay workbench | — |
 | anti-eat-book, anti-retcon | Continuity Check | `ygg novel check` |
-| hot growth | Lore Updates | `已记账` / `ygg novel sync-apply` |
+| hot growth | Lore Updates | Dynamic lore changes (`--living`) |
+| end-of-chapter bookkeeping, background bookkeeping | Sync to Worldbook / Sync Lore (Background State Update in SillyTavern adapter) | Chapter field `已记账`, `ygg novel sync-prompt`, `ygg novel sync-apply` |
 | bookkeeper model | Background Model | Independent background model config |
 | main route, spin-off route | Storyline / Initial Storyline / Branch Storyline | `正文/`, `番外/`, `branch_id = "main"` |
 | character position | Character Perspective | `历史/事件/{id}/角色/{groupID}.txt` |
@@ -403,7 +422,7 @@ External UI and documentation follow [`client/lib/l10n/copy-glossary.json`](../.
 | POV viewpoint | Point of View (POV) | Frontmatter `视角` |
 | master event tree | Event Tree | `ygg tree` |
 | playtest from chapter | Roleplay from Chapter | `ygg novel play` |
-| merge chat, dialogue confluence | Import Chat Logs | `ygg-canonize` |
+| merge chat, dialogue confluence | Import Chat History | `ygg-canonize` |
 | unpack old card | Import Character Card | `ygg-migrate` |
 | flush to disk, atomic persist | Save | Atomic file write |
 | designer, card writer | Author | — |

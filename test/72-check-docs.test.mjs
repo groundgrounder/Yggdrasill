@@ -297,6 +297,8 @@ test('docs-9：英文文档启用 copy-glossary.json en 词表、标题句号/�
       'seamless IDE world book!',
       '```',
       '',
+      '## Exciting heading!',
+      '',
     ].join('\n'),
     'docs/assets/ok.png': 'png',
     'docs/en/glossary.md': [
@@ -324,6 +326,8 @@ test('docs-9：英文文档启用 copy-glossary.json en 词表、标题句号/�
       ['glossary-preferred', 'docs/en/guide.md', 5],
       ['glossary-forbidden', 'docs/en/guide.md', 5],
       ['format-punctuation', 'docs/en/guide.md', 5],
+      ['format-punctuation', 'docs/en/guide.md', 14],
+      ['format-punctuation', 'docs/en/guide.md', 14],
     ],
   );
 });
