@@ -5,6 +5,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {packCard} from '../adapter/pack.mjs';
+import {inspectCard, unpackCard} from '../adapter/unpack.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 import {compileWorldbook} from '../core/catalog.mjs';
 import {formatWorldbook} from '../core/format.mjs';
@@ -239,4 +240,19 @@ test('packCard packages examples/camelot into a temp dir without author/sources 
   assert.equal(cardText.includes("Le Morte d'Arthur (Caxton, 1485)"), false);
   assert.equal(cardText.includes('Counterfactual branch event for the playable worldline'), false);
   assert.match(out, /325 个世界书文件/u);
+
+  const expectedProgramFingerprint = 'a5403015ca338e1a83299a13561a9fc660cc5167ff4087685a23038b951b3960';
+  const inspected = await inspectCard(packed.cardFile);
+  assert.equal(inspected.manifest.程序指纹, expectedProgramFingerprint);
+
+  const unpackedDir = path.join(outDir, 'unpacked');
+  const unpacked = await unpackCard(packed.cardFile, unpackedDir);
+  assert.deepEqual(unpacked.异常, []);
+  assert.equal(unpacked.世界书文件数, 325);
+  assert.equal(
+    unpacked.已写入文件.some(rel => rel === 'author' || rel.startsWith('author/') || rel.startsWith('作者资料/')),
+    false,
+  );
+  await assert.rejects(fs.access(path.join(unpackedDir, 'author')));
+  await assert.rejects(fs.access(path.join(unpackedDir, '作者资料')));
 });

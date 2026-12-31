@@ -443,6 +443,9 @@ export async function packCard({
     plugins,
     charset: 'utf8',
     legalComments: 'none',
+    // Avoid emitting backtick template literals when strings contain both single and double quotes,
+    // which would be rejected by the static bundle parser in adapter/bundle-locator.mjs during unpack.
+    supported: {'template-literal': false},
     outfile: out,
     metafile: true,
     absWorkingDir: repo,
