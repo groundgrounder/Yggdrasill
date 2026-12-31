@@ -10,7 +10,8 @@ on:
       - "adapter/**"
       - "templates/**"
       - "defaults/**"
-      - "examples/三国演义/**"
+      - "examples/three-kingdoms/**"
+      - "examples/camelot/**"
       - ".github/workflows/client-ci.yml"
   pull_request:
     paths:
@@ -20,7 +21,8 @@ on:
       - "adapter/**"
       - "templates/**"
       - "defaults/**"
-      - "examples/三国演义/**"
+      - "examples/three-kingdoms/**"
+      - "examples/camelot/**"
       - ".github/workflows/client-ci.yml"
 
 permissions:

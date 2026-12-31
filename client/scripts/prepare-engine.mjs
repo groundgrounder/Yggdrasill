@@ -6,7 +6,7 @@
 //    client/rust/assets/ygg_defaults.generated.json
 // 4. 借用根仓 adapter/pack.mjs 构建最小合法空白世界树成品卡壳模板（严守 66 文件酒馆程序指纹不变）：
 //    client/rust/assets/ygg_card_shell.generated.json.gz
-// 5. 将仓库只读 examples/三国演义/ 打包为确定性随包体验世界压缩资产（供 Flutter asset 加载）：
+// 5. 将仓库只读 examples/three-kingdoms/ 打包为确定性随包体验世界压缩资产（供 Flutter asset 加载）：
 //    client/assets/bundled/sanguo.generated.zip
 // 6. 全部产物幂等：内容未变化时跳过写入，stdout 打印字节数与 SHA-256。
 import fs from 'node:fs/promises';
@@ -470,10 +470,10 @@ async function buildBlankCardShellGz(defaultsMap) {
 }
 
 /**
- * 确定性收集 examples/三国演义/ 并打包为随包体验世界 .zip（仅包含规范公开文件，忽略隐藏文件与符号链接）。
+ * 确定性收集 examples/three-kingdoms/ 并打包为随包体验世界 .zip（仅包含规范公开文件，忽略隐藏文件与符号链接）。
  */
 async function buildBundledSanguoZip() {
-  const sanguoRoot = path.join(REPO_ROOT, 'examples', '三国演义');
+  const sanguoRoot = path.join(REPO_ROOT, 'examples', 'three-kingdoms');
   const entries = [];
 
   async function walk(currentDir, relPrefix) {
@@ -486,10 +486,10 @@ async function buildBundledSanguoZip() {
       if (stat.isSymbolicLink()) continue;
       const relPath = relPrefix ? `${relPrefix}/${item.name}` : item.name;
       if (stat.isDirectory()) {
-        if (!relPrefix && !['世界书', '外观', '小说', '地图', '规范'].includes(item.name)) continue;
+        if (!relPrefix && !['worldbook', 'appearance', 'novel', 'maps', 'guidelines', '世界书', '外观', '小说', '地图', '规范'].includes(item.name)) continue;
         await walk(fullPath, relPath);
       } else if (stat.isFile()) {
-        if (!relPrefix && !['卡面.yaml', 'yggdrasill.yaml'].includes(item.name)) continue;
+        if (!relPrefix && !['card.yaml', '卡面.yaml', 'yggdrasill.yaml'].includes(item.name)) continue;
         const data = await fs.readFile(fullPath);
         entries.push({name: relPath, data});
       }
@@ -497,8 +497,8 @@ async function buildBundledSanguoZip() {
   }
 
   await walk(sanguoRoot, '');
-  if (!entries.some(e => e.name.startsWith('世界书/'))) {
-    throw new Error('随包体验世界打包失败：未在 examples/三国演义/ 找到世界书文件');
+  if (!entries.some(e => e.name.startsWith('worldbook/') || e.name.startsWith('世界书/'))) {
+    throw new Error('随包体验世界打包失败：未在 examples/three-kingdoms/ 找到世界书文件');
   }
   return {
     zipBuffer: buildDeterministicZip(entries),

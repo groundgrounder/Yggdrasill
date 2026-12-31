@@ -42,11 +42,17 @@ jobs:
       - name: Check fixture worldbook (雾港)
         run: node cli/ygg.mjs check test/fixtures/雾港/世界书
 
-      - name: Check example worldbook (三国演义)
-        run: node cli/ygg.mjs check examples/三国演义/世界书
+      - name: Check example worldbook (three-kingdoms)
+        run: node cli/ygg.mjs check examples/three-kingdoms/worldbook
 
-      - name: Check YAML formatting (三国演义)
-        run: node cli/ygg.mjs format examples/三国演义/世界书 --check
+      - name: Check YAML formatting (three-kingdoms)
+        run: node cli/ygg.mjs format examples/three-kingdoms/worldbook --check
+
+      - name: Check example worldbook (camelot)
+        run: node cli/ygg.mjs check examples/camelot/worldbook
+
+      - name: Check YAML formatting (camelot)
+        run: node cli/ygg.mjs format examples/camelot/worldbook --check
 
       - name: Prepare adapter bundle
         run: npm run prepare:adapter
@@ -54,8 +60,9 @@ jobs:
       - name: Smoke test adapter (source mode)
         run: npm run smoke:adapter
 
-      - name: Build and verify adapter dist (fixture and 三国演义)
+      - name: Build and verify adapter dist (fixture, three-kingdoms, and camelot)
         run: |
           node cli/ygg.mjs pack test/fixtures/雾港
           SMOKE_USE_DIST=1 node adapter/smoke.mjs
-          node cli/ygg.mjs pack examples/三国演义
+          node cli/ygg.mjs pack examples/three-kingdoms
+          node cli/ygg.mjs pack examples/camelot

@@ -78,8 +78,10 @@ jobs:
           npm ci
           npm test
           npm run check:docs
-          node cli/ygg.mjs check examples/三国演义/世界书
-          node cli/ygg.mjs format examples/三国演义/世界书 --check
+          node cli/ygg.mjs check examples/three-kingdoms/worldbook
+          node cli/ygg.mjs format examples/three-kingdoms/worldbook --check
+          node cli/ygg.mjs check examples/camelot/worldbook
+          node cli/ygg.mjs format examples/camelot/worldbook --check
           npm run prepare:adapter
           npm run smoke:adapter
 
@@ -136,7 +138,8 @@ jobs:
 
       - name: Pack SillyTavern downloads
         run: |
-          node cli/ygg.mjs pack examples/三国演义
+          node cli/ygg.mjs pack examples/three-kingdoms
+          node cli/ygg.mjs pack examples/camelot
           mkdir -p dist
           cp 'adapter/dist/三国演义·第一至三回.json' dist/sanguo-yanyi-ch01-03.json
           cp presets/yggdrasill.json dist/yggdrasill.json
