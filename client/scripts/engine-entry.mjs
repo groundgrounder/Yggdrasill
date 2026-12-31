@@ -114,9 +114,96 @@ import {assertBundleWorldbookHash, repackCardInMemory, sanitizeCardV2} from '../
 import {resolveDomain} from '../../core/fields.mjs';
 import {buildWorldlineEventIndex} from '../../core/novel-engine.mjs';
 import {optionalPlayFloor, stripPlayMetaTags} from '../../core/novel-sync.mjs';
+import {digestWorldbookEntries} from '../../core/sha256.mjs';
+import {codepointCompare} from '../../core/utils.mjs';
+import {
+  denormalizeToEnglish,
+  denormalizeWorldbookPathToEnglish,
+  denormalizeWorldbookRecordToEnglish,
+  normalizeBasicInfo,
+  normalizeCard,
+  normalizeDeclaration,
+  normalizeEvent,
+  normalizeGroup,
+  normalizePersona,
+  normalizePosition,
+  normalizeWorldbookPath,
+} from '../../core/schema-i18n.mjs';
 
 const PROJECT_ROOT = '/项目';
-const WORLDBOOK_ROOT = `${PROJECT_ROOT}/世界书`;
+const EN_FIXED_ROOTS = ['characters', 'history', 'settings'];
+
+function isCardFileKey(key) {
+  return key === 'card.yaml' || key === '卡面.yaml';
+}
+
+function isWorldbookFileKey(key) {
+  return key.startsWith('worldbook/') || key.startsWith('世界书/');
+}
+
+function stripWorldbookPrefix(rel) {
+  if (rel.startsWith('worldbook/')) return rel.slice('worldbook/'.length);
+  if (rel.startsWith('世界书/')) return rel.slice('世界书/'.length);
+  return rel;
+}
+
+function isProjectMetaKey(key) {
+  return isCardFileKey(key) ||
+    key === 'yggdrasill.yaml' ||
+    key.startsWith('worldbook/') ||
+    key.startsWith('世界书/') ||
+    key.startsWith('author/') ||
+    key.startsWith('作者资料/') ||
+    key.startsWith('reference/') ||
+    key.startsWith('来源资料/') ||
+    key.startsWith('maps/') ||
+    key.startsWith('地图/') ||
+    key.startsWith('appearance/') ||
+    key.startsWith('外观/') ||
+    key.startsWith('novel/') ||
+    key.startsWith('小说/') ||
+    key.startsWith('guidelines/') ||
+    key.startsWith('规范/');
+}
+
+function resolveMountWorldbook(normalizedFiles) {
+  const keys = Object.keys(normalizedFiles ?? {});
+  const hasEn = keys.some(k => k.startsWith('worldbook/'));
+  const hasZh = keys.some(k => k.startsWith('世界书/'));
+  if (hasEn && hasZh) {
+    throw new Error('目录.双语冲突：同一项目根内同时存在 worldbook/ 与 世界书/');
+  }
+  const hasEnCard = Object.prototype.hasOwnProperty.call(normalizedFiles ?? {}, 'card.yaml');
+  const hasZhCard = Object.prototype.hasOwnProperty.call(normalizedFiles ?? {}, '卡面.yaml');
+  if (hasEnCard && hasZhCard) {
+    throw new Error('目录.双语冲突：同一项目根内同时存在 card.yaml 与 卡面.yaml');
+  }
+  const wbPrefix = hasEn ? 'worldbook' : '世界书';
+  const wbRoot = `${PROJECT_ROOT}/${wbPrefix}`;
+  const fixedRoots = hasEn ? EN_FIXED_ROOTS : FIXED_ROOTS;
+  const cardKey = hasEnCard ? 'card.yaml' : (hasZhCard ? '卡面.yaml' : (hasEn ? 'card.yaml' : '卡面.yaml'));
+  return {wbPrefix, wbRoot, fixedRoots, isEn: hasEn, cardKey};
+}
+
+function readNormalizedCard(tableOrNormalized) {
+  const isMapObj = tableOrNormalized instanceof Map;
+  const get = key => isMapObj ? tableOrNormalized.get(`${PROJECT_ROOT}/${key}`) : tableOrNormalized?.[key];
+  const hasEn = typeof get('card.yaml') === 'string';
+  const hasZh = typeof get('卡面.yaml') === 'string';
+  if (hasEn && hasZh) {
+    throw new Error('目录.双语冲突：同一项目根内同时存在 card.yaml 与 卡面.yaml');
+  }
+  const key = hasEn ? 'card.yaml' : (hasZh ? '卡面.yaml' : null);
+  if (!key) return {face: null, faceKey: null};
+  const parsed = parseYaml(get(key));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {face: null, faceKey: key};
+  const norm = normalizeCard(parsed, key);
+  return {face: norm.value ?? parsed, faceKey: key};
+}
+
+function isMapFileKey(norm) {
+  return norm.startsWith('maps/') || norm.startsWith('地图/');
+}
 
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const B64_LOOKUP = new Int16Array(128).fill(-1);
@@ -247,18 +334,15 @@ function normalizeProjectFilesMap(filesInput) {
     const norm = normalizeRelativeFileKey(key.startsWith(`${PROJECT_ROOT}/`) ? key.slice(PROJECT_ROOT.length + 1) : key);
     return [norm, content];
   });
-  const hasWorldbookPrefix = normalizedPairs.some(([key]) => key.startsWith('世界书/'));
+  const hasEnPrefix = normalizedPairs.some(([key]) => key.startsWith('worldbook/'));
+  const hasZhPrefix = normalizedPairs.some(([key]) => key.startsWith('世界书/'));
+  if (hasEnPrefix && hasZhPrefix) {
+    throw new Error('目录.双语冲突：同一项目根内同时存在 worldbook/ 与 世界书/');
+  }
+  const hasWorldbookPrefix = hasEnPrefix || hasZhPrefix;
   const out = {};
   for (const [key, content] of normalizedPairs) {
-    const isProjectMeta =
-      key === '卡面.yaml' ||
-      key === 'yggdrasill.yaml' ||
-      key.startsWith('世界书/') ||
-      key.startsWith('作者资料/') ||
-      key.startsWith('地图/') ||
-      key.startsWith('外观/') ||
-      key.startsWith('小说/') ||
-      key.startsWith('规范/');
+    const isProjectMeta = isProjectMetaKey(key);
     const normalizedKey = hasWorldbookPrefix || isProjectMeta ? key : `世界书/${key}`;
     out[normalizedKey] = content;
   }
@@ -271,6 +355,7 @@ function normalizeProjectFilesMap(filesInput) {
  */
 function createVirtualMount(filesInput, {includeFixedRoots = true} = {}) {
   const normalized = normalizeProjectFilesMap(filesInput);
+  const {wbPrefix, wbRoot, fixedRoots, isEn, cardKey} = resolveMountWorldbook(normalized);
   const table = new Map();
   for (const [key, content] of Object.entries(normalized)) {
     const fullPath = `${PROJECT_ROOT}/${key}`;
@@ -297,8 +382,8 @@ function createVirtualMount(filesInput, {includeFixedRoots = true} = {}) {
           entries.set(name, slash < 0 ? 'file' : 'directory');
         }
       }
-      if (includeFixedRoots && root === WORLDBOOK_ROOT) {
-        for (const fixed of FIXED_ROOTS) {
+      if (includeFixedRoots && root === wbRoot) {
+        for (const fixed of fixedRoots) {
           if (!entries.has(fixed)) entries.set(fixed, 'directory');
         }
       }
@@ -306,7 +391,7 @@ function createVirtualMount(filesInput, {includeFixedRoots = true} = {}) {
         !entries.size &&
         !(
           includeFixedRoots &&
-          (root === WORLDBOOK_ROOT || FIXED_ROOTS.some(fixed => root === `${WORLDBOOK_ROOT}/${fixed}`))
+          (root === wbRoot || fixedRoots.some(fixed => root === `${wbRoot}/${fixed}`))
         )
       ) {
         throw makeEnoent(root);
@@ -319,7 +404,7 @@ function createVirtualMount(filesInput, {includeFixedRoots = true} = {}) {
     },
   };
 
-  return {fs, path: virtualPath, table, normalized};
+  return {fs, path: virtualPath, table, normalized, wbPrefix, wbRoot, fixedRoots, isEn, cardKey};
 }
 
 function getBundledDefaults() {
@@ -390,8 +475,7 @@ function buildDefaultOpeningCommands(protocol, catalog, state, plan) {
 }
 
 function resolveDefaultSealState(catalog, decl, table, sealOptions = {}) {
-  const faceRaw = table.get(`${PROJECT_ROOT}/卡面.yaml`);
-  const face = typeof faceRaw === 'string' ? parseYaml(faceRaw) : null;
+  const {face} = readNormalizedCard(table);
   const planId = sealOptions?.方案 ?? face?.开局?.方案 ?? catalog.openingPlans?.[0]?.id;
   const plan = planId ? catalog.openingPlans.find(item => item.id === planId) : null;
   const byPlan = planId ? face?.按方案?.[planId] : null;
@@ -472,7 +556,7 @@ function attachExistingBinaryBasemaps(mount, existingBinaryPaths) {
     } catch {
       continue;
     }
-    if (!norm.startsWith('地图/')) continue;
+    if (!isMapFileKey(norm)) continue;
     // SVG 绝不以二进制占位绕过，始终须走完整 UTF-8 安全校验
     if (/\.svg$/iu.test(norm)) continue;
     const fullPath = `${PROJECT_ROOT}/${norm}`;
@@ -482,6 +566,53 @@ function attachExistingBinaryBasemaps(mount, existingBinaryPaths) {
   }
 }
 
+function toChineseWorldbookView(normalizedFiles) {
+  const canonizeRoot = `${PROJECT_ROOT}/世界书`;
+  const prefixedFiles = {};
+  for (const [key, content] of Object.entries(normalizedFiles)) {
+    if (key === 'yggdrasill.yaml') {
+      prefixedFiles[`${PROJECT_ROOT}/${key}`] = content;
+    } else if (key.startsWith('worldbook/')) {
+      const enInner = key.slice('worldbook/'.length);
+      const {internalPath} = normalizeWorldbookPath(enInner);
+      const zhFull = `${canonizeRoot}/${internalPath}`;
+      let zhContent = content;
+      if (/\.(?:ya?ml|txt)$/iu.test(enInner)) {
+        try {
+          const parsed = parseYaml(content);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const parts = internalPath.split('/');
+            let norm = null;
+            if (parts[0] === '设定' && parts.length === 2) {
+              const stem = parts[1].replace(/\.(?:ya?ml|txt)$/iu, '');
+              norm = normalizeDeclaration(stem, parsed, enInner);
+            } else if (parts[0] === '角色' && parts.length === 3 && parts[2] === '角色组.yaml') {
+              norm = normalizeGroup(parsed, enInner);
+            } else if (parts[0] === '角色' && parts[parts.length - 1] === '基本信息.txt') {
+              norm = normalizeBasicInfo(parsed, enInner);
+            } else if (parts[0] === '角色' && parts[parts.length - 1] === '角色印象.txt') {
+              norm = normalizePersona(parsed, enInner);
+            } else if (parts[0] === '历史' && parts[1] === '事件' && parts.length === 4 && parts[3] === '事件.txt') {
+              norm = normalizeEvent(parsed, enInner);
+            } else if (parts[0] === '历史' && parts[1] === '事件' && parts.length === 5 && parts[3] === '角色') {
+              norm = normalizePosition(parsed, enInner);
+            }
+            if (norm?.value && typeof norm.value === 'object') {
+              zhContent = formatAsYaml(norm.value);
+            }
+          }
+        } catch {
+          // preserve raw text when unparseable
+        }
+      }
+      prefixedFiles[zhFull] = zhContent;
+    } else if (isWorldbookFileKey(key)) {
+      prefixedFiles[`${PROJECT_ROOT}/${key}`] = content;
+    }
+  }
+  return {canonizeRoot, prefixedFiles};
+}
+
 async function checkWorldbook(filesJson, optionsJson = '{}') {
   const files = JSON.parse(filesJson);
   const options = parseOptionalJson(optionsJson, {}) ?? {};
@@ -489,16 +620,38 @@ async function checkWorldbook(filesJson, optionsJson = '{}') {
     includeFixedRoots: options.includeFixedRoots !== false,
   });
   attachExistingBinaryBasemaps(mount, options.existingBinaryPaths);
-  const result = await checkWorldbookCore(WORLDBOOK_ROOT, {
+  const result = await checkWorldbookCore(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
     sampling: options.sampling !== false,
     checkBasemapFiles: options.checkBasemapFiles !== false,
   });
-  await appendAuthoringHints(result, WORLDBOOK_ROOT, {
-    fs: mount.fs,
-    path: mount.path,
-  });
+  if (mount.isEn) {
+    const preLen = Array.isArray(result.hints) ? result.hints.length : 0;
+    const {canonizeRoot, prefixedFiles} = toChineseWorldbookView(mount.normalized);
+    const zhView = {};
+    for (const [k, v] of Object.entries(prefixedFiles)) {
+      if (k.startsWith(`${PROJECT_ROOT}/`)) zhView[k.slice(PROJECT_ROOT.length + 1)] = v;
+    }
+    const hintsMount = createVirtualMount(zhView, {includeFixedRoots: options.includeFixedRoots !== false});
+    await appendAuthoringHints(result, canonizeRoot, {
+      fs: hintsMount.fs,
+      path: hintsMount.path,
+    });
+    if (Array.isArray(result.hints)) {
+      for (let i = preLen; i < result.hints.length; i++) {
+        const item = result.hints[i];
+        if (item && typeof item.文件 === 'string' && !item.文件.startsWith('worldbook/')) {
+          item.文件 = denormalizeWorldbookPathToEnglish(item.文件);
+        }
+      }
+    }
+  } else {
+    await appendAuthoringHints(result, mount.wbRoot, {
+      fs: mount.fs,
+      path: mount.path,
+    });
+  }
   return JSON.stringify(result);
 }
 
@@ -509,7 +662,7 @@ async function compileAndRoute(filesJson, stateJson = '', inputText = '', option
   const mount = createVirtualMount(files, {
     includeFixedRoots: options.includeFixedRoots !== false,
   });
-  const {catalog, decl, issues} = await compileWorldbook(WORLDBOOK_ROOT, {
+  const {catalog, decl, issues} = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -608,9 +761,41 @@ async function playBuildBookkeeperPrompt(payloadJson) {
   return JSON.stringify(result);
 }
 
+function denormalizeEnWorldbookYaml(enRel, content) {
+  if (!enRel.startsWith('worldbook/') || !/\.(?:ya?ml|txt)$/iu.test(enRel)) return content;
+  const enInner = enRel.slice('worldbook/'.length);
+  const {internalPath} = normalizeWorldbookPath(enInner);
+  const parts = internalPath.split('/');
+  let kind = null;
+  if (parts[0] === '角色' && parts.length === 3 && parts[2] === '角色组.yaml') kind = '角色组文件';
+  else if (parts[0] === '角色' && (parts.at(-1) === '基本信息.txt' || parts.at(-1) === '角色印象.txt')) kind = '档案文件';
+  else if (parts[0] === '历史') kind = '历史';
+  else if (parts[0] === '设定') kind = '设定';
+  else return content;
+  try {
+    const parsed = parseYaml(content);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return content;
+    return formatAsYaml(denormalizeWorldbookRecordToEnglish(kind, parts, parts[0], parsed, {isoDates: true}));
+  } catch {
+    return content;
+  }
+}
+
 async function playCommitTurn(payloadJson) {
   const payload = JSON.parse(payloadJson);
+  const prevFiles = payload.files && typeof payload.files === 'object' ? payload.files : {};
   const result = await commitPlayTurn(payload);
+  if (result?.ok && result.files && typeof result.files === 'object') {
+    const isEn = Object.keys(result.files).some(k => k.startsWith('worldbook/'));
+    if (isEn) {
+      for (const [k, v] of Object.entries(result.files)) {
+        if (typeof v !== 'string' || prevFiles[k] === v) continue;
+        if (k.startsWith('worldbook/characters/')) {
+          result.files[k] = denormalizeEnWorldbookYaml(k, v);
+        }
+      }
+    }
+  }
   return JSON.stringify(result);
 }
 
@@ -633,7 +818,7 @@ async function inspectWorldGraph(filesJson, stateJson = '', optionsJson = '{}') 
   const parsedState = parseOptionalJson(stateJson, null);
   const options = parseOptionalJson(optionsJson, {}) ?? {};
   const mount = createVirtualMount(files, {includeFixedRoots: true});
-  const {catalog, decl, issues} = await compileWorldbook(WORLDBOOK_ROOT, {
+  const {catalog, decl, issues} = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -890,8 +1075,7 @@ async function inspectWorldGraph(filesJson, stateJson = '', optionsJson = '{}') 
   const dynamicHooks = Array.isArray(state?.动态伏笔) ? state.动态伏笔 : [];
 
   // 开局方案列表（供客户端扮演开局弹窗读取）
-  const faceRaw = mount.table.get(`${PROJECT_ROOT}/卡面.yaml`);
-  const face = typeof faceRaw === 'string' ? parseYaml(faceRaw) : null;
+  const {face} = readNormalizedCard(mount.table);
   const defaultPlanId = typeof face?.开局?.方案 === 'string' && face.开局.方案.trim()
     ? face.开局.方案.trim()
     : null;
@@ -957,7 +1141,7 @@ async function extractAndCanonizeChat(filesJson, chatJsonlText, optionsJson = '{
     ...(options.toFloor !== undefined ? {toFloor: options.toFloor} : {}),
   });
 
-  const {catalog, decl, issues} = await compileWorldbook(WORLDBOOK_ROOT, {
+  const {catalog, decl, issues} = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -976,20 +1160,23 @@ async function extractAndCanonizeChat(filesJson, chatJsonlText, optionsJson = '{
     }
   }
 
-  const prefixedFiles = {};
-  for (const [key, content] of Object.entries(mount.normalized)) {
-    if (key.startsWith('世界书/') || key === 'yggdrasill.yaml') {
-      prefixedFiles[`${PROJECT_ROOT}/${key}`] = content;
-    }
-  }
+  const {canonizeRoot, prefixedFiles} = mount.isEn
+    ? toChineseWorldbookView(mount.normalized)
+    : {
+        canonizeRoot: mount.wbRoot,
+        prefixedFiles: Object.fromEntries(
+          Object.entries(mount.normalized)
+            .filter(([key]) => key === 'yggdrasill.yaml' || isWorldbookFileKey(key))
+            .map(([key, content]) => [`${PROJECT_ROOT}/${key}`, content]),
+        ),
+      };
 
-  const faceRaw = mount.normalized['卡面.yaml'];
-  const face = typeof faceRaw === 'string' ? parseYaml(faceRaw) : null;
+  const {face, faceKey} = readNormalizedCard(mount.normalized);
   const patch = await buildContinuationPatch({
     catalog,
     decl,
     bundle: {
-      root: WORLDBOOK_ROOT,
+      root: canonizeRoot,
       files: prefixedFiles,
       planOpenings: face?.按方案,
       openingGreeting: face?.开场白,
@@ -1005,12 +1192,50 @@ async function extractAndCanonizeChat(filesJson, chatJsonlText, optionsJson = '{
     },
   });
 
-  const patchedRelative = Object.keys(patch.filesPatch ?? {}).map(k =>
-    k.startsWith(`${PROJECT_ROOT}/`) ? k.slice(PROJECT_ROOT.length + 1) : k,
-  );
-  const deletedRelative = (patch.deletedFiles ?? []).map(k =>
-    k.startsWith(`${PROJECT_ROOT}/`) ? k.slice(PROJECT_ROOT.length + 1) : k,
-  );
+  const rawPatchedFiles = patch.filesPatch ?? {};
+  const mappedFilesPatch = {};
+  const mappedDeletedFiles = [];
+  for (const rawKey of patch.deletedFiles ?? []) {
+    const rel = rawKey.startsWith(`${PROJECT_ROOT}/`) ? rawKey.slice(PROJECT_ROOT.length + 1) : rawKey;
+    if (mount.isEn && rel.startsWith('世界书/')) {
+      mappedDeletedFiles.push(`worldbook/${denormalizeWorldbookPathToEnglish(rel.slice('世界书/'.length))}`);
+    } else {
+      mappedDeletedFiles.push(rel);
+    }
+  }
+  for (const [fullPath, content] of Object.entries(rawPatchedFiles)) {
+    const rel = fullPath.startsWith(`${PROJECT_ROOT}/`) ? fullPath.slice(PROJECT_ROOT.length + 1) : fullPath;
+    if (mount.isEn && rel.startsWith('世界书/')) {
+      const inner = rel.slice('世界书/'.length);
+      const enInner = denormalizeWorldbookPathToEnglish(inner);
+      const enRel = `worldbook/${enInner}`;
+      let outContent = content;
+      try {
+        const parsed = parseYaml(content);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const parts = inner.split('/');
+          let kind = null;
+          if (inner.startsWith('历史/')) kind = '历史';
+          else if (inner.startsWith('角色/') && inner.endsWith('/角色组.yaml')) kind = '角色组文件';
+          else if (inner.startsWith('角色/') && (inner.endsWith('/基本信息.txt') || inner.endsWith('/角色印象.txt'))) kind = '档案文件';
+          else if (inner.startsWith('设定/')) kind = '设定';
+          if (kind) {
+            outContent = formatAsYaml(
+              denormalizeWorldbookRecordToEnglish(kind, parts, parts[0], parsed, {isoDates: true}),
+            );
+          }
+        }
+      } catch {
+        // leave raw content if unparseable
+      }
+      mappedFilesPatch[enRel] = outContent;
+    } else {
+      mappedFilesPatch[rel] = content;
+    }
+  }
+
+  const patchedRelative = Object.keys(mappedFilesPatch);
+  const deletedRelative = mappedDeletedFiles;
   const combinedWarnings = [...extraWarnings, ...(patch.warnings ?? [])];
 
   if (!patch.ok) {
@@ -1037,8 +1262,7 @@ async function extractAndCanonizeChat(filesJson, chatJsonlText, optionsJson = '{
     for (const rel of deletedRelative) {
       delete nextFiles[rel];
     }
-    for (const [fullPath, content] of Object.entries(patch.filesPatch ?? {})) {
-      const rel = fullPath.startsWith(`${PROJECT_ROOT}/`) ? fullPath.slice(PROJECT_ROOT.length + 1) : fullPath;
+    for (const [rel, content] of Object.entries(mappedFilesPatch)) {
       nextFiles[rel] = content;
     }
     if (patch.planID && patch.planOpening) {
@@ -1061,10 +1285,13 @@ async function extractAndCanonizeChat(filesJson, chatJsonlText, optionsJson = '{
           },
         },
       };
-      nextFiles['卡面.yaml'] = formatAsYaml(nextFace);
+      const targetCardKey = faceKey ?? mount.cardKey;
+      nextFiles[targetCardKey] = formatAsYaml(
+        targetCardKey === 'card.yaml' ? denormalizeToEnglish(nextFace, 'card') : nextFace,
+      );
     }
     const verifyMount = createVirtualMount(nextFiles, {includeFixedRoots: true});
-    const checked = await checkWorldbookCore(WORLDBOOK_ROOT, {
+    const checked = await checkWorldbookCore(verifyMount.wbRoot, {
       fs: verifyMount.fs,
       path: verifyMount.path,
       sampling: false,
@@ -1143,21 +1370,22 @@ async function unpackCardJson(cardJsonText) {
       for (const [fullPath, content] of Object.entries(bundle.files)) {
         if (typeof content !== 'string') continue;
         const rel = fullPath.startsWith(`${PROJECT_ROOT}/`) ? fullPath.slice(PROJECT_ROOT.length + 1) : fullPath;
-        if (rel.startsWith('作者资料/')) continue;
+        if (rel.startsWith('作者资料/') || rel.startsWith('author/')) continue;
         files[rel] = content;
       }
+      const isEnCard = Object.keys(files).some(k => k.startsWith('worldbook/'));
       const data = card.data && typeof card.data === 'object' ? card.data : card;
       const title = String(data.name ?? card.name ?? bundle.manifest?.卡ID ?? '世界树世界').trim() || '世界树世界';
       const description = String(data.description ?? card.description ?? '').trim();
       const openingGreeting = String(bundle.openingGreeting ?? data.first_mes ?? card.first_mes ?? '').trim();
 
-      if (!files['卡面.yaml']) {
+      if (!files['卡面.yaml'] && !files['card.yaml']) {
         const faceObj = {
           卡ID: bundle.manifest?.卡ID ?? 'yggdrasill.imported',
           卡版本: bundle.manifest?.卡版本 ?? String(data.character_version || '1.0.0'),
           名称: title,
           描述: description || `${title}世界书。`,
-          开局: bundle.opening ?? {开局时间: '纪元0001年01月01日'},
+          开局: bundle.opening ?? {开局时间: isEnCard ? 'ER0001-01-01' : '纪元0001年01月01日'},
           开场白: openingGreeting || '故事从这里开始。',
           ...(Array.isArray(bundle.openingCommands) && bundle.openingCommands.length > 0
             ? {开场命令: bundle.openingCommands}
@@ -1172,7 +1400,11 @@ async function unpackCardJson(cardJsonText) {
             ? {按方案: bundle.planOpenings}
             : {}),
         };
-        files['卡面.yaml'] = formatAsYaml(faceObj);
+        if (isEnCard) {
+          files['card.yaml'] = formatAsYaml(denormalizeToEnglish(faceObj, 'card'));
+        } else {
+          files['卡面.yaml'] = formatAsYaml(faceObj);
+        }
       }
 
       const originCard = sanitizeCardV2(card);
@@ -1214,19 +1446,19 @@ async function repackCardPng(payloadJson) {
     throw new Error('repackCardPng 缺少 baseCard');
   }
   const normalized = normalizeProjectFilesMap(payload.files ?? {});
-  const faceRaw = normalized['卡面.yaml'];
-  const face = typeof faceRaw === 'string' ? parseYaml(faceRaw) : null;
+  const {wbRoot, fixedRoots, isEn} = resolveMountWorldbook(normalized);
+  const {face} = readNormalizedCard(normalized);
 
   const repackFiles = {};
   for (const [key, content] of Object.entries(normalized)) {
-    if (key.startsWith('世界书/') || key === 'yggdrasill.yaml') {
+    if (isWorldbookFileKey(key) || key === 'yggdrasill.yaml') {
       repackFiles[`${PROJECT_ROOT}/${key}`] = content;
     }
   }
   // 成品卡文件表仅记录文件：若固定根目录为空，补齐检查器忽略的 .gitkeep 占位以保留目录结构
   const existingKeys = Object.keys(repackFiles);
-  for (const fixedRoot of FIXED_ROOTS) {
-    const prefix = `${WORLDBOOK_ROOT}/${fixedRoot}/`;
+  for (const fixedRoot of fixedRoots) {
+    const prefix = `${wbRoot}/${fixedRoot}/`;
     if (!existingKeys.some(k => k.startsWith(prefix))) {
       repackFiles[`${prefix}.gitkeep`] = '';
     }
@@ -1234,7 +1466,7 @@ async function repackCardPng(payloadJson) {
 
   // 编译一次以获取合法默认开局时间与方案（特别适用于来源 B 空白卡壳）
   const mount = createVirtualMount(normalized, {includeFixedRoots: true});
-  const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, {
+  const {catalog, decl} = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -1247,9 +1479,11 @@ async function repackCardPng(payloadJson) {
   if (isTemplateShell) {
     const faceOpening = face?.开局 && typeof face.开局 === 'object' ? {...face.开局} : {};
     const stateOpening = payload.state?.开局 && typeof payload.state.开局 === 'object' ? payload.state.开局 : {};
-    const prefix = decl.calendar?.前缀 ?? '纪元';
+    const prefix = decl.calendar?.前缀 ?? (isEn ? 'ER' : '纪元');
     const width = Number(decl.calendar?.年位数 ?? 4);
-    const fallbackTime = `${prefix}${String(1).padStart(width, '0')}年01月01日`;
+    const fallbackTime = decl.calendar?.format === 'iso' || isEn
+      ? `${prefix}${String(1).padStart(width, '0')}-01-01`
+      : `${prefix}${String(1).padStart(width, '0')}年01月01日`;
 
     const resolvedOpening = {
       ...faceOpening,
@@ -1300,8 +1534,37 @@ async function repackCardPng(payloadJson) {
       ? base64ToBytes(payload.avatarPngBase64)
       : null;
 
+  let cardForRepack = baseCard;
+  if (isTemplateShell && isEn) {
+    cardForRepack = JSON.parse(JSON.stringify(baseCard));
+    const script = locateYggScript(cardForRepack);
+    const {start, end, value: prevBundle} = locateBundleLiteralSpan(script.content);
+    const encoder = new TextEncoder();
+    const entries = Object.entries(repackFiles)
+      .sort(([left], [right]) => codepointCompare(left, right))
+      .map(([path, text]) => {
+        const bytes = encoder.encode(text);
+        return {路径: path, 长度: bytes.byteLength, SHA256: sha256Hex(bytes)};
+      });
+    const nextPrevBundle = {
+      ...prevBundle,
+      root: wbRoot,
+      files: {...repackFiles},
+      manifest: {
+        ...prevBundle.manifest,
+        世界书文件: entries,
+        世界书哈希: digestWorldbookEntries(entries),
+      },
+    };
+    const serialized = JSON.stringify(nextPrevBundle)
+      .replace(/<\/script/giu, text => `<\\${text.slice(1)}`)
+      .replace(/\u2028/gu, '\\u2028')
+      .replace(/\u2029/gu, '\\u2029');
+    script.content = script.content.slice(0, start) + serialized + script.content.slice(end);
+  }
+
   const result = await repackCardInMemory({
-    card: baseCard,
+    card: cardForRepack,
     files: repackFiles,
     planOpenings,
     opening,
@@ -1381,35 +1644,45 @@ async function applyGrowthEdit(payloadJson) {
   const edits = payload.edits ?? {};
 
   const mount = createVirtualMount(files, {includeFixedRoots: true});
-  const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, {fs: mount.fs, path: mount.path});
+  const {catalog, decl} = await compileWorldbook(mount.wbRoot, {fs: mount.fs, path: mount.path});
 
   const formatFile = (relPath, obj) => {
-    const inner = relPath.startsWith('世界书/') ? relPath.slice('世界书/'.length) : relPath;
+    const inner = stripWorldbookPrefix(relPath);
     const kind = detectKind(inner, decl.libraries);
     return formatAsYaml(obj, {kind, libraries: decl.libraries});
   };
 
   if (item.kind === 'role') {
     const roleId = item.entityId;
-    const groupFile = `世界书/角色/${roleId}/角色组.yaml`;
-    const basicFile = `世界书/角色/${roleId}/基本信息.txt`;
+    const groupFile = mount.isEn
+      ? `worldbook/characters/${roleId}/group.yaml`
+      : `世界书/角色/${roleId}/角色组.yaml`;
+    const basicFile = mount.isEn
+      ? `worldbook/characters/${roleId}/basic-info.txt`
+      : `世界书/角色/${roleId}/基本信息.txt`;
     if (files[groupFile] && typeof edits.title === 'string' && edits.title.trim()) {
       const groupObj = parseYaml(files[groupFile]);
-      groupObj.显示名 = edits.title.trim();
+      if (mount.isEn) groupObj.display_name = edits.title.trim();
+      else groupObj.显示名 = edits.title.trim();
       files[groupFile] = formatFile(groupFile, groupObj);
     }
     if (files[basicFile]) {
       const basicObj = parseYaml(files[basicFile]);
       if (typeof edits.title === 'string' && edits.title.trim()) {
-        basicObj.姓名 = edits.title.trim();
+        if (mount.isEn) basicObj.name = edits.title.trim();
+        else basicObj.姓名 = edits.title.trim();
       }
       if (typeof edits.summary === 'string' && edits.summary.trim()) {
-        basicObj.出身 = edits.summary.trim();
+        if (mount.isEn) basicObj.origin = edits.summary.trim();
+        else basicObj.出身 = edits.summary.trim();
       }
       if (edits.fields && typeof edits.fields === 'object') {
         for (const [k, v] of Object.entries(edits.fields)) {
           if (k === '性别' || k === '种族' || k === '出身') {
-            basicObj[k] = String(v).trim();
+            const key = mount.isEn
+              ? ({性别: 'gender', 种族: 'species', 出身: 'origin'}[k] ?? k)
+              : k;
+            basicObj[key] = String(v).trim();
           }
         }
       }
@@ -1423,10 +1696,15 @@ async function applyGrowthEdit(payloadJson) {
     }
     const obj = parseYaml(files[targetFile]);
     if (typeof edits.title === 'string' && edits.title.trim()) {
-      obj.名称 = edits.title.trim();
+      if (mount.isEn) obj.name = edits.title.trim();
+      else obj.名称 = edits.title.trim();
     }
     if (typeof edits.summary === 'string' && edits.summary.trim()) {
-      const summaryKey = ['概况', '简介', '说明', '描述'].find(k => Object.prototype.hasOwnProperty.call(obj, k)) ?? '概况';
+      const candidates = mount.isEn
+        ? ['summary', 'description', 'overview', '概况', '简介', '说明', '描述']
+        : ['概况', '简介', '说明', '描述'];
+      const summaryKey = candidates.find(k => Object.prototype.hasOwnProperty.call(obj, k))
+        ?? (mount.isEn ? 'summary' : '概况');
       obj[summaryKey] = edits.summary.trim();
     }
     if (edits.fields && typeof edits.fields === 'object') {
@@ -1469,7 +1747,7 @@ async function applyGrowthEdit(payloadJson) {
 }
 
 async function validateGrowthResult(files, state, verifyMount = createVirtualMount(files, {includeFixedRoots: true})) {
-  const checked = await checkWorldbookCore(WORLDBOOK_ROOT, {
+  const checked = await checkWorldbookCore(verifyMount.wbRoot, {
     fs: verifyMount.fs,
     path: verifyMount.path,
     sampling: false,
@@ -1482,7 +1760,7 @@ async function validateGrowthResult(files, state, verifyMount = createVirtualMou
     });
   }
   try {
-    const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, verifyMount);
+    const {catalog, decl} = await compileWorldbook(verifyMount.wbRoot, verifyMount);
     createProtocol({catalog, decl}).createReadView(state);
   } catch (error) {
     return JSON.stringify({ok: false, errors: [error.message]});
@@ -1567,7 +1845,7 @@ async function discardGrowthItem(payloadJson) {
   const referenceType = Object.hasOwn(referenceTypes, item.kind) ? referenceTypes[item.kind] : undefined;
   const verifyMount = createVirtualMount(files, {includeFixedRoots: true});
   if (referenceType) {
-    const {decl} = await compileWorldbook(WORLDBOOK_ROOT, verifyMount);
+    const {decl} = await compileWorldbook(verifyMount.wbRoot, verifyMount);
     const id = item.entityId;
     for (const role of Object.values(state.角色 ?? {})) {
       if (item.kind === 'equipment' && Object.hasOwn(role.装备 ?? {}, id)) delete role.装备[id];
@@ -1621,7 +1899,7 @@ async function buildPlayToNovelPrompt(filesJson, playSessionJson, optionsJson = 
 
   const cleanFiles = stripNovelFiles(files);
   const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
-  const {catalog} = await compileWorldbook(WORLDBOOK_ROOT, {
+  const {catalog} = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -1833,8 +2111,8 @@ function createWritableVirtualMount(filesInput, {includeFixedRoots = true} = {})
   const {table} = base;
 
   const isVirtualDirectory = target => {
-    if (target === '/' || target === PROJECT_ROOT || target === WORLDBOOK_ROOT) return true;
-    if (includeFixedRoots && FIXED_ROOTS.some(fixed => target === `${WORLDBOOK_ROOT}/${fixed}`)) {
+    if (target === '/' || target === PROJECT_ROOT || target === base.wbRoot) return true;
+    if (includeFixedRoots && base.fixedRoots.some(fixed => target === `${base.wbRoot}/${fixed}`)) {
       return true;
     }
     const prefix = `${target.replace(/\/$/u, '')}/`;
@@ -1889,17 +2167,31 @@ function createWritableVirtualMount(filesInput, {includeFixedRoots = true} = {})
   return {...base, fs};
 }
 
-function toProjectRelPath(rawFile, normalizedFiles) {
+function toProjectRelPath(rawFile, normalizedFiles, preferredPrefix = '世界书') {
   const raw = String(rawFile ?? '').replace(/\\/gu, '/').replace(/^\/+/u, '');
   if (!raw || raw === '.') return '';
   if (normalizedFiles && Object.prototype.hasOwnProperty.call(normalizedFiles, raw)) {
     return raw;
   }
-  const prefixed = raw.startsWith('世界书/') ? raw : `世界书/${raw}`;
+  const prefixed = isWorldbookFileKey(raw) ? raw : `${preferredPrefix}/${raw}`;
   if (normalizedFiles && Object.prototype.hasOwnProperty.call(normalizedFiles, prefixed)) {
     return prefixed;
   }
-  if (raw === '卡面.yaml' || raw === 'yggdrasill.yaml' || raw.startsWith('世界书/')) {
+  if (!isWorldbookFileKey(raw) && normalizedFiles) {
+    const enCandidate = `worldbook/${denormalizeWorldbookPathToEnglish(raw)}`;
+    if (Object.prototype.hasOwnProperty.call(normalizedFiles, enCandidate)) {
+      return enCandidate;
+    }
+    const enRawCandidate = `worldbook/${raw}`;
+    if (Object.prototype.hasOwnProperty.call(normalizedFiles, enRawCandidate)) {
+      return enRawCandidate;
+    }
+    const zhCandidate = `世界书/${raw}`;
+    if (Object.prototype.hasOwnProperty.call(normalizedFiles, zhCandidate)) {
+      return zhCandidate;
+    }
+  }
+  if (isCardFileKey(raw) || raw === 'yggdrasill.yaml' || isWorldbookFileKey(raw)) {
     return raw;
   }
   return prefixed;
@@ -1986,7 +2278,7 @@ function findSymbolLine(content, symbolType, symbolId) {
 
 function computeWorldbookHash(normalizedFiles) {
   const keys = Object.keys(normalizedFiles)
-    .filter(k => k.startsWith('世界书/'))
+    .filter(k => isWorldbookFileKey(k))
     .sort(ideCodepointCompare);
   const encoder = new TextEncoder();
   const parts = keys.map(k => `${k}\0${normalizedFiles[k]}\0`);
@@ -2013,17 +2305,17 @@ async function ideInspectProject(filesJson, optionsJson = '{}') {
   attachExistingBinaryBasemaps(mount, options.existingBinaryPaths);
 
   const [checkResult, compiledResult] = await Promise.all([
-    checkWorldbookCore(WORLDBOOK_ROOT, {
+    checkWorldbookCore(mount.wbRoot, {
       fs: mount.fs,
       path: mount.path,
       sampling: options.sampling === true,
     }),
-    compileWorldbook(WORLDBOOK_ROOT, {
+    compileWorldbook(mount.wbRoot, {
       fs: mount.fs,
       path: mount.path,
     }),
   ]);
-  await appendAuthoringHints(checkResult, WORLDBOOK_ROOT, {
+  await appendAuthoringHints(checkResult, mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -2037,7 +2329,7 @@ async function ideInspectProject(filesJson, optionsJson = '{}') {
     ...(Array.isArray(checkResult.hints) ? checkResult.hints : []),
   ];
   const diagnostics = allRawIssues.map((item, idx) => {
-    const file = toProjectRelPath(item.文件, mount.normalized);
+    const file = toProjectRelPath(item.文件, mount.normalized, mount.wbPrefix);
     const content = file ? (mount.normalized[file] ?? '') : '';
     const loc = findBestLineForDiagnostic(content, item.说明);
     return {
@@ -2200,7 +2492,7 @@ async function ideFormatWorldbook(filesJson, optionsJson = '{}') {
   const mount = createWritableVirtualMount(cleanFiles, {includeFixedRoots: true});
   const beforeMap = new Map(mount.table.entries());
 
-  const coreResult = await formatWorldbookCore(WORLDBOOK_ROOT, {
+  const coreResult = await formatWorldbookCore(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
     write: true,
@@ -2209,7 +2501,7 @@ async function ideFormatWorldbook(filesJson, optionsJson = '{}') {
   const files = [];
   const updatedFiles = {};
   for (const entry of coreResult.文件 ?? []) {
-    const projectPath = `世界书/${entry.文件}`;
+    const projectPath = toProjectRelPath(entry.文件, mount.normalized, mount.wbPrefix);
     const fullVirtual = `${PROJECT_ROOT}/${projectPath}`;
     const before = beforeMap.get(fullVirtual) ?? '';
     const after = mount.table.get(fullVirtual) ?? before;
@@ -2252,7 +2544,7 @@ async function ideMigrateProfiles(filesJson, optionsJson = '{}') {
   const mount = createWritableVirtualMount(cleanFiles, {includeFixedRoots: true});
   const beforeMap = new Map(mount.table.entries());
 
-  const coreResult = await migrateWorldbookProfilesCore(WORLDBOOK_ROOT, {
+  const coreResult = await migrateWorldbookProfilesCore(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
     write: true,
@@ -2316,7 +2608,7 @@ function readProjectContextForTemplate(filesInput) {
   const normalized = normalizeProjectFilesMap(filesInput);
 
   for (const key of Object.keys(normalized)) {
-    const m = key.match(/^世界书\/历史\/世界线\/([^/]+)\.yaml$/u);
+    const m = key.match(/^(?:世界书\/历史\/世界线|worldbook\/history\/worldlines)\/([^/]+)\.yaml$/u);
     if (m && m[1]) ctx.worldlineIds.push(m[1]);
   }
   ctx.worldlineIds.sort(ideCodepointCompare);
@@ -2329,33 +2621,45 @@ function readProjectContextForTemplate(filesInput) {
 
   const usedEvents = new Set();
   for (const key of Object.keys(normalized)) {
-    if (/^世界书\/历史\/事件串\/[^/]+\.yaml$/u.test(key)) {
-      const members = tryParse(key)?.事件;
+    if (/^(?:世界书\/历史\/事件串|worldbook\/history\/arcs)\/[^/]+\.yaml$/u.test(key)) {
+      const parsed = tryParse(key);
+      const members = parsed?.事件 ?? parsed?.events;
       if (Array.isArray(members)) for (const id of members) usedEvents.add(id);
     }
   }
   ctx.availableEventIds = Object.keys(normalized).flatMap(key => {
-    const id = /^世界书\/历史\/事件\/([^/]+)\/事件\.txt$/u.exec(key)?.[1];
+    const id = /^(?:世界书\/历史\/事件|worldbook\/history\/events)\/([^/]+)\/(?:事件|event)\.txt$/u.exec(key)?.[1];
     return id && !usedEvents.has(id) ? [id] : [];
   }).sort(ideCodepointCompare);
+  const tryParseDecl = (kindZh, enPath, zhPath) => {
+    const enVal = tryParse(enPath);
+    if (enVal && typeof enVal === 'object') {
+      return normalizeDeclaration(kindZh, enVal, enPath).value ?? enVal;
+    }
+    return tryParse(zhPath);
+  };
   ctx.decl = {
-    variables: tryParse('世界书/设定/本局变量.yaml'),
-    ladders: tryParse('世界书/设定/等级.yaml'),
-    ability: tryParse('世界书/设定/能力.yaml'),
+    variables: tryParseDecl('本局变量', 'worldbook/settings/session-vars.yaml', '世界书/设定/本局变量.yaml'),
+    ladders: tryParseDecl('等级', 'worldbook/settings/ranks.yaml', '世界书/设定/等级.yaml'),
+    ability: tryParseDecl('能力', 'worldbook/settings/abilities.yaml', '世界书/设定/能力.yaml'),
   };
 
-  const cal = tryParse('世界书/设定/纪年.yaml');
+  const cal = tryParseDecl('纪年', 'worldbook/settings/calendar.yaml', '世界书/设定/纪年.yaml');
   if (cal && typeof cal === 'object') {
     const prefix = typeof cal.前缀 === 'string' && cal.前缀.trim() ? cal.前缀.trim() : '纪元';
     const width = Number.isFinite(Number(cal.年位数)) ? Math.max(1, Number(cal.年位数)) : 4;
     const yearStr = String(1).padStart(width, '0');
     ctx.calendarPrefix = prefix;
     ctx.calendarYearWidth = width;
-    ctx.defaultDate = `${prefix}${yearStr}年01月01日`;
-    ctx.defaultBirthYear = `${prefix}${yearStr}年`;
+    ctx.defaultDate = cal.format === 'iso'
+      ? `${prefix}${yearStr}-01-01`
+      : `${prefix}${yearStr}年01月01日`;
+    ctx.defaultBirthYear = cal.format === 'iso'
+      ? `${prefix}${yearStr}`
+      : `${prefix}${yearStr}年`;
   }
 
-  const cls = tryParse('世界书/设定/事件分类.yaml');
+  const cls = tryParseDecl('事件分类', 'worldbook/settings/event-types.yaml', '世界书/设定/事件分类.yaml');
   if (cls && typeof cls === 'object') {
     if (typeof cls.世界事件 === 'string' && cls.世界事件.trim()) {
       ctx.mainType = cls.世界事件.trim();
@@ -2371,7 +2675,7 @@ function readProjectContextForTemplate(filesInput) {
     }
   }
 
-  const roleCls = tryParse('世界书/设定/角色分类.yaml');
+  const roleCls = tryParseDecl('角色分类', 'worldbook/settings/character-types.yaml', '世界书/设定/角色分类.yaml');
   if (roleCls && typeof roleCls === 'object') {
     if (Array.isArray(roleCls.角色包) && roleCls.角色包.length > 0) {
       ctx.rolePackage = String(roleCls.角色包[0]);
@@ -2381,7 +2685,7 @@ function readProjectContextForTemplate(filesInput) {
     }
   }
 
-  const libs = tryParse('世界书/设定/条目库.yaml');
+  const libs = tryParseDecl('条目库', 'worldbook/settings/libraries.yaml', '世界书/设定/条目库.yaml');
   if (libs && typeof libs === 'object') {
     ctx.libraries = libs;
   }
@@ -2697,12 +3001,61 @@ async function ideCreateEntityTemplate(entityKind, payloadJson = '{}') {
     files[primaryPath] = formatYamlText(stringifyYaml(obj), {}).text;
   }
 
+  const normalized = normalizeProjectFilesMap(payload.files ?? {});
+  const hasEnWb = Object.keys(normalized).some(k => k.startsWith('worldbook/'));
+  const hasZhWb = Object.keys(normalized).some(k => k.startsWith('世界书/'));
+  const useEnOutput = hasEnWb || (!hasZhWb && Object.prototype.hasOwnProperty.call(normalized, 'card.yaml'));
+  const toTemplateOutput = (zhPrimaryPath, zhFiles) => {
+    if (!useEnOutput) {
+      return {primaryPath: zhPrimaryPath, files: zhFiles};
+    }
+    const mapOne = (rel, text) => {
+      if (rel === '卡面.yaml') {
+        try {
+          const parsed = parseYaml(text);
+          return ['card.yaml', formatAsYaml(denormalizeToEnglish(parsed, 'card'))];
+        } catch {
+          return ['card.yaml', text];
+        }
+      }
+      if (!rel.startsWith('世界书/')) return [rel, text];
+      const inner = rel.slice('世界书/'.length);
+      const enInner = denormalizeWorldbookPathToEnglish(inner);
+      const enRel = `worldbook/${enInner}`;
+      try {
+        const parsed = parseYaml(text);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const parts = inner.split('/');
+          let kind = null;
+          if (inner.startsWith('历史/')) kind = '历史';
+          else if (inner.startsWith('角色/') && inner.endsWith('/角色组.yaml')) kind = '角色组文件';
+          else if (inner.startsWith('角色/') && (inner.endsWith('/基本信息.txt') || inner.endsWith('/角色印象.txt'))) kind = '档案文件';
+          else if (inner.startsWith('设定/')) kind = '设定';
+          else kind = '条目库实例';
+          const enObj = denormalizeWorldbookRecordToEnglish(kind, parts, parts[0], parsed, {isoDates: true});
+          return [enRel, formatAsYaml(enObj)];
+        }
+      } catch {
+        // leave text unchanged
+      }
+      return [enRel, text];
+    };
+    const enFiles = {};
+    for (const [k, v] of Object.entries(zhFiles)) {
+      const [ek, ev] = mapOne(k, v);
+      enFiles[ek] = ev;
+    }
+    const [enPrimary] = mapOne(zhPrimaryPath, zhFiles[zhPrimaryPath] ?? '');
+    return {primaryPath: enPrimary, files: enFiles};
+  };
+  const out = toTemplateOutput(primaryPath, files);
+
   return JSON.stringify({
     ok: true,
     entityKind: canonicalKind,
-    primaryPath,
-    content: files[primaryPath],
-    files,
+    primaryPath: out.primaryPath,
+    content: out.files[out.primaryPath],
+    files: out.files,
   });
 }
 
@@ -2871,9 +3224,9 @@ function buildFormFieldDefs(kindName, obj, libraries, decl) {
 
 function detectIdeFileKind(filePath, libraries = {}) {
   const norm = normalizeRelativeFileKey(filePath);
-  if (norm === '卡面.yaml') return {kindName: '卡面', kindLabel: '卡面配置', formatKind: null};
+  if (isCardFileKey(norm)) return {kindName: '卡面', kindLabel: '卡面配置', formatKind: null};
   if (norm === 'yggdrasill.yaml') return {kindName: '运行配置', kindLabel: '运行配置', formatKind: null};
-  const withinWb = norm.startsWith('世界书/') ? norm.slice('世界书/'.length) : norm;
+  const withinWb = stripWorldbookPrefix(norm);
   const recognized = detectKind(withinWb, libraries);
   if (!recognized) {
     if (norm.endsWith('.yaml') || norm.endsWith('.yml') || norm.endsWith('.txt')) {
@@ -3140,7 +3493,7 @@ async function ideBuildWorldVisuals(filesJson, optionsJson = '{}') {
   const cleanFiles = stripNovelFiles(rawFiles);
   const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
 
-  const compiled = await compileWorldbook(WORLDBOOK_ROOT, {
+  const compiled = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -4148,7 +4501,7 @@ async function ideQuerySpatialDistance(filesJson, fromId, toId, optionsJson = '{
   const options = parseOptionalJson(optionsJson, {}) ?? {};
   const cleanFiles = stripNovelFiles(rawFiles);
   const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
-  const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, {
+  const {catalog, decl} = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -4220,7 +4573,7 @@ async function ideRenderLocationSlice(filesJson, focusId, optionsJson = '{}') {
   const options = parseOptionalJson(optionsJson, {}) ?? {};
   const cleanFiles = stripNovelFiles(rawFiles);
   const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
-  const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, {
+  const {catalog, decl} = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -4273,7 +4626,7 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
 
   const cleanFiles = stripNovelFiles(rawFiles);
   const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
-  const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, {
+  const {catalog, decl} = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -4303,9 +4656,11 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
     });
     return JSON.stringify({
       ok: true,
-      file: '世界书/设定/空间.yaml',
+      file: mount.isEn ? 'worldbook/settings/space.yaml' : '世界书/设定/空间.yaml',
       preset: presetKey,
-      content,
+      content: mount.isEn
+        ? formatAsYaml(denormalizeToEnglish(structuredClone(presetRaw), 'space'))
+        : content,
     });
   }
 
@@ -4415,8 +4770,11 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
       persistedValues.length >= 3 ? persistedValues[2] : 0,
     ];
 
-    const updatedObj = {...parsed, 坐标: formattedCoord};
-    const wbRel = relPath.startsWith('世界书/') ? relPath.slice('世界书/'.length) : relPath;
+    const updatedObj = mount.isEn
+      ? {...parsed, coords: formattedCoord}
+      : {...parsed, 坐标: formattedCoord};
+    if (mount.isEn) delete updatedObj.坐标;
+    const wbRel = stripWorldbookPrefix(relPath);
     const libraries = decl?.libraries ?? {};
     const kind = recognizeWorldbookFile(wbRel, libraries);
     let formattedText = formatAsYaml(updatedObj, {kind, libraries});
@@ -4492,7 +4850,7 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
     let originalText = '';
     let parsedObj;
     if (!rawLocationId) {
-      relPath = '世界书/地点/地点.txt';
+      relPath = mount.isEn ? 'worldbook/locations/locations.txt' : '世界书/地点/地点.txt';
       originalText = typeof mount.normalized[relPath] === 'string' ? mount.normalized[relPath] : '';
       if (originalText) {
         try {
@@ -4532,14 +4890,24 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
       }
     }
 
-    const updatedObj = {
-      ...parsedObj,
-      底图: {
-        文件: rawFile,
-        范围: formattedBounds,
-      },
+    const basemapZh = {
+      文件: rawFile,
+      范围: formattedBounds,
     };
-    const wbRel = relPath.startsWith('世界书/') ? relPath.slice('世界书/'.length) : relPath;
+    const updatedObj = mount.isEn
+      ? {
+          ...parsedObj,
+          basemap: {
+            file: rawFile,
+            bounds: formattedBounds,
+          },
+        }
+      : {
+          ...parsedObj,
+          底图: basemapZh,
+        };
+    if (mount.isEn) delete updatedObj.底图;
+    const wbRel = stripWorldbookPrefix(relPath);
     const libraries = decl?.libraries ?? {};
     const kind = recognizeWorldbookFile(wbRel, libraries);
     let formattedText = formatAsYaml(updatedObj, {kind, libraries});
@@ -4551,7 +4919,7 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
       ok: true,
       file: relPath,
       content: formattedText,
-      basemap: parseBasemapMeta(updatedObj.底图, spatial),
+      basemap: parseBasemapMeta(basemapZh, spatial),
     });
   }
 
@@ -4560,7 +4928,7 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
       typeof payload.locationId === 'string' ? payload.locationId.trim() : '';
     let relPath;
     if (!rawLocationId) {
-      relPath = '世界书/地点/地点.txt';
+      relPath = mount.isEn ? 'worldbook/locations/locations.txt' : '世界书/地点/地点.txt';
     } else {
       const entry = (catalog.entries?.地点 ?? []).find(item => item.id === rawLocationId);
       if (!entry) {
@@ -4586,7 +4954,8 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
     }
     const updatedObj = {...parsedObj};
     delete updatedObj.底图;
-    const wbRel = relPath.startsWith('世界书/') ? relPath.slice('世界书/'.length) : relPath;
+    delete updatedObj.basemap;
+    const wbRel = stripWorldbookPrefix(relPath);
     const libraries = decl?.libraries ?? {};
     const kind = recognizeWorldbookFile(wbRel, libraries);
     let formattedText = formatAsYaml(updatedObj, {kind, libraries});
@@ -4617,7 +4986,7 @@ async function ideMapBasemapCanvas(filesJson, optionsJson = '{}') {
     const options = parseOptionalJson(optionsJson, {}) ?? {};
     const cleanFiles = stripNovelFiles(rawFiles);
     const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
-    const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, {
+    const {catalog, decl} = await compileWorldbook(mount.wbRoot, {
       fs: mount.fs,
       path: mount.path,
     });
@@ -4677,7 +5046,7 @@ async function ideCalibrateBasemapBounds(payloadJson) {
     } else if (payload.files && typeof payload.files === 'object') {
       const cleanFiles = stripNovelFiles(payload.files);
       const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
-      const {decl} = await compileWorldbook(WORLDBOOK_ROOT, {
+      const {decl} = await compileWorldbook(mount.wbRoot, {
         fs: mount.fs,
         path: mount.path,
       });
@@ -4758,7 +5127,7 @@ async function ideRunWhatIf(filesJson, optionsJson = '{}') {
   const cleanFiles = stripNovelFiles(rawFiles);
   const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
 
-  const compiled = await compileWorldbook(WORLDBOOK_ROOT, {
+  const compiled = await compileWorldbook(mount.wbRoot, {
     fs: mount.fs,
     path: mount.path,
   });
@@ -4974,10 +5343,10 @@ async function idePreviewContext(filesJson, optionsJson = '{}') {
     coreOptions.在场 = options.presentGroups.map(String).filter(Boolean);
   }
 
-  const coreResult = await previewContextCore(WORLDBOOK_ROOT, coreOptions);
+  const coreResult = await previewContextCore(mount.wbRoot, coreOptions);
 
   // 补充命中条目的源码路径与标题。
-  const {catalog} = await compileWorldbook(WORLDBOOK_ROOT, mount);
+  const {catalog} = await compileWorldbook(mount.wbRoot, mount);
   const eventMap = new Map((catalog.events ?? []).map(ev => [ev.id, ev]));
   const groupMap = new Map((catalog.groups ?? []).map(g => [g.id, g]));
   const rendered = String(coreResult.正文 ?? '');
@@ -5074,7 +5443,7 @@ async function inspectProjectStatus(filesJson, optionsJson = '{}') {
 
 async function exportEventTreeMd(filesJson, optionsJson = '{}') {
   const mount = createVirtualMount(JSON.parse(filesJson));
-  const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, mount);
+  const {catalog, decl} = await compileWorldbook(mount.wbRoot, mount);
   return {ok: true, markdown: exportEventTreeMarkdown(catalog, decl, JSON.parse(optionsJson))};
 }
 
@@ -5217,7 +5586,7 @@ function novelApplySyncProposalCore(filesJson, proposalJson, optionsJson = '{}')
     const chapter = findNovelChapter(scanNovelTree(files), options.chapterPath);
     if (!chapter) throw new Error(`找不到指定章节：${options.chapterPath}`);
     options.chapterPath = chapter.path;
-    options.chapterText = files[chapter.path] ?? files[`小说/${chapter.path}`];
+    options.chapterText = files[chapter.path] ?? files[`novel/${chapter.path}`] ?? files[`小说/${chapter.path}`];
   }
   return applyNovelSyncProposal(files, JSON.parse(proposalJson), options);
 }
