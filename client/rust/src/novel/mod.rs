@@ -644,6 +644,7 @@ fn write_markdown_file(path: &Path, frontmatter: &Value, body: &str) -> Result<(
         .map_err(|e| format!("写入章节文件失败：{e}"))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_chapter_frontmatter_for_layout(
     layout: &NovelLayout,
     title: &str,

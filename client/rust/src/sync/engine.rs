@@ -1995,7 +1995,7 @@ impl WorkSync<'_> {
         }
 
         // 本地删除了此前跳过上传的未改动内置示例，仅写入轻量删除墓碑供其他设备让位清理
-        if storage::is_bundled_world_id(&self.id)
+        if storage::is_bundled_world_id(self.id)
             && !have_local
             && (had_world || self.locally_deleted)
             && self.index_entry.is_none()
