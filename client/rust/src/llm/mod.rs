@@ -1777,9 +1777,7 @@ pub async fn test_connection(
                     ok: false,
                     elapsed_ms: started.elapsed().as_millis() as u64,
                     preview: String::new(),
-                    error: Some(
-                        "上游未返回正文或思考内容，请检查模型配置或网关响应".to_string(),
-                    ),
+                    error: Some("上游未返回正文或思考内容，请检查模型配置或网关响应".to_string()),
                 }
             } else {
                 let chosen = if !trimmed_content.is_empty() {
@@ -2546,7 +2544,12 @@ mod unit_tests {
             }]
         })
         .to_string();
-        let (ep1, h1) = mock_http_response("200 OK", "application/json; charset=utf-8", json_body.clone()).await;
+        let (ep1, h1) = mock_http_response(
+            "200 OK",
+            "application/json; charset=utf-8",
+            json_body.clone(),
+        )
+        .await;
         let mut events = Vec::new();
         stream_chat_completion(stream_test_request(ep1), |ev| {
             events.push(ev);
@@ -2742,7 +2745,8 @@ mod unit_tests {
         assert_eq!(res3.preview, "OK");
 
         // 4. Non-SSE JSON empty content -> ok: false
-        let empty_json = json!({"choices":[{"message":{"role":"assistant","content":""}}]}).to_string();
+        let empty_json =
+            json!({"choices":[{"message":{"role":"assistant","content":""}}]}).to_string();
         let (ep4, h4) = mock_http_response("200 OK", "application/json", empty_json).await;
         let res4 = test_connection(ep4, "sk-test".into(), "m1".into()).await;
         h4.await.unwrap();
