@@ -1,6 +1,7 @@
 import {unpackCard} from '../../adapter/unpack.mjs';
 import {checkWorldbookCore} from '../../checker/core.mjs';
 import {compileWorldbook} from '../../core/catalog.mjs';
+import {migrateProjectToEnglish} from '../../core/migrate.mjs';
 import {resolvePlayNorms, scanNormsPool} from '../../core/norms.mjs';
 import {
   buildPlayBookkeeperPrompt, buildPlayContext, commitPlayTurn, exportPlayToCanon,
@@ -9,6 +10,7 @@ import {
 } from '../../core/play.mjs';
 import {handleConfigAction, readPrefsArg} from './config.mjs';
 import {inspectSource} from './inspect.mjs';
+import {resolveProjectSlotPath} from '../paths.mjs';
 import {
   assertSeparate, createStorage, floorPath, formatLastErrorHint, json, jsonLines,
   loadDefaults, loadTemplates, packExport, summarizePending,
@@ -122,9 +124,11 @@ export async function runAction(action, saveId, flags, io) {
     const sourceStat = await fs.stat(source);
     await assertSeparate(source, saveDir, io);
     const directory = !sandbox && sourceStat.isDirectory();
-    const direct = directory && !await store.stat(path.join(source, '世界书'));
-    const project = directory ? direct && path.basename(source) === '世界书' ? path.dirname(source) : source : null;
-    const mounted = directory ? direct ? source : path.join(source, '世界书') : null;
+    const wbSlot = directory ? await resolveProjectSlotPath(source, 'worldbook', {fs, path}) : null;
+    const direct = directory && !wbSlot.exists;
+    const sourceBase = directory ? path.basename(source) : '';
+    const project = directory ? direct && (sourceBase === '世界书' || sourceBase === 'worldbook') ? path.dirname(source) : source : null;
+    const mounted = directory ? direct ? source : wbSlot.fullPath : null;
     if (project) await assertSeparate(project, saveDir, io);
     const defaults = sandbox ? await loadDefaults(fs) : undefined;
     const spec = sandbox ? await readJson(source) : null;
@@ -140,18 +144,32 @@ export async function runAction(action, saveId, flags, io) {
     return store.lock(saveDir, async () => {
       const result = await store.stageDirectory(saveDir, {force: flags.force}, async root => {
         const ownWorldbook = sandbox || !directory || flags.living;
-        if (directory && ownWorldbook) await store.copyProject(project, mounted, root);
-        else if (!sandbox && !directory) await unpackCard(source, root, {force: true, fs, path});
+        let wbDirName = sandbox ? 'worldbook' : '世界书';
+        if (directory && ownWorldbook) {
+          wbDirName = path.basename(mounted) === 'worldbook' ? 'worldbook' : '世界书';
+          await store.copyProject(project, mounted, root);
+        } else if (!sandbox && !directory) {
+          await unpackCard(source, root, {force: true, fs, path});
+          const unpackedWbSlot = await resolveProjectSlotPath(root, 'worldbook', {fs, path});
+          wbDirName = unpackedWbSlot.found ?? 'worldbook';
+        } else if (directory && !ownWorldbook) {
+          wbDirName = path.basename(mounted) === 'worldbook' ? 'worldbook' : '世界书';
+        }
         const files = sandbox ? null : await store.readProject(ownWorldbook ? root : project,
-          ownWorldbook ? path.join(root, '世界书') : mounted);
+          ownWorldbook ? path.join(root, wbDirName) : mounted);
         const initResult = sandbox ? await initSandboxSession({...spec, saveId}, {defaults, preferences})
-          : await initCardSession({files, title: directory && !files['卡面.yaml'] ? path.basename(project) : undefined,
+          : await initCardSession({files, title: directory && !files['卡面.yaml'] && !files['card.yaml'] ? path.basename(project) : undefined,
             saveId, living: Boolean(flags.living), sealOptions, preferences});
         if (!initResult.ok) throw Object.assign(new Error('开局失败'), {result: initResult});
-        initResult.session.worldbookDir = ownWorldbook ? path.join(saveDir, '世界书') : await fs.realpath(mounted);
+        initResult.session.worldbookDir = ownWorldbook ? path.join(saveDir, wbDirName) : await fs.realpath(mounted);
         initResult.session.projectDir = ownWorldbook ? saveDir : await fs.realpath(project);
-        if (sandbox) await store.writeProject(root, initResult.files);
-        else if (ownWorldbook) await store.ensureWorldbookRoots(root);
+        if (sandbox) {
+          for (const [file, text] of Object.entries(initResult.files)) await store.write(root, file, text);
+          await migrateProjectToEnglish(root, {write: true, fs, path});
+          await store.ensureWorldbookRoots(root, 'worldbook');
+        } else if (ownWorldbook) {
+          await store.ensureWorldbookRoots(root, wbDirName);
+        }
         await writeSnapshot(root, initResult);
         await store.write(root, 'chat.jsonl', jsonLines(initResult.chatLines));
         return {...initResult.summary, ok: true, worldbookDir: initResult.session.worldbookDir};
@@ -188,7 +206,9 @@ export async function runAction(action, saveId, flags, io) {
       return handleConfigAction({saveId, saveDir, flags, session, store, fs, path, readJson, emit, reject});
     }
     if (action === 'check') {
-      const checkBasemapFiles = Boolean(await store.stat(path.join(path.dirname(session.worldbookDir), '地图')));
+      const projectRoot = path.dirname(session.worldbookDir);
+      const mapSlot = await resolveProjectSlotPath(projectRoot, 'maps', {fs, path});
+      const checkBasemapFiles = Boolean(mapSlot.exists);
       const check = await checkWorldbookCore(session.worldbookDir, {sampling: true, fs, path, checkBasemapFiles});
       return emit(check, check.errors.length ? 1 : 0);
     }
@@ -297,8 +317,11 @@ export async function runAction(action, saveId, flags, io) {
         await store.copyThemes(session.projectDir ?? path.dirname(session.worldbookDir), root);
         await store.copyMaps(session.projectDir ?? path.dirname(session.worldbookDir), root);
         await store.copyNorms(session.projectDir ?? path.dirname(session.worldbookDir), root);
-        const checkBasemapFiles = Boolean(await store.stat(path.join(root, '地图')));
-        const check = await checkWorldbookCore(path.join(root, '世界书'), {sampling: true, fs, path, checkBasemapFiles});
+        const exportedWbSlot = await resolveProjectSlotPath(root, 'worldbook', {fs, path});
+        const exportedWbDir = exportedWbSlot.fullPath ?? path.join(root, 'worldbook');
+        const exportedMapSlot = await resolveProjectSlotPath(root, 'maps', {fs, path});
+        const checkBasemapFiles = Boolean(exportedMapSlot.exists);
+        const check = await checkWorldbookCore(exportedWbDir, {sampling: true, fs, path, checkBasemapFiles});
         if (check.errors.length) throw Object.assign(new Error('导出检查失败'), {result: {ok: false, stage: 'worldbook', errors: check.errors}});
         return flags.pack ? packExport(root, result.faceYaml, {...io, write: store.write}) : null;
       }));
@@ -328,7 +351,7 @@ export async function runAction(action, saveId, flags, io) {
         narration, hint, living: session.living, preferences: session.preferences, normsPool})};
       if (!flags.out) return emit(prompt);
       const out = path.resolve(cwd, flags.out);
-      const reserved = ['世界书', 'floors', 'session.json', 'state.json', 'chat.jsonl', '卡面.yaml', 'yggdrasill.yaml', '外观'];
+      const reserved = ['worldbook', '世界书', 'floors', 'session.json', 'state.json', 'chat.jsonl', 'card.yaml', '卡面.yaml', 'yggdrasill.yaml', 'appearance', '外观'];
       for (const file of reserved) await assertSeparate(out, path.join(saveDir, file), io);
       if (session.projectDir && session.projectDir !== saveDir) await assertSeparate(out, session.projectDir, io);
       await store.write(path.dirname(out), path.basename(out), json(prompt));
@@ -336,7 +359,8 @@ export async function runAction(action, saveId, flags, io) {
     }
     if (session.living) {
       const [worldbook, root] = await Promise.all([fs.realpath(session.worldbookDir), fs.realpath(saveDir)]);
-      if (path.relative(root, worldbook) !== '世界书')
+      const rel = path.relative(root, worldbook);
+      if (rel !== '世界书' && rel !== 'worldbook')
         return reject({ok: false, stage: 'storage', errors: ['动态扩写设定需要存档内独立的世界书副本']});
     }
     const result = await commitPlayTurn({files, session, state, input, narration, keepJson: await read(flags['keep-file']),

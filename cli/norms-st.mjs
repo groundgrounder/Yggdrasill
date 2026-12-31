@@ -1,4 +1,4 @@
-import {normalizeNormsCategory, validatePresetName} from '../core/norms.mjs';
+import {normalizeNormsCategory, parseNormPresetMarkdown, stringifyNormPreset, validatePresetName} from '../core/norms.mjs';
 import {
   buildStPresetConvertPrompt,
   detectStPresetConflicts,
@@ -35,6 +35,8 @@ function formatBytes(bytes) {
 
 export async function runImportSt({
   projectDir,
+  layout,
+  categoryDirFor,
   flags,
   cwd,
   stdout,
@@ -47,6 +49,15 @@ export async function runImportSt({
   assertNoSymlinkAncestors,
   writeAtomic,
 }) {
+  const normsRootName = layout?.name ?? 'guidelines';
+  const normsLocale = layout?.locale ?? 'en';
+  const normsDir = layout?.normsDir ?? path.join(projectDir, normsRootName);
+  const resolveCatDir = categoryDirFor ?? (cat => cat);
+  const localizeMarkdown = (markdown, category, name) => {
+    if (normsLocale !== 'en') return markdown;
+    const parsedPreset = parseNormPresetMarkdown(markdown, category, name, `${category}/${name}`);
+    return stringifyNormPreset(category, parsedPreset.meta, parsedPreset.body, {locale: 'en'});
+  };
   if (!Object.hasOwn(flags, 'file')) {
     throw normsCliError('import-st 必须指定 --file <酒馆预设.json>');
   }
@@ -99,27 +110,29 @@ export async function runImportSt({
       includeShell,
       ...(Object.hasOwn(flags, 'name') ? {name: flags.name} : {}),
     });
-    const normsDir = path.join(projectDir, '规范');
     const targets = [];
     for (const draft of splitResult.drafts) {
-      await assertNoSymlinkAncestors(fs, path, normsDir, [draft.category, `${draft.name}.md`]);
-      const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, draft.category, `${draft.name}.md`), '预设文件路径');
+      const catDir = resolveCatDir(draft.category);
+      const relPath = `${normsRootName}/${catDir}/${draft.name}.md`;
+      await assertNoSymlinkAncestors(fs, path, normsDir, [catDir, `${draft.name}.md`]);
+      const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, catDir, `${draft.name}.md`), '预设文件路径');
       const existingStat = await lstatOrNull(fs, targetFile);
       if (existingStat) {
         if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
           throw normsCliError(`目标预设路径不是普通文件：${targetFile}`);
         }
-        if (!flags.force) throw normsCliError(`预设已存在：规范/${draft.category}/${draft.name}.md（如需覆盖请加 --force）`);
+        if (!flags.force) throw normsCliError(`预设已存在：${relPath}（如需覆盖请加 --force）`);
       }
-      targets.push({draft, targetFile, overwrote: Boolean(existingStat)});
+      targets.push({draft, relPath, targetFile, overwrote: Boolean(existingStat)});
     }
     const savedFiles = [];
     for (const item of targets) {
-      await writeAtomic(fs, path, item.targetFile, item.draft.markdown);
+      const outMarkdown = localizeMarkdown(item.draft.markdown, item.draft.category, item.draft.name);
+      await writeAtomic(fs, path, item.targetFile, outMarkdown);
       savedFiles.push({
         category: item.draft.category,
         name: item.draft.name,
-        path: `规范/${item.draft.category}/${item.draft.name}.md`,
+        path: item.relPath,
         file: item.targetFile,
         overwrote: item.overwrote,
         charCount: item.draft.charCount,
@@ -164,24 +177,26 @@ export async function runImportSt({
     const selectedIdSet = new Set(merged.selectedIds);
     const entryPool = [...parsed.enabledEntries, ...parsed.disabledEntries, ...parsed.filteredEntries];
     const conflicts = detectStPresetConflicts(entryPool.filter(e => selectedIdSet.has(e.id)), {singleFileMode: true});
-    const normsDir = path.join(projectDir, '规范');
-    await assertNoSymlinkAncestors(fs, path, normsDir, [category, `${name}.md`]);
-    const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, category, `${name}.md`), '预设文件路径');
+    const catDir = resolveCatDir(category);
+    const relPath = `${normsRootName}/${catDir}/${name}.md`;
+    await assertNoSymlinkAncestors(fs, path, normsDir, [catDir, `${name}.md`]);
+    const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, catDir, `${name}.md`), '预设文件路径');
     const existingStat = await lstatOrNull(fs, targetFile);
     if (existingStat) {
       if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
         throw normsCliError(`目标预设路径不是普通文件：${targetFile}`);
       }
-      if (!flags.force) throw normsCliError(`预设已存在：规范/${category}/${name}.md（如需覆盖请加 --force）`);
+      if (!flags.force) throw normsCliError(`预设已存在：${relPath}（如需覆盖请加 --force）`);
     }
-    await writeAtomic(fs, path, targetFile, merged.markdown);
+    const outMarkdown = localizeMarkdown(merged.markdown, category, name);
+    await writeAtomic(fs, path, targetFile, outMarkdown);
     const payload = {
       ok: true,
       saved: true,
       sourceFile: inputFile,
       category,
       name,
-      path: `规范/${category}/${name}.md`,
+      path: relPath,
       file: targetFile,
       overwrote: Boolean(existingStat),
       selectedCount: merged.selectedCount,
@@ -191,7 +206,7 @@ export async function runImportSt({
       warnings: [...parsed.summary.warnings, ...merged.warnings],
     };
     if (flags.json) stdout.write(json(payload));
-    else stdout.write(`已离线合并保存${category}预设：规范/${category}/${name}.md（${merged.selectedCount} 条，${merged.charCount} 字）\n`);
+    else stdout.write(`已离线合并保存${category}预设：${relPath}（${merged.selectedCount} 条，${merged.charCount} 字）\n`);
     return 0;
   }
 

@@ -19,37 +19,50 @@ import {
   normalizeChapterArg,
   readNormsFiles,
   readWorldbookFiles,
+  resolveNovelLayout,
   resolveSafeSubpath,
   sanitizeFileSegment,
   writeTextFile,
 } from './fs.mjs';
+import {resolveProjectSlotPath} from '../paths.mjs';
 
 export async function runInitAction({projectDir, flags, stdout, fs, path}) {
-  const novelDir = path.join(projectDir, '小说');
-  const bookFile = path.join(novelDir, '书目.yaml');
+  const layout = await resolveNovelLayout(fs, path, projectDir);
+  const novelDir = layout.novelDir;
+  const bookFile = path.join(novelDir, layout.bookFile);
   if (await lstatOrNull(fs, bookFile) && !flags.force) {
-    throw new Error(`书目.yaml 已存在：${bookFile}（如需覆盖请使用 --force）`);
+    throw new Error(`${layout.bookFile} 已存在：${bookFile}（如需覆盖请使用 --force）`);
   }
-  for (const sub of ['正文', '番外', '笔记']) {
+  const subdirs = [layout.chaptersDir, layout.branchesDir, layout.notesDir];
+  for (const sub of subdirs) {
     await fs.mkdir(path.join(novelDir, sub), {recursive: true});
   }
-  const bookMeta = {
-    书名: flags.title ?? path.basename(projectDir),
-    ...(flags.author ? {作者: flags.author} : {作者: ''}),
-    简介: '',
-    ...(flags.style ? {默认文风: flags.style} : {}),
-    导出: {格式: ['md', 'txt', 'epub'], 语言: 'zh-CN'},
-  };
+  const isEn = layout.locale === 'en';
+  const bookMeta = isEn
+    ? {
+      title: flags.title ?? path.basename(projectDir),
+      author: flags.author ?? '',
+      description: '',
+      ...(flags.style ? {default_style: flags.style} : {}),
+      export: {formats: ['md', 'txt', 'epub'], language: 'en'},
+    }
+    : {
+      书名: flags.title ?? path.basename(projectDir),
+      ...(flags.author ? {作者: flags.author} : {作者: ''}),
+      简介: '',
+      ...(flags.style ? {默认文风: flags.style} : {}),
+      导出: {格式: ['md', 'txt', 'epub'], 语言: 'zh-CN'},
+    };
   await writeTextFile(fs, path, bookFile, stringifyYaml(bookMeta, {lineWidth: 0}));
   const payload = {
     ok: true,
     novelDir,
     bookFile,
-    createdDirs: ['正文', '番外', '笔记'].map(d => `小说/${d}`),
+    createdDirs: subdirs.map(d => `${layout.name}/${d}`),
     book: bookMeta,
   };
   if (flags.json) stdout.write(json(payload));
-  else stdout.write(`已初始化小说目录：${novelDir}（书名：${bookMeta.书名}）\n`);
+  else stdout.write(`已初始化小说目录：${novelDir}（书名：${bookMeta.书名 ?? bookMeta.title}）\n`);
   return 0;
 }
 
@@ -150,18 +163,30 @@ export async function runNewAction({projectDir, flags, stdout, fs, path}) {
   if (flags.volume && flags.branch) {
     throw new Error('--volume 与 --branch 不能同时使用');
   }
-  const novelDir = path.join(projectDir, '小说');
-  let targetRelDir = '正文';
+  const layout = await resolveNovelLayout(fs, path, projectDir);
+  const novelDir = layout.novelDir;
+  const isEn = layout.locale === 'en';
+  let targetRelDir = layout.chaptersDir;
   if (flags.branch) {
     const branchId = assertSafeSegment(flags.branch, '支线 ID');
-    const branchDir = path.join(novelDir, '番外', branchId);
-    if (!await lstatOrNull(fs, branchDir)) {
+    const candidateDirs = isEn ? ['branches', 'storylines'] : ['番外', '剧情线'];
+    let branchDirName = layout.branchesDir;
+    let found = false;
+    for (const candidate of candidateDirs) {
+      if (await lstatOrNull(fs, path.join(novelDir, candidate, branchId))) {
+        branchDirName = candidate;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      const branchDir = path.join(novelDir, branchDirName, branchId);
       throw new Error(`找不到番外支线目录：${branchDir}（请先运行 ygg novel branch 创建支线）`);
     }
-    targetRelDir = `番外/${branchId}`;
+    targetRelDir = `${branchDirName}/${branchId}`;
   } else if (flags.volume) {
     const vol = assertSafeSegment(flags.volume, '卷目录名');
-    targetRelDir = `正文/${vol}`;
+    targetRelDir = `${layout.chaptersDir}/${vol}`;
   }
   if (flags['chapter-dir']) {
     const chDir = assertSafeSegment(flags['chapter-dir'], '章目录名');
@@ -181,26 +206,40 @@ export async function runNewAction({projectDir, flags, stdout, fs, path}) {
   const present = flags.present
     ? flags.present.split(',').map(s => s.trim()).filter(Boolean)
     : [];
-  const frontmatter = {
-    标题: flags.title.trim(),
-    状态: '草稿',
-    梗概: '',
-    ...(flags.time ? {时间: flags.time.trim()} : {}),
-    ...(flags.location ? {地点: flags.location.trim()} : {}),
-    ...(flags.pov ? {视角: flags.pov.trim()} : {}),
-    ...(present.length ? {出场: present} : {}),
-    已记账: false,
-  };
-  const content = stringifyNovelMarkdown(frontmatter, '<!-- 本章节拍：待填写 -->\n');
+  const frontmatter = isEn
+    ? {
+      title: flags.title.trim(),
+      status: 'draft',
+      synopsis: '',
+      ...(flags.time ? {time: flags.time.trim()} : {}),
+      ...(flags.location ? {location: flags.location.trim()} : {}),
+      ...(flags.pov ? {pov: flags.pov.trim()} : {}),
+      ...(present.length ? {cast: present} : {}),
+      synced: false,
+    }
+    : {
+      标题: flags.title.trim(),
+      状态: '草稿',
+      梗概: '',
+      ...(flags.time ? {时间: flags.time.trim()} : {}),
+      ...(flags.location ? {地点: flags.location.trim()} : {}),
+      ...(flags.pov ? {视角: flags.pov.trim()} : {}),
+      ...(present.length ? {出场: present} : {}),
+      已记账: false,
+    };
+  const bodyStub = isEn ? '<!-- Chapter beats: TBD -->\n' : '<!-- 本章节拍：待填写 -->\n';
+  const content = stringifyNovelMarkdown(frontmatter, bodyStub, {locale: layout.locale});
   await writeTextFile(fs, path, fullPath, content);
 
   const payload = {ok: true, path: relPath, fullPath, frontmatter};
   if (flags.json) stdout.write(json(payload));
-  else stdout.write(`已新建章节：小说/${relPath}\n`);
+  else stdout.write(`已新建章节：${layout.name}/${relPath}\n`);
   return 0;
 }
 
 export async function runBranchAction({projectDir, branchId, flags, stdout, fs, path}) {
+  const layout = await resolveNovelLayout(fs, path, projectDir);
+  const isEn = layout.locale === 'en';
   const safeId = assertSafeSegment(branchId, '支线 ID');
   const historyChoices = {};
   for (const raw of flags.choice ?? []) {
@@ -215,8 +254,8 @@ export async function runBranchAction({projectDir, branchId, flags, stdout, fs, 
   }
 
   // 若项目存在世界书，预先校验世界线/时间/历史选择合法性
-  const worldDir = path.join(projectDir, '世界书');
-  if (await lstatOrNull(fs, worldDir)) {
+  const wbSlot = await resolveProjectSlotPath(projectDir, 'worldbook', {fs, path});
+  if (wbSlot.exists && await lstatOrNull(fs, wbSlot.fullPath)) {
     const {files: worldFiles} = await readWorldbookFiles(fs, path, projectDir);
     const compiled = await compileNovelWorldbook(worldFiles);
     if (flags.worldline && !compiled.worldlineIds.has(flags.worldline)) {
@@ -228,25 +267,34 @@ export async function runBranchAction({projectDir, branchId, flags, stdout, fs, 
     for (const [evId, choice] of Object.entries(historyChoices)) {
       const ev = compiled.eventMap.get(evId);
       if (!ev) throw new Error(`历史选择事件不存在：${evId}`);
-      if (choice !== '未发生' && !(ev.内容?.分支 ?? []).some(b => b?.分支ID === choice)) {
+      if (choice !== '未发生' && choice !== 'not_occurred' && !(ev.内容?.分支 ?? []).some(b => b?.分支ID === choice)) {
         throw new Error(`事件「${evId}」不存在分支「${choice}」`);
       }
     }
   }
 
-  const branchDir = path.join(projectDir, '小说', '番外', safeId);
-  const metaFile = path.join(branchDir, '支线.yaml');
-  const meta = {
-    标题: flags.title.trim(),
-    简介: flags.premise ? flags.premise.trim() : '',
-    ...(flags.worldline ? {基准世界线: flags.worldline.trim()} : {}),
-    ...(flags.time ? {基准时间: flags.time.trim()} : {}),
-    ...(Object.keys(historyChoices).length ? {历史选择: historyChoices} : {}),
-  };
+  const branchDir = path.join(layout.novelDir, layout.branchesDir, safeId);
+  const metaFile = path.join(branchDir, layout.branchMetaFile);
+  const meta = isEn
+    ? {
+      title: flags.title.trim(),
+      description: flags.premise ? flags.premise.trim() : '',
+      ...(flags.worldline ? {base_worldline: flags.worldline.trim()} : {}),
+      ...(flags.time ? {base_time: flags.time.trim()} : {}),
+      ...(Object.keys(historyChoices).length ? {history_choices: historyChoices} : {}),
+    }
+    : {
+      标题: flags.title.trim(),
+      简介: flags.premise ? flags.premise.trim() : '',
+      ...(flags.worldline ? {基准世界线: flags.worldline.trim()} : {}),
+      ...(flags.time ? {基准时间: flags.time.trim()} : {}),
+      ...(Object.keys(historyChoices).length ? {历史选择: historyChoices} : {}),
+    };
   await writeTextFile(fs, path, metaFile, stringifyYaml(meta, {lineWidth: 0}));
-  const payload = {ok: true, branchId: safeId, path: `番外/${safeId}`, metaFile, meta};
+  const relBranchPath = `${layout.branchesDir}/${safeId}`;
+  const payload = {ok: true, branchId: safeId, path: relBranchPath, metaFile, meta};
   if (flags.json) stdout.write(json(payload));
-  else stdout.write(`已创建番外支线：小说/番外/${safeId}/支线.yaml（${meta.标题}）\n`);
+  else stdout.write(`已创建番外支线：${layout.name}/${relBranchPath}/${layout.branchMetaFile}（${meta.标题 ?? meta.title}）\n`);
   return 0;
 }
 
@@ -320,8 +368,8 @@ export async function runSyncPromptAction({projectDir, chapterPath, flags, cwd, 
 
 export async function runSyncApplyAction({projectDir, chapterPath, flags, cwd, stdout, stderr, fs, path}) {
   const relChapter = normalizeChapterArg(chapterPath);
-  const novelDir = path.join(projectDir, '小说');
-  const targetChapter = resolveSafeSubpath(path, novelDir, relChapter, '章节路径');
+  const layout = await resolveNovelLayout(fs, path, projectDir);
+  const targetChapter = resolveSafeSubpath(path, layout.novelDir, relChapter, '章节路径');
   if (!await lstatOrNull(fs, targetChapter.full)) {
     throw new Error(`找不到章节文件：${targetChapter.full}`);
   }

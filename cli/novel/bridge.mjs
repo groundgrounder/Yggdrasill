@@ -18,6 +18,7 @@ import {
   readNormsFiles,
   readNovelFiles,
   readWorldbookFiles,
+  resolveNovelLayout,
   resolveSafeSubpath,
   writeTextFile,
 } from './fs.mjs';
@@ -40,7 +41,7 @@ export async function runNovelPlayAction({projectDir, chapterPath, flags, cwd, e
   const saveId = validateSaveId(flags.save);
   const relChapter = normalizeChapterArg(chapterPath);
   const {tree} = await loadNovelTree(fs, path, projectDir);
-  const {worldDir, files: worldFiles} = await readWorldbookFiles(fs, path, projectDir);
+  const {worldDir, wbDirName, files: worldFiles} = await readWorldbookFiles(fs, path, projectDir);
 
   const seedResult = await buildNovelPlaySeed(worldFiles, tree, relChapter);
   if (!seedResult.ok) {
@@ -63,10 +64,10 @@ export async function runNovelPlayAction({projectDir, chapterPath, flags, cwd, e
     const result = await store.stageDirectory(saveDir, {force: Boolean(flags.force)}, async root => {
       if (living) {
         await store.copyProject(projectDir, worldDir, root);
-        await store.ensureWorldbookRoots(root);
+        await store.ensureWorldbookRoots(root, wbDirName);
       }
       const mountedFiles = living
-        ? await store.readProject(root, path.join(root, '世界书'))
+        ? await store.readProject(root, path.join(root, wbDirName))
         : worldFiles;
       const compiled = await compileNovelWorldbook(mountedFiles);
       const protocol = createProtocol({catalog: compiled.catalog, decl: compiled.decl});
@@ -93,7 +94,7 @@ export async function runNovelPlayAction({projectDir, chapterPath, flags, cwd, e
         createdAt: now,
         updatedAt: now,
         sourceChapter: relChapter,
-        worldbookDir: living ? path.join(saveDir, '世界书') : await fs.realpath(worldDir),
+        worldbookDir: living ? path.join(saveDir, wbDirName) : await fs.realpath(worldDir),
         projectDir: living ? saveDir : await fs.realpath(projectDir),
       };
       const floorRecord = {
@@ -207,10 +208,10 @@ export async function runNovelAdaptAction({projectDir, flags, cwd, env, stdout, 
   let writtenChapterPath = null;
   if (flags['out-chapter'] && !flags['prompt-only']) {
     const rel = normalizeChapterArg(flags['out-chapter']);
-    const novelRoot = path.join(projectDir, '小说');
-    const target = resolveSafeSubpath(path, novelRoot, rel, '输出章节路径');
+    const layout = await resolveNovelLayout(fs, path, projectDir);
+    const target = resolveSafeSubpath(path, layout.novelDir, rel, '输出章节路径');
     await writeTextFile(fs, path, target.full, draft.chapterMarkdown);
-    writtenChapterPath = `小说/${target.rel}`;
+    writtenChapterPath = `${layout.name}/${target.rel}`;
   }
 
   const payload = {

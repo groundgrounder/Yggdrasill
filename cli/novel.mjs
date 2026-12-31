@@ -168,8 +168,8 @@ async function resolveProjectAndTarget(action, positionals, {cwd, fs, path}) {
   const candidateDir = path.resolve(cwd, only);
   const dirStat = await lstatOrNull(fs, candidateDir);
   if (dirStat?.isDirectory()) {
-    const hasNovel = await lstatOrNull(fs, path.join(candidateDir, '小说'));
-    const hasWorld = await lstatOrNull(fs, path.join(candidateDir, '世界书'));
+    const hasNovel = await lstatOrNull(fs, path.join(candidateDir, 'novel')) || await lstatOrNull(fs, path.join(candidateDir, '小说'));
+    const hasWorld = await lstatOrNull(fs, path.join(candidateDir, 'worldbook')) || await lstatOrNull(fs, path.join(candidateDir, '世界书'));
     if (hasNovel || hasWorld) return {projectDir: candidateDir, target: null};
   }
   return {projectDir: cwd, target: only};

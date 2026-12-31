@@ -6,7 +6,7 @@ import {FIXED_ROOTS} from '../../core/contract.mjs';
 import {DEFAULT_SANDBOX_FILES} from '../../core/play.mjs';
 import {parseYaml} from '../../core/yaml.mjs';
 
-import {isInsidePath, realTarget} from '../paths.mjs';
+import {EN_FIXED_ROOTS, isInsidePath, realTarget, resolveProjectSlotForWrite, resolveProjectSlotPath} from '../paths.mjs';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -49,8 +49,11 @@ export function createStorage(fs, path) {
   async function readProject(project, worldbookDir) {
     const root = await stat(worldbookDir);
     if (!root?.isDirectory() || root.isSymbolicLink()) throw new Error('找不到普通世界书目录');
-    const files = await listFiles(worldbookDir, '世界书');
-    for (const name of ['卡面.yaml', 'yggdrasill.yaml']) {
+    const wbDirName = path.basename(worldbookDir) === 'worldbook' ? 'worldbook' : '世界书';
+    const files = await listFiles(worldbookDir, wbDirName);
+    const cardSlot = await resolveProjectSlotPath(project, 'card.yaml', {fs, path});
+    const metaNames = [...(cardSlot.found ? [cardSlot.found] : []), 'yggdrasill.yaml'];
+    for (const name of metaNames) {
       const file = path.join(project, name), info = await stat(file);
       if (!info) continue;
       if (!info.isFile()) throw new Error(`${name} 须为普通文件`);
@@ -59,12 +62,16 @@ export function createStorage(fs, path) {
     return Object.fromEntries(files);
   }
   async function copyThemes(source, destination) {
-    if (await stat(path.join(source, '外观'))) await fs.cp(path.join(source, '外观'), path.join(destination, '外观'),
-      {recursive: true, verbatimSymlinks: true});
+    const slot = await resolveProjectSlotPath(source, 'appearance', {fs, path});
+    if (slot.exists && await stat(slot.fullPath)) {
+      await fs.cp(slot.fullPath, path.join(destination, slot.found), {recursive: true, verbatimSymlinks: true});
+    }
   }
   async function copyMaps(source, destination) {
-    if (await stat(path.join(source, '地图'))) await fs.cp(path.join(source, '地图'), path.join(destination, '地图'),
-      {recursive: true, verbatimSymlinks: true});
+    const slot = await resolveProjectSlotPath(source, 'maps', {fs, path});
+    if (slot.exists && await stat(slot.fullPath)) {
+      await fs.cp(slot.fullPath, path.join(destination, slot.found), {recursive: true, verbatimSymlinks: true});
+    }
   }
   async function listNormsFiles(dir, prefix) {
     const files = [];
@@ -79,26 +86,34 @@ export function createStorage(fs, path) {
     return files;
   }
   async function readNormsFiles(project) {
-    const normsDir = path.join(project, '规范');
+    const slot = await resolveProjectSlotPath(project, 'guidelines', {fs, path});
+    if (!slot.exists) return {};
+    const normsDir = slot.fullPath;
     const info = await stat(normsDir);
     if (!info) return {};
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('规范目录须为普通目录');
-    return Object.fromEntries(await listNormsFiles(normsDir, '规范'));
+    return Object.fromEntries(await listNormsFiles(normsDir, slot.found));
   }
   async function copyNorms(source, destination) {
-    const normsDir = path.join(source, '规范');
+    const slot = await resolveProjectSlotPath(source, 'guidelines', {fs, path});
+    if (!slot.exists) return;
+    const normsDir = slot.fullPath;
     const info = await stat(normsDir);
     if (!info) return;
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('规范目录须为普通目录');
-    await listNormsFiles(normsDir, '规范');
-    await fs.cp(normsDir, path.join(destination, '规范'), {recursive: true, verbatimSymlinks: true});
+    await listNormsFiles(normsDir, slot.found);
+    await fs.cp(normsDir, path.join(destination, slot.found), {recursive: true, verbatimSymlinks: true});
   }
-  async function ensureWorldbookRoots(root) {
-    for (const dir of FIXED_ROOTS) await fs.mkdir(path.join(root, '世界书', dir), {recursive: true});
+  async function ensureWorldbookRoots(root, wbDirName = '世界书') {
+    const roots = wbDirName === 'worldbook' ? EN_FIXED_ROOTS : FIXED_ROOTS;
+    for (const dir of roots) await fs.mkdir(path.join(root, wbDirName, dir), {recursive: true});
   }
   async function copyProject(project, worldbookDir, destination) {
-    await fs.cp(worldbookDir, path.join(destination, '世界书'), {recursive: true, verbatimSymlinks: true});
-    for (const name of ['卡面.yaml', 'yggdrasill.yaml']) {
+    const wbDirName = path.basename(worldbookDir) === 'worldbook' ? 'worldbook' : '世界书';
+    await fs.cp(worldbookDir, path.join(destination, wbDirName), {recursive: true, verbatimSymlinks: true});
+    const cardSlot = await resolveProjectSlotPath(project, 'card.yaml', {fs, path});
+    const metaNames = [...(cardSlot.found ? [cardSlot.found] : []), 'yggdrasill.yaml'];
+    for (const name of metaNames) {
       const from = path.join(project, name);
       const info = await stat(from);
       if (!info) continue;
@@ -111,7 +126,8 @@ export function createStorage(fs, path) {
   }
   async function writeProject(root, files) {
     for (const [file, text] of Object.entries(files)) await write(root, file, text);
-    await ensureWorldbookRoots(root);
+    const wbDirName = Object.keys(files).some(key => key.startsWith('worldbook/')) ? 'worldbook' : '世界书';
+    await ensureWorldbookRoots(root, wbDirName);
   }
   async function lock(destination, work) {
     const parent = path.dirname(destination);
@@ -155,8 +171,9 @@ export function createStorage(fs, path) {
     }
   }
   async function prune(root, file) {
-    const worldbook = path.join(root, '世界书');
-    const fixed = new Set(FIXED_ROOTS.map(name => path.join(worldbook, name)));
+    const wbDirName = file.startsWith('worldbook/') ? 'worldbook' : '世界书';
+    const worldbook = path.join(root, wbDirName);
+    const fixed = new Set((wbDirName === 'worldbook' ? EN_FIXED_ROOTS : FIXED_ROOTS).map(name => path.join(worldbook, name)));
     let dir = path.dirname(path.join(root, file));
     while (dir !== worldbook && !fixed.has(dir)) {
       try { await fs.rmdir(dir); }
@@ -224,7 +241,8 @@ export async function loadDefaults(fs) {
 }
 
 export async function packExport(projectDir, faceYaml, {fs, path, write}) {
-  const title = parseYaml(faceYaml).名称;
+  const parsed = parseYaml(faceYaml);
+  const title = parsed.名称 ?? parsed.name;
   if (typeof title !== 'string' || /[<>:"/\\|?*\u0000-\u001f]/u.test(title) || !title.trim() || /[. ]$/u.test(title)) {
     throw new Error('卡面名称不能用作成品文件名');
   }
@@ -235,7 +253,8 @@ export async function packExport(projectDir, faceYaml, {fs, path, write}) {
     for (const item of await collectProgram(repo)) await write(isolated, item.路径, item.text);
     await fs.copyFile(path.join(repo, 'package.json'), path.join(isolated, 'package.json'));
     await fs.symlink(path.join(repo, 'node_modules'), path.join(isolated, 'node_modules'), 'junction');
-    const packed = await packCard({projectDir, faceFile: path.join(projectDir, '卡面.yaml'),
+    const cardSlot = await resolveProjectSlotForWrite(projectDir, 'card.yaml', {fs, path});
+    const packed = await packCard({projectDir, faceFile: cardSlot.fullPath,
       repo: isolated, adapterDir: path.join(isolated, 'adapter'), stdout: quiet, stderr: quiet});
     const name = path.basename(packed.cardFile);
     await fs.copyFile(packed.cardFile, path.join(projectDir, name));

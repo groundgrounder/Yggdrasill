@@ -14,8 +14,30 @@ import {
 } from '../core/norms.mjs';
 import {codepointCompare} from '../core/utils.mjs';
 import {runImportSt} from './norms-st.mjs';
+import {resolveProjectSlotForWrite, resolveProjectSlotPath} from './paths.mjs';
 
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
+
+const EN_CATEGORY_DIRS = Object.freeze({
+  文本规范: 'rules',
+  文风: 'styles',
+  旁白: 'narrators',
+});
+
+export function normsCategoryDir(category, locale = 'en') {
+  return locale === 'en' ? (EN_CATEGORY_DIRS[category] ?? category) : category;
+}
+
+export async function resolveNormsLayout(fs, path, projectDir) {
+  const slot = await resolveProjectSlotForWrite(projectDir, 'guidelines', {fs, path});
+  return {
+    name: slot.name,
+    locale: slot.locale,
+    exists: slot.exists,
+    normsDir: slot.fullPath,
+    configFile: slot.locale === 'en' ? 'config.yaml' : '配置.yaml',
+  };
+}
 
 const ACTIONS = {
   list: {
@@ -120,15 +142,17 @@ async function walkNormsDir(fs, path, dir, prefix, out) {
 }
 
 async function readNormsFilesSafe(fs, path, projectDir) {
-  const normsDir = path.join(projectDir, '规范');
+  const slot = await resolveProjectSlotPath(projectDir, 'guidelines', {fs, path});
+  if (!slot.exists) return {exists: false, normsDir: null, name: null, locale: null, files: {}};
+  const normsDir = slot.fullPath;
   const info = await lstatOrNull(fs, normsDir);
-  if (!info) return {exists: false, normsDir, files: {}};
+  if (!info) return {exists: false, normsDir, name: slot.found, locale: slot.locale, files: {}};
   if (info.isSymbolicLink() || !info.isDirectory()) {
     throw normsCliError(`规范目录不是普通目录：${normsDir}`);
   }
   const files = {};
-  await walkNormsDir(fs, path, normsDir, '规范', files);
-  return {exists: true, normsDir, files};
+  await walkNormsDir(fs, path, normsDir, slot.found, files);
+  return {exists: true, normsDir, name: slot.found, locale: slot.locale, files};
 }
 
 function parseArgs(action, args) {
@@ -228,9 +252,12 @@ export async function runNorms(args, {
   const {flags, positionals} = parsed;
   const {projectDir, categoryRaw, presetRaw} = resolveTarget(action, positionals, cwd, path);
   try {
+    const layout = await resolveNormsLayout(fs, path, projectDir);
     if (action === 'import-st') {
       return await runImportSt({
         projectDir,
+        layout,
+        categoryDirFor: cat => normsCategoryDir(cat, layout.locale),
         flags,
         cwd,
         stdout,
@@ -244,7 +271,7 @@ export async function runNorms(args, {
         writeAtomic,
       });
     }
-    const normsDir = path.join(projectDir, '规范');
+    const normsDir = layout.normsDir;
     const loaded = await readNormsFilesSafe(fs, path, projectDir);
     const pool = scanNormsPool(loaded.files);
 
@@ -272,7 +299,7 @@ export async function runNorms(args, {
       const category = normalizeNormsCategory(categoryRaw);
       const preset = findNormPreset(pool, category, presetRaw);
       if (!preset) throw normsCliError(`找不到${category}预设：${presetRaw}`);
-      const raw = stringifyNormPreset(category, preset.meta, preset.body);
+      const raw = stringifyNormPreset(category, preset.meta, preset.body, {locale: loaded.locale ?? layout.locale});
       if (flags.json) {
         stdout.write(json({
           ok: true,
@@ -296,6 +323,7 @@ export async function runNorms(args, {
 
     if (action === 'save') {
       const category = normalizeNormsCategory(categoryRaw);
+      const catDir = normsCategoryDir(category, layout.locale);
       const name = validatePresetName(presetRaw, {allowReserved: false, label: `${category}预设名`});
       const hasFile = Object.hasOwn(flags, 'file');
       const hasContent = Object.hasOwn(flags, 'content');
@@ -327,42 +355,45 @@ export async function runNorms(args, {
       if (!parsedPreset.body && Object.keys(meta).length === 0) {
         throw normsCliError('预设内容不能为空');
       }
-      await assertNoSymlinkAncestors(fs, path, normsDir, [category, `${name}.md`]);
-      const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, category, `${name}.md`), '预设文件路径');
+      const relPath = `${layout.name}/${catDir}/${name}.md`;
+      await assertNoSymlinkAncestors(fs, path, normsDir, [catDir, `${name}.md`]);
+      const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, catDir, `${name}.md`), '预设文件路径');
       const existingStat = await lstatOrNull(fs, targetFile);
       if (existingStat) {
         if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
           throw normsCliError(`目标预设路径不是普通文件：${targetFile}`);
         }
-        if (!flags.force) throw normsCliError(`预设已存在：规范/${category}/${name}.md（如需覆盖请加 --force）`);
+        if (!flags.force) throw normsCliError(`预设已存在：${relPath}（如需覆盖请加 --force）`);
       }
-      const output = stringifyNormPreset(category, meta, parsedPreset.body);
+      const output = stringifyNormPreset(category, meta, parsedPreset.body, {locale: layout.locale});
       await writeAtomic(fs, path, targetFile, output);
       const payload = {
         ok: true,
         saved: true,
         category,
         name,
-        path: `规范/${category}/${name}.md`,
+        path: relPath,
         file: targetFile,
         overwrote: Boolean(existingStat),
         meta,
         body: parsedPreset.body,
       };
       if (flags.json) stdout.write(json(payload));
-      else stdout.write(`已保存${category}预设：规范/${category}/${name}.md\n`);
+      else stdout.write(`已保存${category}预设：${relPath}\n`);
       return 0;
     }
 
     if (action === 'delete') {
       const category = normalizeNormsCategory(categoryRaw);
+      const catDir = normsCategoryDir(category, layout.locale);
       const safeName = validatePresetName(presetRaw, {allowReserved: true, label: `${category}预设名`});
       if (safeName.toLowerCase() === 'builtin' || safeName === '内置默认') {
         throw normsCliError(`内置${category}预设为只读，不能删除：${safeName}`);
       }
       validatePresetName(safeName, {allowReserved: false, label: `${category}预设名`});
-      await assertNoSymlinkAncestors(fs, path, normsDir, [category, `${safeName}.md`]);
-      const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, category, `${safeName}.md`), '预设文件路径');
+      const relPath = `${layout.name}/${catDir}/${safeName}.md`;
+      await assertNoSymlinkAncestors(fs, path, normsDir, [catDir, `${safeName}.md`]);
+      const targetFile = assertInsideRoot(path, normsDir, path.join(normsDir, catDir, `${safeName}.md`), '预设文件路径');
       const existingStat = await lstatOrNull(fs, targetFile);
       if (!existingStat) {
         const maybeBuiltin = findNormPreset(pool, category, safeName);
@@ -376,8 +407,9 @@ export async function runNorms(args, {
 
       const resetBindings = [];
       let nextConfig = {...pool.config};
-      const configFile = assertInsideRoot(path, normsDir, path.join(normsDir, '配置.yaml'), '规范配置文件');
-      if (loaded.files['规范/配置.yaml'] !== undefined) {
+      const configKey = `${layout.name}/${layout.configFile}`;
+      const configFile = assertInsideRoot(path, normsDir, path.join(normsDir, layout.configFile), '规范配置文件');
+      if (loaded.files[configKey] !== undefined) {
         if (category === '文本规范' && nextConfig.文本规范 === safeName) {
           resetBindings.push({field: '文本规范', from: safeName, to: '关闭'});
           nextConfig.文本规范 = '关闭';
@@ -387,8 +419,8 @@ export async function runNorms(args, {
           nextConfig.文风 = '不限定';
         }
         if (resetBindings.length > 0) {
-          await assertNoSymlinkAncestors(fs, path, normsDir, ['配置.yaml']);
-          await writeAtomic(fs, path, configFile, stringifyNormsConfig(nextConfig));
+          await assertNoSymlinkAncestors(fs, path, normsDir, [layout.configFile]);
+          await writeAtomic(fs, path, configFile, stringifyNormsConfig(nextConfig, {locale: layout.locale}));
         }
       }
       const payload = {
@@ -396,7 +428,7 @@ export async function runNorms(args, {
         deleted: true,
         category,
         name: safeName,
-        path: `规范/${category}/${safeName}.md`,
+        path: relPath,
         file: targetFile,
         resetBindings,
         config: nextConfig,
@@ -406,7 +438,7 @@ export async function runNorms(args, {
         const resetNote = resetBindings.length
           ? `，已重置默认绑定：${resetBindings.map(r => `${r.field} ${r.from} → ${r.to}`).join('；')}`
           : '';
-        stdout.write(`已删除${category}预设：规范/${category}/${safeName}.md${resetNote}\n`);
+        stdout.write(`已删除${category}预设：${relPath}${resetNote}\n`);
       }
       return 0;
     }
@@ -435,13 +467,13 @@ export async function runNorms(args, {
       }
       nextConfig.文风 = normalized;
     }
-    await assertNoSymlinkAncestors(fs, path, normsDir, ['配置.yaml']);
-    const configFile = assertInsideRoot(path, normsDir, path.join(normsDir, '配置.yaml'), '规范配置文件');
+    await assertNoSymlinkAncestors(fs, path, normsDir, [layout.configFile]);
+    const configFile = assertInsideRoot(path, normsDir, path.join(normsDir, layout.configFile), '规范配置文件');
     const cfgStat = await lstatOrNull(fs, configFile);
     if (cfgStat && (cfgStat.isSymbolicLink() || !cfgStat.isFile())) {
       throw normsCliError(`规范配置文件不是普通文件：${configFile}`);
     }
-    await writeAtomic(fs, path, configFile, stringifyNormsConfig(nextConfig));
+    await writeAtomic(fs, path, configFile, stringifyNormsConfig(nextConfig, {locale: layout.locale}));
     const payload = {ok: true, updated: true, projectDir, file: configFile, config: nextConfig};
     if (flags.json) stdout.write(json(payload));
     else stdout.write(`已更新规范配置：文本规范=${nextConfig.文本规范}，文风=${nextConfig.文风}\n`);

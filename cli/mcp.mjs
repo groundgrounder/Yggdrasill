@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {collectProgram, collectWorldbook, createManifest} from '../adapter/manifest.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 import {compileWorldbook} from '../core/catalog.mjs';
+import {normalizeCard} from '../core/schema-i18n.mjs';
 import {validateSafeSvg} from '../core/spatial.mjs';
 import {isSafeBasemapRelFile, parseBasemapMeta} from '../core/spatial-basemap.mjs';
 import {buildStPresetConvertPrompt, parseSillyTavernPreset, ST_PRESET_MAX_BYTES} from '../core/st-preset.mjs';
@@ -20,7 +21,13 @@ import {runMigrate} from './migrate.mjs';
 import {runNorms} from './norms.mjs';
 import {runNovel} from './novel.mjs';
 import {runPack} from './pack.mjs';
-import {isInsidePath} from './paths.mjs';
+import {
+  formatSlotConflict,
+  isInsidePath,
+  listEntryNames,
+  resolveProjectAndWorldbook,
+  resolveProjectSlotForWrite,
+} from './paths.mjs';
 import {runPlay} from './play.mjs';
 import {runStatus} from './status.mjs';
 import {runTree} from './tree.mjs';
@@ -145,15 +152,11 @@ async function withTempDir(prefix, fn) {
   finally { await defaultFs.rm(dir, {recursive: true, force: true}).catch(() => {}); }
 }
 
-function resolveProjectPaths(argsProjectDir, {defaultProject, cwd, pathImpl}) {
+async function resolveProjectPaths(argsProjectDir, {defaultProject, cwd, fsImpl, pathImpl}) {
   const raw = typeof argsProjectDir === 'string' && argsProjectDir.trim()
     ? argsProjectDir.trim()
     : defaultProject ?? cwd;
-  const resolved = pathImpl.resolve(cwd, raw);
-  if (pathImpl.basename(resolved) === '世界书') {
-    return {projectDir: pathImpl.dirname(resolved), worldbookDir: resolved};
-  }
-  return {projectDir: resolved, worldbookDir: pathImpl.join(resolved, '世界书')};
+  return resolveProjectAndWorldbook(raw, {cwd, fs: fsImpl, path: pathImpl});
 }
 
 function isSafeRelativeSegments(relPath) {
@@ -353,13 +356,14 @@ function buildGuideMarkdown() {
   return [
     '# Yggdrasill MCP 使用指南',
     '',
-    '## 作品目录结构',
-    '- `世界书/`：五层结构化设定、多期角色档案、事件树、开局方案与空间声明（计入世界书哈希）。具名主角必须建在 `世界书/角色/{角色组ID}/`（保留字 `玩家` 仅用于无角色组的匿名自建模式）；`扮演准则/` 只放全局文风与通用叙事纪律，严禁塞入角色人设或第一幕开局画面。',
-    '- `小说/`：与 `世界书/` 平级的写作目录，含 `书目.yaml`、`正文/`、`番外/` 与 `笔记/`。',
-    '- `规范/`：作品级文本规范、文风与旁白预设池（`配置.yaml`、`文本规范/`、`文风/`、`旁白/`）。',
-    '- `地图/`：静态安全 SVG 或位图底图，物理坐标与通道仍由世界书空间声明维护。',
+    '## 作品目录结构（权威英文协议，兼容旧中文别名）',
+    '- `worldbook/`（兼容 `世界书/`）：五层结构化设定、多期角色档案、事件树、开局方案与空间声明（计入世界书哈希）。具名主角必须建在 `worldbook/characters/{character_group_id}/`（保留字 `player`/`玩家` 仅用于无角色组的匿名自建模式）；`roleplay-rules/`（兼容 `扮演准则/`）只放全局文风与通用叙事纪律，严禁塞入角色人设或第一幕开局画面。',
+    '- `novel/`（兼容 `小说/`）：与 `worldbook/` 平级的写作目录，含 `book.yaml`、`chapters/`、`branches/` 与 `notes/`。',
+    '- `guidelines/`（兼容 `规范/`）：作品级文本规范、文风与旁白预设池（`config.yaml`、`rules/`、`styles/`、`narrators/`）。',
+    '- `maps/`（兼容 `地图/`）：静态安全 SVG 或位图底图，物理坐标与通道仍由世界书空间声明维护。',
     '- `saves/`：扮演存档目录，每局保存 `session.json`、`state.json`、`chat.jsonl` 与逐轮快照。',
-    '- `外观/`、`卡面.yaml`、`yggdrasill.yaml`：可选导出主题、角色卡元数据与路由运行参数；`卡面.yaml` 承载默认 `扮演角色组`（`开局.玩家`）、第一幕 `开场白` 与可选 `开场命令`（客户端「扮演」模块与酒馆导出共用）。',
+    '- `appearance/`（兼容 `外观/`）、`card.yaml`（兼容 `卡面.yaml`）、`yggdrasill.yaml`：可选导出主题、角色卡元数据与路由运行参数；`card.yaml` 承载默认扮演角色组、第一幕 `greeting` 与可选 `opening_commands`（客户端「扮演」模块与酒馆导出共用）。',
+    '- 迁移旧中文项目：运行 `ygg migrate <项目目录> --to-english [--dry-run] [--iso-dates] [--clean-en-ban-prefix]`。',
     '',
     '## 协同约定',
     `- 延迟绑定：未传 \`--project\` 时仍可调用 \`${RESOURCE_GUIDE}\`、\`${RESOURCE_SKILLS_CATALOG}\`、\`ygg_skills_list\` 与 \`load_skill\`。`,
@@ -433,7 +437,7 @@ function buildTools(runtime) {
     return wrapCliResult(code, out.text(), err.text());
   };
 
-  const resolveDirs = args => resolveProjectPaths(args?.project_dir, {defaultProject, cwd, pathImpl});
+  const resolveDirs = args => resolveProjectPaths(args?.project_dir, {defaultProject, cwd, fsImpl, pathImpl});
 
   const defs = [
     // --- Read-only: Worldbook & Spatial (10) ---
@@ -446,7 +450,7 @@ function buildTools(runtime) {
         static_only: {type: 'boolean', description: 'When true, run static checks only and skip sampling.'},
       }),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir} = await resolveDirs(args);
         const cliArgs = ['check', worldbookDir, '--json', ...(args.static_only ? ['--static-only'] : [])];
         return execCli(runCheck, cliArgs, projectDir);
       },
@@ -457,7 +461,7 @@ function buildTools(runtime) {
       description: 'Inspect layer 0-5 project build progress, gaps, and recommended skills (read-only).',
       inputSchema: objSchema({project_dir: PROJECT_DIR_PROP}),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         return execCli(runStatus, [projectDir, '--json'], projectDir);
       },
     },
@@ -479,7 +483,7 @@ function buildTools(runtime) {
         raw: {type: 'boolean'},
       }),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir} = await resolveDirs(args);
         const cliArgs = [worldbookDir];
         if (args.worldline) cliArgs.push('--worldline', args.worldline);
         if (args.time) cliArgs.push('--time', args.time);
@@ -512,7 +516,7 @@ function buildTools(runtime) {
         disable_group: stringListSchema('List of character group IDs to disable.'),
       }),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir} = await resolveDirs(args);
         const cliArgs = [worldbookDir, '--json'];
         if (args.worldline) cliArgs.push('--worldline', args.worldline);
         if (args.plan) cliArgs.push('--plan', args.plan);
@@ -534,7 +538,7 @@ function buildTools(runtime) {
         stats_only: {type: 'boolean'},
       }),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir} = await resolveDirs(args);
         const cliArgs = [worldbookDir, '--json', ...(args.stats_only ? ['--stats-only'] : [])];
         return execCli(runTree, cliArgs, projectDir);
       },
@@ -545,7 +549,7 @@ function buildTools(runtime) {
       description: 'Inspect the worldbook location tree, coordinates, basemap references, and route edges (read-only).',
       inputSchema: objSchema({project_dir: PROJECT_DIR_PROP}),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir} = await resolveDirs(args);
         return execCli(runMap, ['tree', worldbookDir, '--json'], projectDir);
       },
     },
@@ -560,7 +564,7 @@ function buildTools(runtime) {
         rate: {type: 'string', description: 'Optional travel rate name.'},
       }, ['from', 'to']),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir} = await resolveDirs(args);
         const cliArgs = ['distance', worldbookDir, assertArgString(args.from, 'from'), assertArgString(args.to, 'to'), '--json'];
         if (args.rate) cliArgs.push('--rate', args.rate);
         return execCli(runMap, cliArgs, projectDir);
@@ -581,7 +585,7 @@ function buildTools(runtime) {
         max_nearby: {type: 'integer', minimum: 1},
       }, ['location']),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir} = await resolveDirs(args);
         const cliArgs = ['slice', worldbookDir, assertArgString(args.location, 'location'), '--json'];
         if (args.worldline) cliArgs.push('--worldline', args.worldline);
         if (args.time) cliArgs.push('--time', args.time);
@@ -604,7 +608,7 @@ function buildTools(runtime) {
         padding: {type: 'number', minimum: 0, maximum: 1},
       }),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir} = await resolveDirs(args);
         const cliArgs = ['canvas', worldbookDir];
         if (args.parent_id) cliArgs.push(args.parent_id);
         if (args.width !== undefined) cliArgs.push('--width', String(args.width));
@@ -633,7 +637,7 @@ function buildTools(runtime) {
           const result = validateSafeSvg(args.svg);
           return toolJson({ok: result.ok, valid: result.ok, errors: result.errors}, !result.ok);
         }
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         return execCli(runMap, ['validate-svg', args.file_path, '--json'], projectDir);
       },
     },
@@ -649,7 +653,7 @@ function buildTools(runtime) {
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['status', assertArgString(args.save_id, 'save_id')];
         appendSavesDir(cliArgs, args.saves_dir, projectDir, pathImpl);
         return execCli(runPlay, cliArgs, projectDir);
@@ -666,7 +670,7 @@ function buildTools(runtime) {
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['context', assertArgString(args.save_id, 'save_id'), '--json'];
         if (typeof args.input === 'string' && args.input.length > 0) cliArgs.push('--input', args.input);
         appendSavesDir(cliArgs, args.saves_dir, projectDir, pathImpl);
@@ -687,7 +691,7 @@ function buildTools(runtime) {
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const saveId = assertArgString(args.save_id, 'save_id');
         if (args.pending) {
           const cliArgs = ['keep-prompt', saveId, '--pending'];
@@ -732,7 +736,7 @@ function buildTools(runtime) {
         branch: {type: 'string'},
       }),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['list', projectDir, '--json'];
         if (args.branch) cliArgs.push('--branch', args.branch);
         return execCli(runNovel, cliArgs, projectDir);
@@ -747,7 +751,7 @@ function buildTools(runtime) {
         chapter: {type: 'string', description: 'Relative path to the chapter.'},
       }, ['chapter']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         return execCli(runNovel, ['context', projectDir, assertArgString(args.chapter, 'chapter'), '--json'], projectDir);
       },
     },
@@ -761,7 +765,7 @@ function buildTools(runtime) {
         deep_prompt: {type: 'boolean'},
       }),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['check', projectDir];
         if (args.chapter) cliArgs.push(args.chapter);
         if (args.deep_prompt) cliArgs.push('--deep-prompt');
@@ -778,7 +782,7 @@ function buildTools(runtime) {
         chapter: {type: 'string'},
       }),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['check', projectDir];
         if (args.chapter) cliArgs.push(args.chapter);
         cliArgs.push('--deep-prompt', '--json');
@@ -794,7 +798,7 @@ function buildTools(runtime) {
         chapter: {type: 'string', description: 'Relative path to the chapter.'},
       }, ['chapter']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         return execCli(runNovel, ['sync-prompt', projectDir, assertArgString(args.chapter, 'chapter'), '--json'], projectDir);
       },
     },
@@ -806,10 +810,10 @@ function buildTools(runtime) {
       description: 'List project and built-in norms presets and default binding configuration.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        category: {type: 'string', enum: ['文本规范', '文风', '旁白']},
+        category: {type: 'string', enum: ['文本规范', '文风', '旁白', 'text-norms', 'style', 'narrator', 'rules', 'styles', 'narrators']},
       }),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['list', projectDir, '--json'];
         if (args.category) cliArgs.push('--category', args.category);
         return execCli(runNorms, cliArgs, projectDir);
@@ -821,12 +825,12 @@ function buildTools(runtime) {
       description: 'Show content and metadata for a norms preset by category and name.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        category: {type: 'string', enum: ['文本规范', '文风', '旁白']},
+        category: {type: 'string', enum: ['文本规范', '文风', '旁白', 'text-norms', 'style', 'narrator', 'rules', 'styles', 'narrators']},
         name: {type: 'string'},
         raw: {type: 'boolean'},
       }, ['category', 'name']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['show', projectDir, assertArgString(args.category, 'category'), assertArgString(args.name, 'name')];
         if (args.raw) cliArgs.push('--raw');
         else cliArgs.push('--json');
@@ -854,7 +858,7 @@ function buildTools(runtime) {
         let doc;
         let sourceName = typeof args.source_name === 'string' && args.source_name.trim() ? args.source_name.trim() : '酒馆预设';
         if (hasFile) {
-          const {projectDir} = resolveDirs(args);
+          const {projectDir} = await resolveDirs(args);
           const inputFile = pathImpl.resolve(projectDir, args.file_path.trim());
           const stat = await lstatOrNull(fsImpl, inputFile);
           if (!stat) return toolJson({ok: false, error: `找不到预设文件：${inputFile}`}, true);
@@ -888,8 +892,14 @@ function buildTools(runtime) {
         compatible: stringListSchema('Optional list of compatible legacy program fingerprints (64-char lowercase hex).'),
       }),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
-        const faceFile = args.face ? pathImpl.resolve(projectDir, args.face) : pathImpl.join(projectDir, '卡面.yaml');
+        const {projectDir, worldbookDir} = await resolveDirs(args);
+        let faceFile;
+        if (args.face) {
+          faceFile = pathImpl.resolve(projectDir, args.face);
+        } else {
+          const cardSlot = await resolveProjectSlotForWrite(projectDir, 'card.yaml', {fs: fsImpl, path: pathImpl});
+          faceFile = cardSlot.fullPath;
+        }
         let face = null;
         let hasFace = false;
         let faceError = null;
@@ -901,7 +911,11 @@ function buildTools(runtime) {
             try {
               const parsed = parseYaml(await fsImpl.readFile(faceFile, 'utf8'));
               if (!isMap(parsed)) faceError = '卡面须为 YAML 映射';
-              else { face = parsed; hasFace = true; }
+              else {
+                const normCard = normalizeCard(parsed, pathImpl.basename(faceFile));
+                if (normCard.issues.length) faceError = normCard.issues.map(item => item.说明).join('；');
+                else { face = normCard.value; hasFace = true; }
+              }
             } catch (error) {
               faceError = `卡面 YAML 解析失败：${error.message}`;
             }
@@ -1028,22 +1042,24 @@ function buildTools(runtime) {
     {
       name: 'ygg_init',
       readOnly: false,
-      description: 'Initialize a new project directory with the four baseline declaration files.',
+      description: 'Initialize a new project directory with the four baseline declaration files (authoritative English by default; pass legacy_zh=true for legacy Chinese).',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         era_prefix: {type: 'string'},
         year_digits: {type: 'integer', minimum: 1, maximum: 11},
         months: {type: 'integer', minimum: 1, maximum: 99},
         days_per_month: {type: 'integer', minimum: 1, maximum: 99},
+        legacy_zh: {type: 'boolean'},
         force: {type: 'boolean'},
       }),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = [projectDir];
         if (args.era_prefix) cliArgs.push('--era-prefix', args.era_prefix);
         if (args.year_digits !== undefined) cliArgs.push('--year-digits', String(args.year_digits));
         if (args.months !== undefined) cliArgs.push('--months', String(args.months));
         if (args.days_per_month !== undefined) cliArgs.push('--days-per-month', String(args.days_per_month));
+        if (args.legacy_zh) cliArgs.push('--legacy-zh');
         if (args.force) cliArgs.push('--force');
         cliArgs.push('--json');
         return execCli(runInit, cliArgs, cwd);
@@ -1058,22 +1074,33 @@ function buildTools(runtime) {
         check_only: {type: 'boolean'},
       }),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir} = await resolveDirs(args);
         return execCli(runFormat, [worldbookDir, args.check_only ? '--check' : '--write', '--json'], projectDir);
       },
     },
     {
       name: 'ygg_migrate',
       readOnly: false,
-      description: 'Hoist single-layer character profiles to group-level baselines and deduplicate inherited initial capabilities.',
+      description: 'Hoist single-layer character profiles to group-level baselines, or migrate a legacy Chinese project/worldbook to authoritative English when to_english=true.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         dry_run: {type: 'boolean'},
         multi_only: {type: 'boolean'},
+        to_english: {type: 'boolean'},
+        iso_dates: {type: 'boolean'},
+        clean_en_ban_prefix: {type: 'boolean'},
       }),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
-        const cliArgs = [worldbookDir, '--json'];
+        const {projectDir, worldbookDir} = await resolveDirs(args);
+        const rawDir = typeof args.project_dir === 'string' && args.project_dir.trim()
+          ? pathImpl.resolve(cwd, args.project_dir.trim())
+          : null;
+        const explicitWb = rawDir && ['世界书', 'worldbook'].includes(pathImpl.basename(rawDir));
+        const target = args.to_english ? (explicitWb ? rawDir : projectDir) : worldbookDir;
+        const cliArgs = [target, '--json'];
+        if (args.to_english) cliArgs.push('--to-english');
+        if (args.iso_dates) cliArgs.push('--iso-dates');
+        if (args.clean_en_ban_prefix) cliArgs.push('--clean-en-ban-prefix');
         if (args.dry_run) cliArgs.push('--dry-run');
         if (args.multi_only) cliArgs.push('--multi-only');
         return execCli(runMigrate, cliArgs, projectDir);
@@ -1097,7 +1124,7 @@ function buildTools(runtime) {
         },
       }, ['file_name', 'svg']),
       handler: async args => {
-        const {projectDir, worldbookDir} = resolveDirs(args);
+        const {projectDir, worldbookDir, locale: projectLocale} = await resolveDirs(args);
         const relFile = assertArgString(args.file_name, 'file_name').trim();
         if (!isSafeBasemapRelFile(relFile) || !/\.svg$/iu.test(relFile)) {
           return toolJson({ok: false, error: `非法的 SVG 底图相对路径：${relFile}`}, true);
@@ -1107,7 +1134,9 @@ function buildTools(runtime) {
           return toolJson({ok: false, error: 'SVG 安全校验失败', details: checkSvg.errors}, true);
         }
 
-        const mapsDir = pathImpl.join(projectDir, '地图');
+        const mapsSlot = await resolveProjectSlotForWrite(projectDir, 'maps', {fs: fsImpl, path: pathImpl});
+        const mapsDirName = mapsSlot.name;
+        const mapsDir = mapsSlot.fullPath;
         const mapsStat = await lstatOrNull(fsImpl, mapsDir);
         if (mapsStat && (mapsStat.isSymbolicLink() || !mapsStat.isDirectory())) {
           return toolJson({ok: false, error: `地图目录不是普通目录：${mapsDir}`}, true);
@@ -1118,7 +1147,7 @@ function buildTools(runtime) {
         if (!isInsidePath(realMapsDir, targetSvg, pathImpl)) {
           return toolJson({ok: false, error: `底图路径越界：${relFile}`}, true);
         }
-        // Check no symlink ancestors inside 地图/
+        // Check no symlink ancestors inside maps/
         const relParts = relFile.split('/');
         let cur = realMapsDir;
         for (let i = 0; i < relParts.length - 1; i += 1) {
@@ -1138,13 +1167,21 @@ function buildTools(runtime) {
           if (!Array.isArray(args.bounds) || args.bounds.length !== 4) {
             return toolJson({ok: false, error: 'bounds 须为长度 4 的数组 [西, 南, 东, 北]'}, true);
           }
-          const locationDir = pathImpl.join(worldbookDir, '地点');
+          const wbNames = await listEntryNames(worldbookDir, fsImpl);
+          const hasEnLoc = wbNames.includes('locations');
+          const hasZhLoc = wbNames.includes('地点');
+          if (hasEnLoc && hasZhLoc) {
+            return toolJson({ok: false, error: formatSlotConflict('locations', '地点', '世界书根目录')}, true);
+          }
+          const isEnWb = hasEnLoc || (!hasZhLoc && projectLocale === 'en');
+          const locDirName = isEnWb ? 'locations' : '地点';
+          const locationDir = pathImpl.join(worldbookDir, locDirName);
           const locDirStat = await lstatOrNull(fsImpl, locationDir);
           if (!locDirStat || locDirStat.isSymbolicLink() || !locDirStat.isDirectory()) {
             return toolJson({ok: false, error: `缺少普通地点目录：${locationDir}`}, true);
           }
           const realLocDir = await fsImpl.realpath(locationDir);
-          let targetLocFile = pathImpl.join(realLocDir, '地点.txt');
+          let targetLocFile = pathImpl.join(realLocDir, `${locDirName}.txt`);
           let spatial = null;
           if (typeof args.location_id === 'string' && args.location_id.trim()) {
             const locId = args.location_id.trim();
@@ -1152,7 +1189,10 @@ function buildTools(runtime) {
             spatial = compiled.decl?.spatial ?? null;
             const entry = (compiled.catalog?.entries?.地点 ?? []).find(item => item.id === locId);
             if (!entry) return toolJson({ok: false, error: `地点不存在：${locId}`}, true);
-            targetLocFile = pathImpl.resolve(worldbookDir, entry.文件);
+            const diskRel = (compiled.catalog?.diskPathMap && Object.hasOwn(compiled.catalog.diskPathMap, entry.文件))
+              ? compiled.catalog.diskPathMap[entry.文件]
+              : entry.文件;
+            targetLocFile = pathImpl.resolve(worldbookDir, diskRel);
           } else {
             try {
               const compiled = await compileWorldbook(worldbookDir, {fs: fsImpl, path: pathImpl});
@@ -1164,8 +1204,8 @@ function buildTools(runtime) {
           if (!isInsidePath(realLocDir, targetLocFile, pathImpl)) {
             return toolJson({ok: false, error: `地点文件路径越界：${targetLocFile}`}, true);
           }
-          const rawBasemap = {文件: relFile, 范围: args.bounds};
-          const parsedMeta = parseBasemapMeta(rawBasemap, spatial);
+          const rawBasemap = isEnWb ? {file: relFile, bounds: args.bounds} : {文件: relFile, 范围: args.bounds};
+          const parsedMeta = parseBasemapMeta({文件: relFile, 范围: args.bounds}, spatial);
           if (!parsedMeta?.valid) {
             return toolJson({ok: false, error: parsedMeta?.error ?? '底图范围校验失败'}, true);
           }
@@ -1184,7 +1224,13 @@ function buildTools(runtime) {
               doc = {...parsed};
             }
           }
-          doc.底图 = rawBasemap;
+          if (isEnWb) {
+            delete doc.底图;
+            doc.basemap = rawBasemap;
+          } else {
+            delete doc.basemap;
+            doc.底图 = rawBasemap;
+          }
           await writeAtomic(fsImpl, pathImpl, targetSvg, args.svg);
           await writeAtomic(fsImpl, pathImpl, targetLocFile, stringifyYaml(doc));
           updatedLocationFile = targetLocFile;
@@ -1195,7 +1241,7 @@ function buildTools(runtime) {
         return toolJson({
           ok: true,
           file: targetSvg,
-          relativeFile: `地图/${relFile}`,
+          relativeFile: `${mapsDirName}/${relFile}`,
           ...(updatedLocationFile ? {updatedLocationFile, bounds: args.bounds} : {}),
         });
       },
@@ -1213,7 +1259,7 @@ function buildTools(runtime) {
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id', 'spec']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const saveId = assertArgString(args.save_id, 'save_id');
         return withTempDir('ygg-mcp-play-init-', async dir => {
           const specFile = defaultPath.join(dir, 'spec.json');
@@ -1245,7 +1291,7 @@ function buildTools(runtime) {
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const saveId = assertArgString(args.save_id, 'save_id');
         const source = args.source ? pathImpl.resolve(projectDir, args.source) : projectDir;
         const cliArgs = ['card-init', saveId, '--source', source];
@@ -1276,7 +1322,7 @@ function buildTools(runtime) {
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id', 'keep_json']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const saveId = assertArgString(args.save_id, 'save_id');
         return withTempDir('ygg-mcp-play-commit-', async dir => {
           const keepFile = defaultPath.join(dir, 'keep.json');
@@ -1315,7 +1361,7 @@ function buildTools(runtime) {
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['undo', assertArgString(args.save_id, 'save_id')];
         if (args.to !== undefined) cliArgs.push('--to', String(args.to));
         if (args.rollbackGrowth === false) cliArgs.push('--keep-growth');
@@ -1339,7 +1385,7 @@ function buildTools(runtime) {
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id', 'out_dir']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['export', assertArgString(args.save_id, 'save_id'), '--out', assertArgString(args.out_dir, 'out_dir')];
         if (args.plan_id) cliArgs.push('--plan-id', args.plan_id);
         if (args.adopt_player) cliArgs.push('--adopt-player');
@@ -1380,7 +1426,7 @@ function buildTools(runtime) {
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['config', assertArgString(args.save_id, 'save_id')];
         if (args.living !== undefined) cliArgs.push('--living', args.living ? 'on' : 'off');
         if (args.prefs !== undefined) cliArgs.push('--prefs', toJsonString(args.prefs, 'prefs'));
@@ -1417,7 +1463,7 @@ function buildTools(runtime) {
         dry_run: {type: 'boolean'},
       }, ['chapter', 'proposal']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const chapter = assertArgString(args.chapter, 'chapter');
         return withTempDir('ygg-mcp-novel-sync-', async dir => {
           const proposalFile = defaultPath.join(dir, 'proposal.json');
@@ -1440,7 +1486,7 @@ function buildTools(runtime) {
         scope: {type: 'string'},
       }, ['format', 'out_file']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['export', projectDir, '--format', assertArgString(args.format, 'format'), '--out', assertArgString(args.out_file, 'out_file')];
         if (args.scope) cliArgs.push('--scope', args.scope);
         cliArgs.push('--json');
@@ -1460,7 +1506,7 @@ function buildTools(runtime) {
         clear_style: {type: 'boolean'},
       }),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['config', projectDir];
         if (args.branch) cliArgs.push('--branch', args.branch);
         if (args.text_norms !== undefined) cliArgs.push('--text-norms', args.text_norms);
@@ -1477,7 +1523,7 @@ function buildTools(runtime) {
       description: 'Save a custom text norms, style, or narrator preset inside the project norms directory.',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        category: {type: 'string', enum: ['文本规范', '文风', '旁白']},
+        category: {type: 'string', enum: ['文本规范', '文风', '旁白', 'text-norms', 'style', 'narrator', 'rules', 'styles', 'narrators']},
         name: {type: 'string'},
         content: {type: 'string'},
         title: {type: 'string'},
@@ -1485,7 +1531,7 @@ function buildTools(runtime) {
         force: {type: 'boolean'},
       }, ['category', 'name', 'content']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['save', projectDir, assertArgString(args.category, 'category'), assertArgString(args.name, 'name'),
           '--content', assertArgString(args.content, 'content')];
         if (args.title !== undefined) cliArgs.push('--title', args.title);
@@ -1501,11 +1547,11 @@ function buildTools(runtime) {
       description: 'Delete a custom project norms preset (built-in read-only presets cannot be deleted).',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
-        category: {type: 'string', enum: ['文本规范', '文风', '旁白']},
+        category: {type: 'string', enum: ['文本规范', '文风', '旁白', 'text-norms', 'style', 'narrator', 'rules', 'styles', 'narrators']},
         name: {type: 'string'},
       }, ['category', 'name']),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         return execCli(runNorms, ['delete', projectDir, assertArgString(args.category, 'category'), assertArgString(args.name, 'name'), '--json'], projectDir);
       },
     },
@@ -1519,7 +1565,7 @@ function buildTools(runtime) {
         style: {type: 'string'},
       }),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = ['use', projectDir];
         if (args.text_norms !== undefined) cliArgs.push('--text-norms', args.text_norms);
         if (args.style !== undefined) cliArgs.push('--style', args.style);
@@ -1538,7 +1584,7 @@ function buildTools(runtime) {
         compatible: stringListSchema('List of compatible legacy program fingerprints (64-char lowercase hex).'),
       }),
       handler: async args => {
-        const {projectDir} = resolveDirs(args);
+        const {projectDir} = await resolveDirs(args);
         const cliArgs = [projectDir];
         if (args.face) cliArgs.push('--face', args.face);
         if (args.prepare_only) cliArgs.push('--prepare-only');
@@ -1731,7 +1777,7 @@ export async function runMcp(args, {
           return;
         }
         if (uri === RESOURCE_INSTRUCTIONS) {
-          const {projectDir} = resolveProjectPaths(null, {defaultProject, cwd, pathImpl});
+          const {projectDir} = await resolveProjectPaths(null, {defaultProject, cwd, fsImpl, pathImpl});
           const agentsPath = pathImpl.join(projectDir, 'AGENTS.md');
           const st = await lstatOrNull(fsImpl, agentsPath);
           let text = '当前作品目录未提供 AGENTS.md。';

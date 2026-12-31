@@ -70,7 +70,8 @@ export async function handleConfigAction({saveId, saveDir, flags, session, store
     nextLiving = parseToggle('living', flags.living);
     if (nextLiving) {
       const [worldbook, root] = await Promise.all([fs.realpath(session.worldbookDir), fs.realpath(saveDir)]);
-      if (path.relative(root, worldbook) !== '世界书') {
+      const rel = path.relative(root, worldbook);
+      if (rel !== '世界书' && rel !== 'worldbook') {
         return reject({
           ok: false,
           stage: 'preferences',

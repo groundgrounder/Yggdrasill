@@ -1,6 +1,7 @@
 import {FIXED_ROOTS} from '../../core/contract.mjs';
 import {normalizeNovelPath, scanNovelTree} from '../../core/novel.mjs';
 import {codepointCompare} from '../../core/utils.mjs';
+import {EN_FIXED_ROOTS, resolveProjectSlotForWrite, resolveProjectSlotPath} from '../paths.mjs';
 
 export const json = value => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -71,46 +72,71 @@ async function walkTextDir(fs, path, dir, prefix, out) {
   }
 }
 
+export async function resolveNovelLayout(fs, path, projectDir) {
+  const slot = await resolveProjectSlotForWrite(projectDir, 'novel', {fs, path});
+  const isEn = slot.locale === 'en';
+  return {
+    name: slot.name,
+    locale: slot.locale,
+    exists: slot.exists,
+    novelDir: slot.fullPath,
+    bookFile: isEn ? 'book.yaml' : '书目.yaml',
+    chaptersDir: isEn ? 'chapters' : '正文',
+    branchesDir: isEn ? 'branches' : '番外',
+    notesDir: isEn ? 'notes' : '笔记',
+    branchMetaFile: isEn ? 'branch.yaml' : '支线.yaml',
+  };
+}
+
 export async function readNovelFiles(fs, path, projectDir) {
-  const novelDir = path.join(projectDir, '小说');
+  const slot = await resolveProjectSlotPath(projectDir, 'novel', {fs, path});
+  if (!slot.exists) return {exists: false, novelDir: null, name: null, locale: null, files: {}};
+  const novelDir = slot.fullPath;
   const info = await lstatOrNull(fs, novelDir);
-  if (!info) return {exists: false, novelDir, files: {}};
+  if (!info) return {exists: false, novelDir, name: slot.found, locale: slot.locale, files: {}};
   if (!info.isDirectory() || info.isSymbolicLink()) {
     throw new Error(`小说目录不是普通目录：${novelDir}`);
   }
   const files = {};
-  await walkTextDir(fs, path, novelDir, '小说', files);
-  return {exists: true, novelDir, files};
+  await walkTextDir(fs, path, novelDir, slot.found, files);
+  return {exists: true, novelDir, name: slot.found, locale: slot.locale, files};
 }
 
 export async function loadNovelTree(fs, path, projectDir) {
   const loaded = await readNovelFiles(fs, path, projectDir);
   if (!loaded.exists) {
-    throw new Error(`找不到小说目录：${loaded.novelDir}（可先运行 ygg novel init 初始化）`);
+    const layout = await resolveNovelLayout(fs, path, projectDir);
+    throw new Error(`找不到小说目录：${layout.novelDir}（可先运行 ygg novel init 初始化）`);
   }
+  const layout = await resolveNovelLayout(fs, path, projectDir);
   return {
     novelDir: loaded.novelDir,
+    layout,
     files: loaded.files,
     tree: scanNovelTree(loaded.files),
   };
 }
 
 export async function readWorldbookFiles(fs, path, projectDir) {
-  const worldDir = path.join(projectDir, '世界书');
+  const wbSlot = await resolveProjectSlotPath(projectDir, 'worldbook', {fs, path});
+  const wbDirName = wbSlot.found ?? 'worldbook';
+  const worldDir = wbSlot.fullPath ?? path.join(projectDir, wbDirName);
   const info = await lstatOrNull(fs, worldDir);
   if (!info || !info.isDirectory() || info.isSymbolicLink()) {
     throw new Error(`找不到普通世界书目录：${worldDir}`);
   }
   const files = {};
-  await walkTextDir(fs, path, worldDir, '世界书', files);
-  for (const name of ['卡面.yaml', 'yggdrasill.yaml']) {
+  await walkTextDir(fs, path, worldDir, wbDirName, files);
+  const cardSlot = await resolveProjectSlotPath(projectDir, 'card.yaml', {fs, path});
+  const metaNames = [...(cardSlot.found ? [cardSlot.found] : []), 'yggdrasill.yaml'];
+  for (const name of metaNames) {
     const metaPath = path.join(projectDir, name);
     const metaInfo = await lstatOrNull(fs, metaPath);
     if (!metaInfo) continue;
     if (!metaInfo.isFile() || metaInfo.isSymbolicLink()) throw new Error(`${name} 须为普通文件`);
     files[name] = await fs.readFile(metaPath, 'utf8');
   }
-  return {worldDir, files};
+  return {worldDir, wbDirName, locale: wbSlot.locale === 'zh' ? 'zh' : 'en', files};
 }
 
 export async function nextNumberedPrefix(fs, path, targetDir, width = 3) {
@@ -129,15 +155,17 @@ export async function nextNumberedPrefix(fs, path, targetDir, width = 3) {
 }
 
 export async function readNormsFiles(fs, path, projectDir) {
-  const normsDir = path.join(projectDir, '规范');
+  const slot = await resolveProjectSlotPath(projectDir, 'guidelines', {fs, path});
+  if (!slot.exists) return {exists: false, normsDir: null, name: null, locale: null, files: {}};
+  const normsDir = slot.fullPath;
   const info = await lstatOrNull(fs, normsDir);
-  if (!info) return {exists: false, normsDir, files: {}};
+  if (!info) return {exists: false, normsDir, name: slot.found, locale: slot.locale, files: {}};
   if (!info.isDirectory() || info.isSymbolicLink()) {
     throw new Error(`规范目录不是普通目录：${normsDir}`);
   }
   const files = {};
-  await walkTextDir(fs, path, normsDir, '规范', files);
-  return {exists: true, normsDir, files};
+  await walkTextDir(fs, path, normsDir, slot.found, files);
+  return {exists: true, normsDir, name: slot.found, locale: slot.locale, files};
 }
 
 export async function writeTextFile(fs, path, fullPath, content) {
@@ -159,9 +187,13 @@ export async function writeAtomicTextFile(fs, path, fullPath, content) {
 }
 
 export async function applyWorldbookPatch(fs, path, projectDir, {writtenFiles = {}, deletedFiles = []}) {
-  const worldRoot = path.resolve(projectDir, '世界书');
-  const fixedDirs = new Set(FIXED_ROOTS.map(name => path.join(worldRoot, name)));
-  const target = rel => resolveSafeSubpath(path, worldRoot, rel.replace(/^世界书\//u, '')).full;
+  const wbSlot = await resolveProjectSlotPath(projectDir, 'worldbook', {fs, path});
+  const wbDirName = wbSlot.found ?? (
+    [...Object.keys(writtenFiles), ...deletedFiles].some(rel => rel.startsWith('worldbook/')) ? 'worldbook' : '世界书'
+  );
+  const worldRoot = path.resolve(projectDir, wbDirName);
+  const fixedDirs = new Set((wbDirName === 'worldbook' ? EN_FIXED_ROOTS : FIXED_ROOTS).map(name => path.join(worldRoot, name)));
+  const target = rel => resolveSafeSubpath(path, worldRoot, rel.replace(/^(?:世界书|worldbook)\//u, '')).full;
   const edits = new Map(deletedFiles.map(rel => [target(rel), {remove: true}]));
   for (const [rel, content] of Object.entries(writtenFiles)) edits.set(target(rel), {remove: false, content});
   if (!edits.size) return;

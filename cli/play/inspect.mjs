@@ -3,7 +3,9 @@ import {createMemFs, memPath} from '../../adapter/memfs.mjs';
 import {unpackCards} from '../../adapter/st-unpack.mjs';
 import {buildFaceYaml, inspectCard, UnpackError} from '../../adapter/unpack.mjs';
 import {compileWorldbook} from '../../core/catalog.mjs';
+import {normalizeCard} from '../../core/schema-i18n.mjs';
 import {parseYaml} from '../../core/yaml.mjs';
+import {resolveProjectSlotPath} from '../paths.mjs';
 import {assertSeparate} from './storage.mjs';
 
 const compareCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -25,9 +27,9 @@ function extractLoreEntryContent(markdown) {
   return markdown.slice(index + marker.length).replace(/\r?\n$/u, '');
 }
 
-async function summarizeYggdrasillFiles({memFiles, face}) {
+async function summarizeYggdrasillFiles({memFiles, face, wbVirtualRoot = '/项目/世界书'}) {
   const memFs = createMemFs(memFiles);
-  const compiled = await compileWorldbook('/项目/世界书', {fs: memFs, path: memPath});
+  const compiled = await compileWorldbook(wbVirtualRoot, {fs: memFs, path: memPath});
   const errors = compiled.issues.filter(item => item.级别 === '错误');
   if (errors.length) {
     throw Object.assign(new Error('世界书静态解析失败'), {result: {ok: false, stage: 'inspect', errors}});
@@ -78,24 +80,29 @@ export async function inspectSource(rawSource, flags, io, store) {
   if (sourceStat.isDirectory()) {
     if (lorebook) return {code: 2, body: fail('--lorebook 仅适用于普通 SillyTavern 角色卡或独立世界书，不能用于世界树目录')};
     if (outDir) return {code: 2, body: fail('--out 仅用于普通酒馆卡或独立世界书拆包，不能用于世界树目录')};
-    const direct = !await store.stat(path.join(source, '世界书'));
-    const project = direct && path.basename(source) === '世界书' ? path.dirname(source) : source;
-    const worldbookDir = direct ? source : path.join(source, '世界书');
+    const wbSlot = await resolveProjectSlotPath(source, 'worldbook', {fs, path});
+    const baseName = path.basename(source);
+    const direct = !wbSlot.exists;
+    const project = direct && (baseName === '世界书' || baseName === 'worldbook') ? path.dirname(source) : source;
+    const worldbookDir = direct ? source : wbSlot.fullPath;
+    const wbDirName = path.basename(worldbookDir) === 'worldbook' ? 'worldbook' : '世界书';
     try {
       const files = await store.readProject(project, worldbookDir);
       const memFiles = Object.fromEntries(
         Object.entries(files)
-          .filter(([key]) => key.startsWith('世界书/') || key === 'yggdrasill.yaml')
+          .filter(([key]) => key.startsWith(`${wbDirName}/`) || key === 'yggdrasill.yaml')
           .map(([key, text]) => [`/项目/${key}`, text]),
       );
-      if (!Object.keys(memFiles).some(key => key.startsWith('/项目/世界书/'))) {
+      if (!Object.keys(memFiles).some(key => key.startsWith(`/项目/${wbDirName}/`))) {
         return {code: 2, body: fail(`目录不是有效的世界树项目或世界书目录：${source}`)};
       }
-      const face = Object.hasOwn(files, '卡面.yaml') ? parseYaml(files['卡面.yaml']) : null;
-      if (face !== null && (typeof face !== 'object' || Array.isArray(face))) {
-        return {code: 2, body: fail('卡面.yaml 须为 YAML 映射')};
+      const cardSlot = await resolveProjectSlotPath(project, 'card.yaml', {fs, path});
+      const rawFace = cardSlot.found && Object.hasOwn(files, cardSlot.found) ? parseYaml(files[cardSlot.found]) : null;
+      if (rawFace !== null && (typeof rawFace !== 'object' || Array.isArray(rawFace))) {
+        return {code: 2, body: fail(`${cardSlot.found} 须为 YAML 映射`)};
       }
-      const summary = await summarizeYggdrasillFiles({memFiles, face});
+      const face = rawFace ? normalizeCard(rawFace, cardSlot.found).value : null;
+      const summary = await summarizeYggdrasillFiles({memFiles, face, wbVirtualRoot: `/项目/${wbDirName}`});
       const title = typeof face?.名称 === 'string' && face.名称.trim() ? face.名称.trim() : path.basename(project);
       return {
         code: 0,
@@ -119,8 +126,9 @@ export async function inspectSource(rawSource, flags, io, store) {
     const inspected = await inspectCard(source, {fs, path});
     if (lorebook) return {code: 2, body: fail('--lorebook 仅适用于普通 SillyTavern 角色卡或独立世界书，不能用于世界树成品卡')};
     if (outDir) return {code: 2, body: fail('--out 仅用于普通酒馆卡或独立世界书拆包；如需解包世界树成品卡请使用 ygg unpack')};
-    const face = parseYaml(buildFaceYaml(inspected.card, inspected.bundle));
-    const summary = await summarizeYggdrasillFiles({memFiles: inspected.bundle.files, face});
+    const rawFace = parseYaml(buildFaceYaml(inspected.card, inspected.bundle));
+    const face = rawFace ? normalizeCard(rawFace, inspected.bundle.root.endsWith('/worldbook') ? 'card.yaml' : '卡面.yaml').value : null;
+    const summary = await summarizeYggdrasillFiles({memFiles: inspected.bundle.files, face, wbVirtualRoot: inspected.bundle.root});
     const title = inspected.cardInfo?.名称 || face?.名称 || inspected.manifest?.卡ID || path.basename(source);
     return {
       code: 0,
