@@ -102,7 +102,7 @@ Entry libraries and Session Variables both declare fields using the same syntax.
 | `子字段` (nested fields) | Composed of fixed sub-keys, each declared with the same syntax |
 | `映射` (map) | Dictionary with arbitrary keys and uniform structure, with key and value each declared using the same syntax |
 | `数值` (numeric) | Bounded integer clamped on overflow (Session Variables only) |
-| `集合` (set) | Unordered, deduplicated members modified only item by item (Session Variables only) |
+| `集合` (set) | Unordered, deduplicated members that can only be added or removed item by item (Session Variables only) |
 
 `取值` and `引用` may add `列表` (list) to indicate a group of values. Entry library fields may add `适用类型` (applicable types) to restrict which entry types may carry the field.
 
