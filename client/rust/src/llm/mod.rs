@@ -290,6 +290,11 @@ fn shared_http_client() -> Result<&'static reqwest::Client, String> {
             .use_rustls_tls()
             .user_agent(CLIENT_USER_AGENT)
             .connect_timeout(LLM_CONNECT_TIMEOUT)
+            .pool_idle_timeout(Duration::from_secs(30))
+            .tcp_keepalive(Duration::from_secs(30))
+            .http2_keep_alive_interval(Duration::from_secs(20))
+            .http2_keep_alive_timeout(Duration::from_secs(15))
+            .http2_keep_alive_while_idle(false)
             .build()
             .map_err(|e| format!("初始化 rustls HTTP 客户端失败：{e}"))
     });
@@ -704,19 +709,86 @@ impl SseParser {
     }
 }
 
+fn extract_reasoning_text(obj: &Value) -> Option<String> {
+    if let Some(text) = obj.get("reasoning_content").and_then(Value::as_str) {
+        if !text.is_empty() {
+            return Some(text.to_owned());
+        }
+    }
+    if let Some(text) = obj.get("reasoning").and_then(Value::as_str) {
+        if !text.is_empty() {
+            return Some(text.to_owned());
+        }
+    }
+    if let Some(details) = obj.get("reasoning_details").and_then(Value::as_array) {
+        let mut combined = String::new();
+        for detail in details {
+            if detail.get("type").and_then(Value::as_str) == Some("reasoning.text") {
+                if let Some(text) = detail.get("text").and_then(Value::as_str) {
+                    combined.push_str(text);
+                }
+            }
+        }
+        if !combined.is_empty() {
+            return Some(combined);
+        }
+    }
+    None
+}
+
+fn extract_completion_message(choice: &Value) -> Option<&Value> {
+    choice
+        .get("message")
+        .filter(|v| v.is_object())
+        .or_else(|| choice.get("delta").filter(|v| v.is_object()))
+}
+
+fn build_choice_events(
+    request_id: &str,
+    msg_obj: Option<&Value>,
+    finish_reason: Option<String>,
+) -> Vec<LlmStreamEvent> {
+    let reasoning = msg_obj.and_then(extract_reasoning_text);
+    let content = msg_obj
+        .and_then(|d| d.get("content"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+
+    let mut events = Vec::new();
+    if let Some(r) = reasoning {
+        events.push(LlmStreamEvent {
+            request_id: request_id.to_string(),
+            kind: LlmStreamEventKind::ReasoningDelta,
+            delta: r,
+            finish_reason: None,
+            error: None,
+        });
+    }
+    if !content.is_empty() || finish_reason.is_some() {
+        events.push(LlmStreamEvent {
+            request_id: request_id.to_string(),
+            kind: LlmStreamEventKind::Delta,
+            delta: content.to_string(),
+            finish_reason,
+            error: None,
+        });
+    }
+    events
+}
+
 fn interpret_sse_frame(
     request_id: &str,
     frame: ParsedSseFrame,
-) -> Result<Option<LlmStreamEvent>, String> {
+) -> Result<Vec<LlmStreamEvent>, String> {
     let trimmed = frame.data.trim();
     if trimmed == "[DONE]" {
-        return Ok(Some(LlmStreamEvent {
+        return Ok(vec![LlmStreamEvent {
             request_id: request_id.to_string(),
             kind: LlmStreamEventKind::Done,
             delta: String::new(),
             finish_reason: Some("stop".to_string()),
             error: None,
-        }));
+        }]);
     }
 
     if frame.event.as_deref() == Some("error") {
@@ -740,44 +812,166 @@ fn interpret_sse_frame(
         .and_then(Value::as_array)
         .and_then(|arr| arr.first());
 
-    let delta = choice
-        .and_then(|c| c.get("delta"))
-        .and_then(|d| d.get("content"))
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-
+    let delta_obj = choice.and_then(|c| c.get("delta"));
     let finish_reason = choice
         .and_then(|c| c.get("finish_reason"))
         .and_then(Value::as_str)
         .map(ToString::to_string);
 
-    if delta.is_empty() && finish_reason.is_none() {
-        return Ok(None);
-    }
+    Ok(build_choice_events(request_id, delta_obj, finish_reason))
+}
 
-    Ok(Some(LlmStreamEvent {
+fn is_json_content_type(headers: &HeaderMap) -> bool {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"))
+}
+
+enum BodyReadOutcome {
+    Bytes(Vec<u8>),
+    Cancelled,
+}
+
+async fn read_bounded_json_body(
+    response: reqwest::Response,
+    limit: usize,
+    cancel_token: &CancellationToken,
+    idle_timeout_msg: &'static str,
+    read_err_msg: &'static str,
+) -> Result<BodyReadOutcome, ChatStreamError> {
+    let mut stream = response.bytes_stream();
+    let mut buf = Vec::new();
+    loop {
+        let next_chunk = tokio::select! {
+            biased;
+            _ = cancel_token.cancelled() => return Ok(BodyReadOutcome::Cancelled),
+            chunk = tokio::time::timeout(LLM_CHUNK_IDLE_TIMEOUT, stream.next()) => match chunk {
+                Ok(item) => item,
+                Err(_) => return Err(ChatStreamError::Failed(idle_timeout_msg.to_string())),
+            },
+        };
+        let Some(chunk) = next_chunk else {
+            return Ok(BodyReadOutcome::Bytes(buf));
+        };
+        let bytes = chunk.map_err(|_| ChatStreamError::Failed(read_err_msg.to_string()))?;
+        if buf.len().saturating_add(bytes.len()) > limit {
+            return Err(stream_size_limit_error());
+        }
+        buf.extend_from_slice(&bytes);
+    }
+}
+
+fn parse_non_sse_completion_value(raw: &[u8], had_overflow: bool) -> Result<Value, String> {
+    if had_overflow {
+        return Err("上游 HTTP 200 未返回有效 SSE 流，且响应体超过大小上限".to_string());
+    }
+    let text = String::from_utf8_lossy(raw);
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("上游返回了空响应体（HTTP 200，未收到 SSE 或 JSON 数据）".to_string());
+    }
+    let payload: Value = serde_json::from_str(trimmed).map_err(|_| {
+        "上游 HTTP 200 未返回有效 SSE 流或 JSON 补全，请检查 API 地址或代理响应".to_string()
+    })?;
+    if let Some(err_obj) = payload.get("error").filter(|v| !v.is_null()) {
+        let msg = err_obj
+            .get("message")
+            .and_then(Value::as_str)
+            .map(ToString::to_string)
+            .unwrap_or_else(|| err_obj.to_string());
+        return Err(format!("上游模型错误：{msg}"));
+    }
+    let has_valid_choice = payload
+        .get("choices")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| !arr.is_empty() && arr[0].is_object());
+    if !has_valid_choice {
+        return Err("上游 HTTP 200 JSON 缺少有效 choices 数组，无法解析补全结果".to_string());
+    }
+    Ok(payload)
+}
+
+fn interpret_completion_payload(request_id: &str, payload: &Value) -> Vec<LlmStreamEvent> {
+    let choice = payload
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first());
+    let msg = choice.and_then(extract_completion_message);
+    let finish_reason = choice
+        .and_then(|c| c.get("finish_reason"))
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
+    let mut events = build_choice_events(request_id, msg, finish_reason.clone());
+    events.push(LlmStreamEvent {
         request_id: request_id.to_string(),
-        kind: LlmStreamEventKind::Delta,
-        delta,
-        finish_reason,
+        kind: LlmStreamEventKind::Done,
+        delta: String::new(),
+        finish_reason: Some(finish_reason.unwrap_or_else(|| "stop".to_string())),
         error: None,
-    }))
+    });
+    events
+}
+
+fn emit_stream_error(
+    request_id: &str,
+    message: &str,
+    on_event: &mut impl FnMut(LlmStreamEvent) -> Result<(), String>,
+) {
+    let _ = on_event(LlmStreamEvent {
+        request_id: request_id.to_string(),
+        kind: LlmStreamEventKind::Error,
+        delta: String::new(),
+        finish_reason: None,
+        error: Some(message.to_string()),
+    });
+}
+
+fn record_raw_fallback(buf: &mut Vec<u8>, overflowed: &mut bool, chunk: &[u8], limit: usize) {
+    if *overflowed {
+        return;
+    }
+    if buf.len().saturating_add(chunk.len()) > limit {
+        buf.clear();
+        *overflowed = true;
+        return;
+    }
+    buf.extend_from_slice(chunk);
 }
 
 pub async fn stream_chat_completion<F>(req: LlmStreamRequest, mut on_event: F) -> Result<(), String>
 where
     F: FnMut(LlmStreamEvent) -> Result<(), String>,
 {
+    let request_id = req.request_id.clone();
     let secrets = collect_sensitive_secrets(&req.api_key, &req.extra_headers);
-    stream_chat_completion_inner(req, |mut event| {
+    let mut emitted_error = false;
+    let result = stream_chat_completion_inner(req, |mut event| {
+        if event.kind == LlmStreamEventKind::Error {
+            emitted_error = true;
+        }
         event.error = event
             .error
             .map(|message| redact_secrets(&message, &secrets));
         on_event(event)
     })
-    .await
-    .map_err(|message| redact_secrets(&message, &secrets))
+    .await;
+    match result {
+        Ok(()) => Ok(()),
+        Err(message) => {
+            let redacted = redact_secrets(&message, &secrets);
+            if !emitted_error {
+                let _ = on_event(LlmStreamEvent {
+                    request_id,
+                    kind: LlmStreamEventKind::Error,
+                    delta: String::new(),
+                    finish_reason: None,
+                    error: Some(redacted.clone()),
+                });
+            }
+            Err(redacted)
+        }
+    }
 }
 
 async fn stream_chat_completion_inner<F>(
@@ -883,9 +1077,52 @@ where
         return Err(err_text);
     }
 
+    if is_json_content_type(response.headers()) {
+        let body_bytes = match read_bounded_json_body(
+            response,
+            MAX_STREAM_DECODED_BYTES,
+            &cancel_token,
+            "读取响应体空闲超时（长时间未收到数据）",
+            "读取 JSON 响应体失败",
+        )
+        .await
+        {
+            Ok(BodyReadOutcome::Bytes(bytes)) => bytes,
+            Ok(BodyReadOutcome::Cancelled) => {
+                let _ = on_event(LlmStreamEvent {
+                    request_id: req.request_id.clone(),
+                    kind: LlmStreamEventKind::Cancelled,
+                    delta: String::new(),
+                    finish_reason: Some("cancelled".to_string()),
+                    error: None,
+                });
+                return Ok(());
+            }
+            Err(err) => {
+                let err_msg = err.message();
+                emit_stream_error(&req.request_id, &err_msg, &mut on_event);
+                return Err(err_msg);
+            }
+        };
+        let payload = match parse_non_sse_completion_value(&body_bytes, false) {
+            Ok(val) => val,
+            Err(err_msg) => {
+                emit_stream_error(&req.request_id, &err_msg, &mut on_event);
+                return Err(err_msg);
+            }
+        };
+        for ev in interpret_completion_payload(&req.request_id, &payload) {
+            on_event(ev)?;
+        }
+        return Ok(());
+    }
+
     let mut parser = SseParser::default();
     let mut stream = response.bytes_stream();
     let mut emitted_done = false;
+    let mut valid_sse_frames: usize = 0;
+    let mut raw_fallback = Vec::new();
+    let mut raw_fallback_overflow = false;
 
     loop {
         tokio::select! {
@@ -905,50 +1142,46 @@ where
                     Ok(item) => item,
                     Err(_) => {
                         let err_msg = "读取 SSE 流空闲超时（长时间未收到数据）".to_string();
-                        let _ = on_event(LlmStreamEvent {
-                            request_id: req.request_id.clone(),
-                            kind: LlmStreamEventKind::Error,
-                            delta: String::new(),
-                            finish_reason: None,
-                            error: Some(err_msg.clone()),
-                        });
+                        emit_stream_error(&req.request_id, &err_msg, &mut on_event);
                         return Err(err_msg);
                     }
                 };
                 match next_chunk {
                     Some(Ok(bytes)) => {
+                        if valid_sse_frames == 0 {
+                            record_raw_fallback(
+                                &mut raw_fallback,
+                                &mut raw_fallback_overflow,
+                                &bytes,
+                                MAX_SSE_BUFFER_BYTES,
+                            );
+                        }
                         let frames = match parser.push_bytes(&bytes) {
                             Ok(frames) => frames,
                             Err(err) => {
                                 let err_msg = err.message();
-                                let _ = on_event(LlmStreamEvent {
-                                    request_id: req.request_id.clone(),
-                                    kind: LlmStreamEventKind::Error,
-                                    delta: String::new(),
-                                    finish_reason: None,
-                                    error: Some(err_msg.clone()),
-                                });
+                                emit_stream_error(&req.request_id, &err_msg, &mut on_event);
                                 return Err(err_msg);
                             }
                         };
                         for frame in frames {
+                            if valid_sse_frames == 0 && !raw_fallback.is_empty() {
+                                raw_fallback.clear();
+                                raw_fallback.shrink_to_fit();
+                            }
+                            valid_sse_frames += 1;
                             match interpret_sse_frame(&req.request_id, frame) {
-                                Ok(Some(ev)) => {
-                                    let is_done = ev.kind == LlmStreamEventKind::Done;
-                                    on_event(ev)?;
-                                    if is_done {
-                                        return Ok(());
+                                Ok(events) => {
+                                    for ev in events {
+                                        let is_done = ev.kind == LlmStreamEventKind::Done;
+                                        on_event(ev)?;
+                                        if is_done {
+                                            return Ok(());
+                                        }
                                     }
                                 }
-                                Ok(None) => {}
                                 Err(err_msg) => {
-                                    let _ = on_event(LlmStreamEvent {
-                                        request_id: req.request_id.clone(),
-                                        kind: LlmStreamEventKind::Error,
-                                        delta: String::new(),
-                                        finish_reason: None,
-                                        error: Some(err_msg.clone()),
-                                    });
+                                    emit_stream_error(&req.request_id, &err_msg, &mut on_event);
                                     return Err(err_msg);
                                 }
                             }
@@ -956,36 +1189,44 @@ where
                     }
                     Some(Err(err)) => {
                         let err_msg = format!("读取 SSE 流失败：{err}");
-                        let _ = on_event(LlmStreamEvent {
-                            request_id: req.request_id.clone(),
-                            kind: LlmStreamEventKind::Error,
-                            delta: String::new(),
-                            finish_reason: None,
-                            error: Some(err_msg.clone()),
-                        });
+                        emit_stream_error(&req.request_id, &err_msg, &mut on_event);
                         return Err(err_msg);
                     }
                     None => {
                         for frame in parser.flush() {
+                            if valid_sse_frames == 0 && !raw_fallback.is_empty() {
+                                raw_fallback.clear();
+                                raw_fallback.shrink_to_fit();
+                            }
+                            valid_sse_frames += 1;
                             match interpret_sse_frame(&req.request_id, frame) {
-                                Ok(Some(ev)) => {
-                                    if ev.kind == LlmStreamEventKind::Done {
-                                        emitted_done = true;
+                                Ok(events) => {
+                                    for ev in events {
+                                        if ev.kind == LlmStreamEventKind::Done {
+                                            emitted_done = true;
+                                        }
+                                        on_event(ev)?;
                                     }
-                                    on_event(ev)?;
                                 }
-                                Ok(None) => {}
                                 Err(err_msg) => {
-                                    let _ = on_event(LlmStreamEvent {
-                                        request_id: req.request_id.clone(),
-                                        kind: LlmStreamEventKind::Error,
-                                        delta: String::new(),
-                                        finish_reason: None,
-                                        error: Some(err_msg.clone()),
-                                    });
+                                    emit_stream_error(&req.request_id, &err_msg, &mut on_event);
                                     return Err(err_msg);
                                 }
                             }
+                        }
+                        if valid_sse_frames == 0 {
+                            let payload =
+                                match parse_non_sse_completion_value(&raw_fallback, raw_fallback_overflow) {
+                                    Ok(val) => val,
+                                    Err(err_msg) => {
+                                        emit_stream_error(&req.request_id, &err_msg, &mut on_event);
+                                        return Err(err_msg);
+                                    }
+                                };
+                            for ev in interpret_completion_payload(&req.request_id, &payload) {
+                                on_event(ev)?;
+                            }
+                            return Ok(());
                         }
                         if !emitted_done {
                             on_event(LlmStreamEvent {
@@ -1179,45 +1420,40 @@ fn unsupported_tools(body: &str) -> bool {
     tool_parameter && unsupported
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AgentStreamDelta<'a> {
+    Content(&'a str),
+    Reasoning(&'a str),
+}
+
 impl StreamingChatResponse {
-    fn accept_frame(
+    fn accept_choice_payload(
         &mut self,
-        frame: ParsedSseFrame,
+        choice: &Value,
+        payload: &Value,
         limits: &StreamLimits,
-        on_delta: &mut impl FnMut(&str),
-    ) -> Result<bool, ChatStreamError> {
-        if frame.data.trim() == "[DONE]" {
-            return Ok(true);
-        }
-        let data: Value = serde_json::from_str(frame.data.trim())
-            .map_err(|_| ChatStreamError::Failed("模型返回了无效的 SSE JSON".into()))?;
-        if frame.event.as_deref() == Some("error")
-            || data.get("error").is_some_and(|v| !v.is_null())
-        {
-            return Err(ChatStreamError::Failed("模型返回了 SSE 错误".into()));
-        }
-        let choice = &data["choices"][0];
+        on_delta: &mut impl FnMut(AgentStreamDelta<'_>),
+    ) -> Result<(), ChatStreamError> {
         if let Some(reason) = choice["finish_reason"].as_str() {
             self.finish_reason = Some(reason.to_owned());
         }
         let mut decoded = self.decoded_bytes;
-        let delta = &choice["delta"];
-        if let Some(text) = delta["content"].as_str() {
+        let content_to_emit = payload["content"].as_str().filter(|text| !text.is_empty());
+        if let Some(text) = payload["content"].as_str() {
             decoded = reserve_decoded(decoded, text.len(), limits)?;
             self.content.push_str(text);
-            on_delta(text);
         }
-        if let Some(text) = delta["reasoning_content"].as_str() {
+        if let Some(text) = payload["reasoning_content"].as_str() {
             decoded = reserve_decoded(decoded, text.len(), limits)?;
             self.has_reasoning_content_field = true;
             self.reasoning_content.push_str(text);
         }
-        if let Some(text) = delta["reasoning"].as_str() {
+        if let Some(text) = payload["reasoning"].as_str() {
             decoded = reserve_decoded(decoded, text.len(), limits)?;
             self.has_reasoning_field = true;
             self.reasoning.push_str(text);
         }
-        if let Some(details) = delta["reasoning_details"].as_array() {
+        if let Some(details) = payload["reasoning_details"].as_array() {
             for detail in details {
                 let merged_added = self
                     .reasoning_details
@@ -1231,7 +1467,7 @@ impl StreamingChatResponse {
                 self.reasoning_details.push(detail.clone());
             }
         }
-        for (pos, call) in delta["tool_calls"]
+        for (pos, call) in payload["tool_calls"]
             .as_array()
             .into_iter()
             .flatten()
@@ -1284,8 +1520,49 @@ impl StreamingChatResponse {
                 pending.extra_content = Some(extra.clone());
             }
         }
+        let reasoning_to_emit = extract_reasoning_text(payload);
         self.decoded_bytes = decoded;
+        if let Some(reasoning) = reasoning_to_emit {
+            on_delta(AgentStreamDelta::Reasoning(&reasoning));
+        }
+        if let Some(content) = content_to_emit {
+            on_delta(AgentStreamDelta::Content(content));
+        }
+        Ok(())
+    }
+
+    fn accept_frame(
+        &mut self,
+        frame: ParsedSseFrame,
+        limits: &StreamLimits,
+        on_delta: &mut impl FnMut(AgentStreamDelta<'_>),
+    ) -> Result<bool, ChatStreamError> {
+        if frame.data.trim() == "[DONE]" {
+            return Ok(true);
+        }
+        let data: Value = serde_json::from_str(frame.data.trim())
+            .map_err(|_| ChatStreamError::Failed("模型返回了无效的 SSE JSON".into()))?;
+        if frame.event.as_deref() == Some("error")
+            || data.get("error").is_some_and(|v| !v.is_null())
+        {
+            return Err(ChatStreamError::Failed("模型返回了 SSE 错误".into()));
+        }
+        let choice = &data["choices"][0];
+        let delta = &choice["delta"];
+        self.accept_choice_payload(choice, delta, limits, on_delta)?;
         Ok(false)
+    }
+
+    fn accept_completion_json(
+        &mut self,
+        data: &Value,
+        limits: &StreamLimits,
+        on_delta: &mut impl FnMut(AgentStreamDelta<'_>),
+    ) -> Result<(), ChatStreamError> {
+        let choice = &data["choices"][0];
+        let empty = Value::Null;
+        let payload = extract_completion_message(choice).unwrap_or(&empty);
+        self.accept_choice_payload(choice, payload, limits, on_delta)
     }
 }
 
@@ -1293,7 +1570,7 @@ pub(crate) async fn stream_agent_chat(
     request: &LlmStreamRequest,
     body: Value,
     cancel: &CancellationToken,
-    on_delta: impl FnMut(&str),
+    on_delta: impl FnMut(AgentStreamDelta<'_>),
 ) -> Result<StreamingChatResponse, ChatStreamError> {
     stream_agent_chat_with_limits(request, body, cancel, on_delta, StreamLimits::default()).await
 }
@@ -1302,7 +1579,7 @@ async fn stream_agent_chat_with_limits(
     request: &LlmStreamRequest,
     body: Value,
     cancel: &CancellationToken,
-    mut on_delta: impl FnMut(&str),
+    mut on_delta: impl FnMut(AgentStreamDelta<'_>),
     limits: StreamLimits,
 ) -> Result<StreamingChatResponse, ChatStreamError> {
     let endpoint = normalize_chat_endpoint(&request.endpoint_url);
@@ -1346,11 +1623,36 @@ async fn stream_agent_chat_with_limits(
             status.as_u16()
         )));
     }
-    let mut bytes = response.bytes_stream();
+    let is_json = is_json_content_type(response.headers());
+    if is_json {
+        let json_limit = limits.max_wire_bytes.min(MAX_STREAM_DECODED_BYTES);
+        let body_bytes = match read_bounded_json_body(
+            response,
+            json_limit,
+            cancel,
+            "模型 JSON 响应空闲超时",
+            "读取模型 JSON 响应失败",
+        )
+        .await?
+        {
+            BodyReadOutcome::Bytes(bytes) => bytes,
+            BodyReadOutcome::Cancelled => return Err(ChatStreamError::Cancelled),
+        };
+        let payload = parse_non_sse_completion_value(&body_bytes, false)
+            .map_err(|msg| ChatStreamError::Failed(redact_secrets(&msg, &secrets)))?;
+        let mut parsed = StreamingChatResponse::default();
+        parsed.accept_completion_json(&payload, &limits, &mut on_delta)?;
+        return Ok(parsed);
+    }
 
+    let mut bytes = response.bytes_stream();
     let mut parser = SseParser::with_buffer_limit(limits.max_sse_buffer_bytes);
     let mut response = StreamingChatResponse::default();
     let mut total: usize = 0;
+    let mut valid_sse_frames: usize = 0;
+    let fallback_limit = limits.max_sse_buffer_bytes.min(limits.max_wire_bytes);
+    let mut raw_fallback = Vec::new();
+    let mut raw_fallback_overflow = false;
     loop {
         let chunk = tokio::select! {
             biased;
@@ -1362,9 +1664,19 @@ async fn stream_agent_chat_with_limits(
         };
         let Some(chunk) = chunk else {
             for frame in parser.flush() {
+                if valid_sse_frames == 0 && !raw_fallback.is_empty() {
+                    raw_fallback.clear();
+                    raw_fallback.shrink_to_fit();
+                }
+                valid_sse_frames += 1;
                 if response.accept_frame(frame, &limits, &mut on_delta)? {
                     break;
                 }
+            }
+            if valid_sse_frames == 0 {
+                let payload = parse_non_sse_completion_value(&raw_fallback, raw_fallback_overflow)
+                    .map_err(|msg| ChatStreamError::Failed(redact_secrets(&msg, &secrets)))?;
+                response.accept_completion_json(&payload, &limits, &mut on_delta)?;
             }
             return Ok(response);
         };
@@ -1373,7 +1685,20 @@ async fn stream_agent_chat_with_limits(
         if total > limits.max_wire_bytes {
             return Err(stream_size_limit_error());
         }
+        if valid_sse_frames == 0 {
+            record_raw_fallback(
+                &mut raw_fallback,
+                &mut raw_fallback_overflow,
+                &chunk,
+                fallback_limit,
+            );
+        }
         for frame in parser.push_bytes(&chunk)? {
+            if valid_sse_frames == 0 && !raw_fallback.is_empty() {
+                raw_fallback.clear();
+                raw_fallback.shrink_to_fit();
+            }
+            valid_sse_frames += 1;
             if response.accept_frame(frame, &limits, &mut on_delta)? {
                 return Ok(response);
             }
@@ -1429,27 +1754,47 @@ pub async fn test_connection(
 
     let req_id = req.request_id.clone();
     let api_key = req.api_key.clone();
-    let mut preview = String::new();
+    let mut content_preview = String::new();
+    let mut reasoning_preview = String::new();
     let result = tokio::time::timeout(
         LLM_TEST_CONNECTION_TIMEOUT,
         stream_chat_completion(req, |ev| {
-            if ev.kind == LlmStreamEventKind::Delta {
-                preview.push_str(&ev.delta);
+            match ev.kind {
+                LlmStreamEventKind::Delta => content_preview.push_str(&ev.delta),
+                LlmStreamEventKind::ReasoningDelta => reasoning_preview.push_str(&ev.delta),
+                _ => {}
             }
             Ok(())
         }),
     )
     .await;
     match result {
-        Ok(Ok(())) => LlmConnectionTestResult {
-            ok: true,
-            elapsed_ms: started.elapsed().as_millis() as u64,
-            preview: redact_key(preview.trim(), &api_key)
-                .chars()
-                .take(60)
-                .collect(),
-            error: None,
-        },
+        Ok(Ok(())) => {
+            let trimmed_content = content_preview.trim();
+            let trimmed_reasoning = reasoning_preview.trim();
+            if trimmed_content.is_empty() && trimmed_reasoning.is_empty() {
+                LlmConnectionTestResult {
+                    ok: false,
+                    elapsed_ms: started.elapsed().as_millis() as u64,
+                    preview: String::new(),
+                    error: Some(
+                        "上游未返回正文或思考内容，请检查模型配置或网关响应".to_string(),
+                    ),
+                }
+            } else {
+                let chosen = if !trimmed_content.is_empty() {
+                    trimmed_content
+                } else {
+                    trimmed_reasoning
+                };
+                LlmConnectionTestResult {
+                    ok: true,
+                    elapsed_ms: started.elapsed().as_millis() as u64,
+                    preview: redact_key(chosen, &api_key).chars().take(60).collect(),
+                    error: None,
+                }
+            }
+        }
         Ok(Err(err)) => LlmConnectionTestResult {
             ok: false,
             elapsed_ms: started.elapsed().as_millis() as u64,
@@ -1491,9 +1836,9 @@ mod unit_tests {
             "增量 UTF-8 解码不得出现 U+FFFD：{}",
             frames[0].data
         );
-        let ev = interpret_sse_frame("utf8-test", frames.remove(0))
-            .expect("解析帧失败")
-            .expect("应产出 Delta 事件");
+        let mut events = interpret_sse_frame("utf8-test", frames.remove(0)).expect("解析帧失败");
+        assert_eq!(events.len(), 1);
+        let ev = events.remove(0);
         assert_eq!(ev.delta, "世界树与桃园结义🌳");
     }
 
@@ -1515,7 +1860,10 @@ mod unit_tests {
 
     fn stream_test_request(endpoint: String) -> LlmStreamRequest {
         LlmStreamRequest {
-            request_id: "unit-stream-limit-test".into(),
+            request_id: format!(
+                "unit-stream-test-{}",
+                NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed)
+            ),
             endpoint_url: endpoint,
             api_key: "sk-unit-test-private".into(),
             model: "test-model".into(),
@@ -2032,5 +2380,373 @@ mod unit_tests {
             extract_header_value(&s_headers2, HEADER_SESSION_ID).as_deref(),
             Some(expected_ses.as_str())
         );
+    }
+
+    #[tokio::test]
+    async fn test_stream_chat_completion_emits_error_on_preflight_and_connect_failure() {
+        // Missing request_id
+        let mut req_no_id = stream_test_request("http://127.0.0.1:9/v1".into());
+        req_no_id.request_id = String::new();
+        let mut events = Vec::new();
+        let err = stream_chat_completion(req_no_id, |ev| {
+            events.push(ev);
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, LlmStreamEventKind::Error);
+        assert_eq!(events[0].error.as_deref(), Some(err.as_str()));
+
+        // Invalid HTTP header value containing secret api_key
+        let bad_key = "sk-bad-secret\r\nInjected: 1";
+        let mut req_bad_header = stream_test_request("http://127.0.0.1:9/v1".into());
+        req_bad_header.api_key = bad_key.into();
+        let mut events_header = Vec::new();
+        let err_header = stream_chat_completion(req_bad_header, |ev| {
+            events_header.push(ev);
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(events_header.len(), 1);
+        assert_eq!(events_header[0].kind, LlmStreamEventKind::Error);
+        assert!(!err_header.contains(bad_key));
+        assert_eq!(events_header[0].error.as_deref(), Some(err_header.as_str()));
+
+        // Connection failure (bind ephemeral port then drop listener)
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead_addr = listener.local_addr().unwrap();
+        drop(listener);
+        let req_dead = stream_test_request(format!("http://{dead_addr}/v1"));
+        let mut events_dead = Vec::new();
+        let err_dead = stream_chat_completion(req_dead, |ev| {
+            events_dead.push(ev);
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(events_dead.len(), 1);
+        assert_eq!(events_dead[0].kind, LlmStreamEventKind::Error);
+        assert_eq!(events_dead[0].error.as_deref(), Some(err_dead.as_str()));
+        assert!(err_dead.contains("HTTP 请求失败"));
+    }
+
+    #[test]
+    fn test_interpret_sse_frame_reasoning_priority_and_finish_reason() {
+        // Priority 1: reasoning_content wins over reasoning and reasoning_details
+        let frame1 = ParsedSseFrame {
+            event: None,
+            data: json!({
+                "choices": [{
+                    "delta": {
+                        "reasoning_content": "首要思考",
+                        "reasoning": "次级思考",
+                        "reasoning_details": [{"type": "reasoning.text", "text": "详情思考"}],
+                        "content": "正文"
+                    },
+                    "finish_reason": "stop"
+                }]
+            })
+            .to_string(),
+        };
+        let events1 = interpret_sse_frame("req-1", frame1).unwrap();
+        assert_eq!(events1.len(), 2);
+        assert_eq!(events1[0].kind, LlmStreamEventKind::ReasoningDelta);
+        assert_eq!(events1[0].delta, "首要思考");
+        assert_eq!(events1[0].finish_reason, None);
+        assert_eq!(events1[1].kind, LlmStreamEventKind::Delta);
+        assert_eq!(events1[1].delta, "正文");
+        assert_eq!(events1[1].finish_reason.as_deref(), Some("stop"));
+
+        // Priority 2: empty reasoning_content falls back to reasoning
+        let frame2 = ParsedSseFrame {
+            event: None,
+            data: json!({
+                "choices": [{
+                    "delta": {
+                        "reasoning_content": "",
+                        "reasoning": "回退思考",
+                        "reasoning_details": [{"type": "reasoning.text", "text": "详情思考"}]
+                    },
+                    "finish_reason": "length"
+                }]
+            })
+            .to_string(),
+        };
+        let events2 = interpret_sse_frame("req-2", frame2).unwrap();
+        assert_eq!(events2.len(), 2);
+        assert_eq!(events2[0].kind, LlmStreamEventKind::ReasoningDelta);
+        assert_eq!(events2[0].delta, "回退思考");
+        assert_eq!(events2[1].kind, LlmStreamEventKind::Delta);
+        assert_eq!(events2[1].delta, "");
+        assert_eq!(events2[1].finish_reason.as_deref(), Some("length"));
+
+        // Priority 3: reasoning_details concatenates only reasoning.text items
+        let frame3 = ParsedSseFrame {
+            event: None,
+            data: json!({
+                "choices": [{
+                    "delta": {
+                        "reasoning_details": [
+                            {"type": "reasoning.text", "text": "片段甲"},
+                            {"type": "reasoning.encrypted", "data": "opaque"},
+                            {"type": "reasoning.text", "text": "片段乙"}
+                        ]
+                    }
+                }]
+            })
+            .to_string(),
+        };
+        let events3 = interpret_sse_frame("req-3", frame3).unwrap();
+        assert_eq!(events3.len(), 1);
+        assert_eq!(events3[0].kind, LlmStreamEventKind::ReasoningDelta);
+        assert_eq!(events3[0].delta, "片段甲片段乙");
+    }
+
+    #[test]
+    fn test_accept_frame_emits_reasoning_with_dedup_priority_and_preserves_fields() {
+        let mut resp = StreamingChatResponse::default();
+        let mut emitted = Vec::new();
+        let frame = delta_frame(json!({
+            "reasoning_content": "优先源",
+            "reasoning": "次级源",
+            "reasoning_details": [{"type": "reasoning.text", "text": "详情源"}],
+            "content": "回复"
+        }));
+        resp.accept_frame(frame, &StreamLimits::default(), &mut |ev| match ev {
+            AgentStreamDelta::Reasoning(t) => emitted.push(("reasoning", t.to_owned())),
+            AgentStreamDelta::Content(t) => emitted.push(("content", t.to_owned())),
+        })
+        .unwrap();
+        assert_eq!(
+            emitted,
+            vec![
+                ("reasoning", "优先源".to_string()),
+                ("content", "回复".to_string())
+            ]
+        );
+        // All three fields remain faithfully collected for multi-turn replay
+        assert_eq!(resp.reasoning_content, "优先源");
+        assert_eq!(resp.reasoning, "次级源");
+        assert_eq!(resp.reasoning_details.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_non_sse_json_completion_chat_and_agent_with_reasoning_and_tool_calls() {
+        // 1. application/json for stream_chat_completion
+        let json_body = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "reasoning_content": "非流式思考",
+                    "content": "非流式正文"
+                },
+                "finish_reason": "stop"
+            }]
+        })
+        .to_string();
+        let (ep1, h1) = mock_http_response("200 OK", "application/json; charset=utf-8", json_body.clone()).await;
+        let mut events = Vec::new();
+        stream_chat_completion(stream_test_request(ep1), |ev| {
+            events.push(ev);
+            Ok(())
+        })
+        .await
+        .unwrap();
+        h1.await.unwrap();
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0].kind, LlmStreamEventKind::ReasoningDelta);
+        assert_eq!(events[0].delta, "非流式思考");
+        assert_eq!(events[1].kind, LlmStreamEventKind::Delta);
+        assert_eq!(events[1].delta, "非流式正文");
+        assert_eq!(events[1].finish_reason.as_deref(), Some("stop"));
+        assert_eq!(events[2].kind, LlmStreamEventKind::Done);
+        assert_eq!(events[2].finish_reason.as_deref(), Some("stop"));
+
+        // 2. Mislabelled Content-Type (text/plain) carrying raw JSON completion
+        let (ep2, h2) = mock_http_response("200 OK", "text/plain", json_body).await;
+        let mut events2 = Vec::new();
+        stream_chat_completion(stream_test_request(ep2), |ev| {
+            events2.push(ev);
+            Ok(())
+        })
+        .await
+        .unwrap();
+        h2.await.unwrap();
+        assert_eq!(events2.len(), 3);
+        assert_eq!(events2[0].kind, LlmStreamEventKind::ReasoningDelta);
+        assert_eq!(events2[1].delta, "非流式正文");
+        assert_eq!(events2[2].kind, LlmStreamEventKind::Done);
+
+        // 3. stream_agent_chat_with_limits with message + tool_calls (no index) + reasoning
+        let agent_json = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "reasoning": "规划工具",
+                    "content": "准备调用",
+                    "tool_calls": [{
+                        "id": "call_json_1",
+                        "type": "function",
+                        "function": {"name": "ygg_check", "arguments": "{\"scope\":\"all\"}"}
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }]
+        })
+        .to_string();
+        let (ep3, h3) = mock_http_response("200 OK", "application/json", agent_json).await;
+        let mut emitted = Vec::new();
+        let cancel = CancellationToken::new();
+        let resp = stream_agent_chat_with_limits(
+            &stream_test_request(ep3),
+            json!({}),
+            &cancel,
+            |ev| match ev {
+                AgentStreamDelta::Reasoning(t) => emitted.push(("reasoning", t.to_owned())),
+                AgentStreamDelta::Content(t) => emitted.push(("content", t.to_owned())),
+            },
+            StreamLimits::default(),
+        )
+        .await
+        .unwrap();
+        h3.await.unwrap();
+        assert_eq!(
+            emitted,
+            vec![
+                ("reasoning", "规划工具".to_string()),
+                ("content", "准备调用".to_string())
+            ]
+        );
+        assert_eq!(resp.content, "准备调用");
+        assert_eq!(resp.reasoning, "规划工具");
+        assert_eq!(resp.finish_reason.as_deref(), Some("tool_calls"));
+        assert_eq!(resp.calls.len(), 1);
+        assert_eq!(resp.calls[&0].id, "call_json_1");
+        assert_eq!(resp.calls[&0].function.name, "ygg_check");
+        assert_eq!(resp.calls[&0].function.arguments, "{\"scope\":\"all\"}");
+
+        // 4. Fallback to choices[0].delta and JSON error redaction
+        let delta_json = json!({
+            "choices": [{
+                "delta": {"content": "delta回退"},
+                "finish_reason": "stop"
+            }]
+        })
+        .to_string();
+        let (ep4, h4) = mock_http_response("200 OK", "application/json", delta_json).await;
+        let mut events4 = Vec::new();
+        stream_chat_completion(stream_test_request(ep4), |ev| {
+            events4.push(ev);
+            Ok(())
+        })
+        .await
+        .unwrap();
+        h4.await.unwrap();
+        assert_eq!(events4[0].delta, "delta回退");
+
+        let err_json = json!({"error": {"message": "bad key sk-unit-test-private"}}).to_string();
+        let (ep5, h5) = mock_http_response("200 OK", "application/json", err_json).await;
+        let mut events5 = Vec::new();
+        let err5 = stream_chat_completion(stream_test_request(ep5), |ev| {
+            events5.push(ev);
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+        h5.await.unwrap();
+        assert!(!err5.contains("sk-unit-test-private"));
+        assert_eq!(events5.last().unwrap().kind, LlmStreamEventKind::Error);
+    }
+
+    #[tokio::test]
+    async fn test_rejects_html_plaintext_empty_and_missing_choices_200_responses() {
+        let cases = [
+            ("text/html", "<html><body>Bad Gateway</body></html>"),
+            ("text/plain", "service temporarily unavailable"),
+            ("text/event-stream", ""),
+            ("application/json", "{\"ok\":true}"),
+            ("application/json", "{\"choices\":[]}"),
+        ];
+        for (content_type, body) in cases {
+            let (ep, h) = mock_http_response("200 OK", content_type, body.to_string()).await;
+            let mut events = Vec::new();
+            let err = stream_chat_completion(stream_test_request(ep), |ev| {
+                events.push(ev);
+                Ok(())
+            })
+            .await
+            .unwrap_err();
+            h.await.unwrap();
+            assert!(!err.is_empty(), "case ({content_type}, {body}) 应报错");
+            assert!(
+                events.iter().any(|e| e.kind == LlmStreamEventKind::Error),
+                "case ({content_type}, {body}) 必须发出 Error 事件：{events:?}"
+            );
+            assert!(
+                !events.iter().any(|e| e.kind == LlmStreamEventKind::Done),
+                "case ({content_type}, {body}) 不得发出静默 Done：{events:?}"
+            );
+
+            let (ep_a, h_a) = mock_http_response("200 OK", content_type, body.to_string()).await;
+            let cancel = CancellationToken::new();
+            let agent_res = stream_agent_chat_with_limits(
+                &stream_test_request(ep_a),
+                json!({}),
+                &cancel,
+                |_| {},
+                StreamLimits::default(),
+            )
+            .await;
+            h_a.await.unwrap();
+            assert!(
+                matches!(agent_res, Err(ChatStreamError::Failed(_))),
+                "agent case ({content_type}, {body}) 应失败"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_connection_rejects_empty_and_supports_reasoning_preview() {
+        // 1. Empty SSE stream ([DONE] only) -> ok: false
+        let (ep1, h1) =
+            mock_http_response("200 OK", "text/event-stream", "data: [DONE]\r\n\r\n".into()).await;
+        let res1 = test_connection(ep1, "sk-test".into(), "m1".into()).await;
+        h1.await.unwrap();
+        assert!(!res1.ok);
+        assert!(res1.error.is_some());
+
+        // 2. Reasoning-only stream -> ok: true, preview falls back to reasoning (<=60 chars)
+        let long_thought = "思考内容".repeat(25);
+        let reasoning_sse = format!(
+            "data: {}\r\n\r\ndata: [DONE]\r\n\r\n",
+            json!({"choices":[{"delta":{"reasoning_content": long_thought}}]})
+        );
+        let (ep2, h2) = mock_http_response("200 OK", "text/event-stream", reasoning_sse).await;
+        let res2 = test_connection(ep2, "sk-test".into(), "m1".into()).await;
+        h2.await.unwrap();
+        assert!(res2.ok);
+        assert_eq!(res2.preview.chars().count(), 60);
+        assert!(long_thought.starts_with(&res2.preview));
+
+        // 3. Both reasoning and content -> preview prefers content
+        let both_sse = format!(
+            "data: {}\r\n\r\ndata: [DONE]\r\n\r\n",
+            json!({"choices":[{"delta":{"reasoning_content": "内部思考", "content": "OK"}}]})
+        );
+        let (ep3, h3) = mock_http_response("200 OK", "text/event-stream", both_sse).await;
+        let res3 = test_connection(ep3, "sk-test".into(), "m1".into()).await;
+        h3.await.unwrap();
+        assert!(res3.ok);
+        assert_eq!(res3.preview, "OK");
+
+        // 4. Non-SSE JSON empty content -> ok: false
+        let empty_json = json!({"choices":[{"message":{"role":"assistant","content":""}}]}).to_string();
+        let (ep4, h4) = mock_http_response("200 OK", "application/json", empty_json).await;
+        let res4 = test_connection(ep4, "sk-test".into(), "m1".into()).await;
+        h4.await.unwrap();
+        assert!(!res4.ok);
+        assert!(res4.error.is_some());
     }
 }
