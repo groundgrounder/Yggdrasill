@@ -3335,6 +3335,7 @@ class _SettingsPageState extends State<SettingsPage> {
     AppLocalizations l10n,
     YggThemeTokens tokens,
   ) {
+    final uiLocaleScope = YggUiLocaleScope.maybeOf(context);
     final previewStyle = YggReadingTypography(
       baseFontSize: _fontSize,
       lineHeight: _lineHeight,
@@ -3348,6 +3349,33 @@ class _SettingsPageState extends State<SettingsPage> {
           Text(
             l10n.settingsSectionReading,
             style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: YggSpacing.md),
+          Text(
+            l10n.settingsLanguageLabel,
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+          const SizedBox(height: YggSpacing.sm),
+          YggSegmentedControl<String>(
+            key: const Key('settings-ui-language-segmented'),
+            value: uiLocaleScope?.localeMode ?? 'system',
+            onChanged: (String next) {
+              uiLocaleScope?.setLocaleMode(next);
+            },
+            options: <YggSegmentedOption<String>>[
+              YggSegmentedOption<String>(
+                value: 'system',
+                label: l10n.settingsLanguageSystem,
+              ),
+              YggSegmentedOption<String>(
+                value: 'en',
+                label: l10n.settingsLanguageEn,
+              ),
+              YggSegmentedOption<String>(
+                value: 'zh',
+                label: l10n.settingsLanguageZh,
+              ),
+            ],
           ),
           const SizedBox(height: YggSpacing.md),
           Text(

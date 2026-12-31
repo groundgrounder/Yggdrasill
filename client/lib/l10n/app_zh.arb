@@ -248,6 +248,10 @@
   "settingsSectionReading": "阅读",
   "settingsThemePresetLabel": "主题风格",
   "settingsThemeModeLabel": "外观模式",
+  "settingsLanguageLabel": "界面语言",
+  "settingsLanguageSystem": "跟随系统",
+  "settingsLanguageEn": "English",
+  "settingsLanguageZh": "简体中文",
   "settingsFontSizeLabel": "正文字号：{size} pt",
   "@settingsFontSizeLabel": {
     "placeholders": {
@@ -1456,6 +1460,8 @@
   "agentSkillPlaytestSummary": "离线检查已打包的角色卡，验证触发条件与基础运行状态。",
   "agentSkillCanonizeName": "导入聊天记录",
   "agentSkillCanonizeSummary": "从外部聊天记录中提取新事件与人物变化，经确认后写入设定。",
+  "agentSkillMapName": "空间地图",
+  "agentSkillMapSummary": "规划物理尺度、地点坐标与通道，测距核验并绘制对齐的静态安全 SVG 底图。",
   "agentModelUnset": "未选择模型",
   "agentModelRefreshAction": "刷新模型列表",
   "agentModelDropdownTooltip": "切换当前模型",

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' as intl;
 
+import 'app_localizations_en.dart';
 import 'app_localizations_zh.dart';
 
 // ignore_for_file: type=lint
@@ -92,7 +93,10 @@ abstract class AppLocalizations {
       ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[Locale('zh')];
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('zh'),
+  ];
 
   /// No description provided for @appTitle.
   ///
@@ -843,6 +847,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'外观模式'**
   String get settingsThemeModeLabel;
+
+  /// No description provided for @settingsLanguageLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'界面语言'**
+  String get settingsLanguageLabel;
+
+  /// No description provided for @settingsLanguageSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随系统'**
+  String get settingsLanguageSystem;
+
+  /// No description provided for @settingsLanguageEn.
+  ///
+  /// In zh, this message translates to:
+  /// **'English'**
+  String get settingsLanguageEn;
+
+  /// No description provided for @settingsLanguageZh.
+  ///
+  /// In zh, this message translates to:
+  /// **'简体中文'**
+  String get settingsLanguageZh;
 
   /// No description provided for @settingsFontSizeLabel.
   ///
@@ -4743,6 +4771,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'从外部聊天记录中提取新事件与人物变化，经确认后写入设定。'**
   String get agentSkillCanonizeSummary;
+
+  /// No description provided for @agentSkillMapName.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间地图'**
+  String get agentSkillMapName;
+
+  /// No description provided for @agentSkillMapSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'规划物理尺度、地点坐标与通道，测距核验并绘制对齐的静态安全 SVG 底图。'**
+  String get agentSkillMapSummary;
 
   /// No description provided for @agentModelUnset.
   ///
@@ -8811,7 +8851,7 @@ class _AppLocalizationsDelegate
 
   @override
   bool isSupported(Locale locale) =>
-      <String>['zh'].contains(locale.languageCode);
+      <String>['en', 'zh'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -8820,6 +8860,8 @@ class _AppLocalizationsDelegate
 AppLocalizations lookupAppLocalizations(Locale locale) {
   // Lookup logic when only language code is specified.
   switch (locale.languageCode) {
+    case 'en':
+      return AppLocalizationsEn();
     case 'zh':
       return AppLocalizationsZh();
   }

@@ -716,6 +716,8 @@ String localizedSkillDisplayName(
       return l10n.agentSkillPlaytestName;
     case 'ygg-canonize':
       return l10n.agentSkillCanonizeName;
+    case 'ygg-map':
+      return l10n.agentSkillMapName;
     default:
       return fallback ?? skillId;
   }
@@ -765,6 +767,8 @@ String localizedSkillDisplayName(
       return (name, l10n.agentSkillPlaytestSummary);
     case 'ygg-canonize':
       return (name, l10n.agentSkillCanonizeSummary);
+    case 'ygg-map':
+      return (name, l10n.agentSkillMapSummary);
     default:
       return (name, skill.summary);
   }

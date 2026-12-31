@@ -416,6 +416,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsThemeModeLabel => '外观模式';
 
   @override
+  String get settingsLanguageLabel => '界面语言';
+
+  @override
+  String get settingsLanguageSystem => '跟随系统';
+
+  @override
+  String get settingsLanguageEn => 'English';
+
+  @override
+  String get settingsLanguageZh => '简体中文';
+
+  @override
   String settingsFontSizeLabel(String size) {
     return '正文字号：$size pt';
   }
@@ -2514,6 +2526,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentSkillCanonizeSummary => '从外部聊天记录中提取新事件与人物变化，经确认后写入设定。';
+
+  @override
+  String get agentSkillMapName => '空间地图';
+
+  @override
+  String get agentSkillMapSummary => '规划物理尺度、地点坐标与通道，测距核验并绘制对齐的静态安全 SVG 底图。';
 
   @override
   String get agentModelUnset => '未选择模型';
