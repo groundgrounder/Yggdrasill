@@ -350,15 +350,15 @@ void main() {
       expect((inspect['summary']['errorCount'] as num).toInt(), 0);
 
       final faceText =
-          (initMap['files'] as Map<String, dynamic>)['卡面.yaml'] as String;
+          (initMap['files'] as Map<String, dynamic>)['card.yaml'] as String;
       final parsedFormRaw = await gateway.ideParseEntityForm(
-        filePath: '卡面.yaml',
+        filePath: 'card.yaml',
         content: faceText,
       );
       final parsedForm = jsonDecode(parsedFormRaw) as Map<String, dynamic>;
       expect(parsedForm['ok'], isTrue);
       final serRaw = await gateway.ideSerializeEntityForm(
-        filePath: '卡面.yaml',
+        filePath: 'card.yaml',
         formJson: parsedFormRaw,
       );
       final ser = jsonDecode(serRaw) as Map<String, dynamic>;
@@ -628,7 +628,7 @@ void main() {
       final initMap = jsonDecode(initRaw) as Map<String, dynamic>;
       expect(initMap['ok'], isTrue);
       expect(initMap['title'], '潮汐灯塔镇');
-      final faceYaml = await File('$localDir/卡面.yaml').readAsString();
+      final faceYaml = await File('$localDir/card.yaml').readAsString();
       expect(faceYaml, contains('林墨'));
       expect(faceYaml, contains('木栈道尽头的铜灯次第亮起'));
     },
@@ -868,9 +868,9 @@ void main() {
           (dynamic k, dynamic v) => MapEntry(k.toString(), v.toString()),
         ),
       );
-      files['世界书/地点/青石街/青石街.txt'] =
-          '地点ID: 青石街\n类型: 区域\n概况: 雨后反光的青石长街。\n通道:\n  - 目标: 钟楼\n    地形: 公路\n    双向: true\n';
-      files['世界书/地点/钟楼/钟楼.txt'] = '地点ID: 钟楼\n类型: 区域\n概况: 俯瞰全城的石砌钟楼。\n';
+      files['worldbook/locations/青石街/青石街.txt'] =
+          'id: 青石街\ntype: region\nsummary: 雨后反光的青石长街。\nchannels:\n  - target: 钟楼\n    terrain: 公路\n    bidirectional: true\n';
+      files['worldbook/locations/钟楼/钟楼.txt'] = 'id: 钟楼\ntype: region\nsummary: 俯瞰全城的石砌钟楼。\n';
 
       // 1. 初始化 modern 空间预设
       final cfgRaw = await gateway.ideUpdateLocationSpatial(
@@ -882,7 +882,7 @@ void main() {
       );
       final cfgMap = jsonDecode(cfgRaw) as Map<String, dynamic>;
       expect(cfgMap['ok'], isTrue);
-      expect(cfgMap['file'], '世界书/设定/空间.yaml');
+      expect(cfgMap['file'], 'worldbook/settings/space.yaml');
       files[cfgMap['file'] as String] = cfgMap['content'] as String;
 
       // 2. 分别写入两地坐标
@@ -965,10 +965,10 @@ void main() {
           (dynamic k, dynamic v) => MapEntry(k.toString(), v.toString()),
         ),
       );
-      files['世界书/地点/青石街/青石街.txt'] =
-          '地点ID: 青石街\n类型: 区域\n概况: 雨后反光的青石长街。\n坐标: [0米, 0米]\n';
-      files['世界书/地点/钟楼/钟楼.txt'] =
-          '地点ID: 钟楼\n类型: 区域\n概况: 俯瞰全城的石砌钟楼。\n坐标: [1500米, 2000米]\n';
+      files['worldbook/locations/青石街/青石街.txt'] =
+          'id: 青石街\ntype: region\nsummary: 雨后反光的青石长街。\ncoords: [0米, 0米]\n';
+      files['worldbook/locations/钟楼/钟楼.txt'] =
+          'id: 钟楼\ntype: region\nsummary: 俯瞰全城的石砌钟楼。\ncoords: [1500米, 2000米]\n';
       final cfgRaw = await gateway.ideUpdateLocationSpatial(
         filesJson: jsonEncode(files),
         payloadJson: jsonEncode(<String, Object?>{
@@ -985,7 +985,7 @@ void main() {
       final importSvgRaw = await gateway.workspaceImportBasemap(
         rootPath: projDir,
         bytes: Uint8List.fromList(utf8.encode(safeSvg)),
-        targetRelPath: '地图/world.svg',
+        targetRelPath: 'maps/world.svg',
       );
       final importSvg = jsonDecode(importSvgRaw) as Map<String, dynamic>;
       expect(importSvg['ok'], isTrue);
@@ -1003,7 +1003,7 @@ void main() {
       final importPngRaw = await gateway.workspaceImportBasemap(
         rootPath: projDir,
         bytes: validPng,
-        targetRelPath: '地图/terrain.png',
+        targetRelPath: 'maps/terrain.png',
       );
       final importPng = jsonDecode(importPngRaw) as Map<String, dynamic>;
       expect(importPng['ok'], isTrue);
@@ -1011,7 +1011,7 @@ void main() {
 
       final readPng = await gateway.workspaceReadBinaryFile(
         rootPath: projDir,
-        relPath: '地图/terrain.png',
+        relPath: 'maps/terrain.png',
       );
       expect(readPng, orderedEquals(validPng));
 
@@ -1019,7 +1019,7 @@ void main() {
         gateway.workspaceImportBasemap(
           rootPath: projDir,
           bytes: Uint8List.fromList(utf8.encode('<svg><script>alert(1)</script></svg>')),
-          targetRelPath: '地图/evil.svg',
+          targetRelPath: 'maps/evil.svg',
         ),
         throwsA(anything),
       );
@@ -1039,7 +1039,7 @@ void main() {
       expect(invalidSvgRes['ok'], isFalse);
 
       // 3. ideMapBasemapCanvas
-      files['地图/world.svg'] = safeSvg;
+      files['maps/world.svg'] = safeSvg;
       final canvasRaw = await gateway.ideMapBasemapCanvas(
         filesJson: jsonEncode(files),
         optionsJson: jsonEncode(<String, Object?>{'width': 1000, 'height': 800}),
@@ -1175,7 +1175,7 @@ void main() {
           body: '少用虚指模糊词。',
         );
         final saved = jsonDecode(savedRaw) as Map<String, dynamic>;
-        expect(saved['savedPath'], '规范/文本规范/简笔.md');
+        expect(saved['savedPath'], 'guidelines/rules/简笔.md');
 
         final cfgRaw = await gateway.normsUpdateProjectConfig(
           appDataDir: tmp.path,
@@ -1207,7 +1207,7 @@ void main() {
           stylePreset: '古风古典',
         );
         final novelMap = jsonDecode(novelRaw) as Map<String, dynamic>;
-        expect(novelMap['manifest']['text_norms'], '内置默认');
+        expect(novelMap['manifest']['text_norms'], 'builtin');
         expect(novelMap['manifest']['style_preset'], '古风古典');
 
         final delRaw = await gateway.normsDeletePreset(

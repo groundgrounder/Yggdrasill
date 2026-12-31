@@ -637,7 +637,15 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       return;
     }
 
-    final projectPath = YggIdeSchema.mapRelToProjectPath(basemap.file);
+    final mapsDir = YggIdeSchema.activeMapsDirForWrite(
+      widget.filesProvider().keys.followedBy(
+        widget.workspaceNodes.map((n) => n.path),
+      ),
+    );
+    final projectPath = YggIdeSchema.mapRelToProjectPath(
+      basemap.file,
+      mapsDir: mapsDir,
+    );
     if (YggIdeSchema.isSvgPath(basemap.file)) {
       final inlineSvg = widget.filesProvider()[projectPath];
       if (inlineSvg != null) {
@@ -814,7 +822,15 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       }
     }
 
-    final projectPath = YggIdeSchema.mapRelToProjectPath(mapFile);
+    final mapsDir = YggIdeSchema.activeMapsDirForWrite(
+      widget.filesProvider().keys.followedBy(
+        widget.workspaceNodes.map((n) => n.path),
+      ),
+    );
+    final projectPath = YggIdeSchema.mapRelToProjectPath(
+      mapFile,
+      mapsDir: mapsDir,
+    );
     if (YggIdeSchema.isSvgPath(mapFile)) {
       var source = widget.filesProvider()[projectPath];
       if (source == null &&
@@ -1057,8 +1073,14 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       final normalized = sourcePath.trim().replaceAll('\\', '/');
       final rawName = normalized.split('/').last.trim();
       final safeName = rawName.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_');
+      final mapsDir = YggIdeSchema.activeMapsDirForWrite(
+        widget.filesProvider().keys.followedBy(
+          widget.workspaceNodes.map((n) => n.path),
+        ),
+      );
       final targetRelPath = YggIdeSchema.mapRelToProjectPath(
         safeName.isEmpty ? 'basemap.png' : safeName,
+        mapsDir: mapsDir,
       );
       final raw = await widget.gateway.workspaceImportBasemap(
         rootPath: rootPath,
@@ -1953,7 +1975,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     final files = Map<String, String>.from(widget.filesProvider());
     final hasConfig =
         widget.worldMap.hasSpatialConfig ||
-        files.containsKey(YggIdeSchema.fileSpatialDecl);
+        YggIdeSchema.hasSpatialDecl(files);
     final relZ = _effectiveRelZ(node);
 
     final prevLockedLayout = _lockedLayout;
@@ -2008,8 +2030,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           if (initMap['ok'] != true) {
             throw StateError((initMap['error'] ?? '').toString());
           }
-          final cfgFile = (initMap['file'] ?? YggIdeSchema.fileSpatialDecl)
-              .toString();
+          final cfgFile =
+              (initMap['file'] ?? YggIdeSchema.activeSpatialDeclPath(files))
+                  .toString();
           final cfgContent = (initMap['content'] ?? '').toString();
           files[cfgFile] = cfgContent;
           filesToSave[cfgFile] = cfgContent;
@@ -2122,7 +2145,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     final files = Map<String, String>.from(widget.filesProvider());
     final hasConfig =
         widget.worldMap.hasSpatialConfig ||
-        files.containsKey(YggIdeSchema.fileSpatialDecl);
+        YggIdeSchema.hasSpatialDecl(files);
 
     final prevLockedLayout = _lockedLayout;
     final prevFrozen = Map<String, Offset>.from(_frozenUnpositionedCoords);
@@ -2170,8 +2193,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
             });
             return;
           }
-          final cfgFile = (initMap['file'] ?? YggIdeSchema.fileSpatialDecl)
-              .toString();
+          final cfgFile =
+              (initMap['file'] ?? YggIdeSchema.activeSpatialDeclPath(files))
+                  .toString();
           final cfgContent = (initMap['content'] ?? '').toString();
           files[cfgFile] = cfgContent;
           filesToSave[cfgFile] = cfgContent;

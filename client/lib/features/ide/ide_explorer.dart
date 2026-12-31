@@ -57,6 +57,7 @@ class _IdeExplorerState extends State<IdeExplorer> {
     super.didUpdateWidget(oldWidget);
     if (widget.revealSourcesRevision != oldWidget.revealSourcesRevision) {
       _expandedDirs.add(YggIdeSchema.dirSourceMaterials);
+      _expandedDirs.add(YggIdeSchema.dirSourceMaterialsZh);
     }
   }
 
@@ -484,7 +485,25 @@ class _IdeExplorerState extends State<IdeExplorer> {
       emit(tree, 0);
     }
 
-    addDirTree(YggIdeSchema.dirWorldbook, l10n.ideExplorerSectionWorldbook);
+    void addBilingualDirTree(
+      String enPrefix,
+      String zhPrefix,
+      String sectionLabel,
+    ) {
+      final hasEn = files.any((n) => n.path.startsWith('$enPrefix/'));
+      final hasZh = files.any((n) => n.path.startsWith('$zhPrefix/'));
+      if (hasEn) {
+        addDirTree(enPrefix, sectionLabel);
+      } else if (hasZh) {
+        addDirTree(zhPrefix, sectionLabel);
+      }
+    }
+
+    addBilingualDirTree(
+      YggIdeSchema.dirWorldbook,
+      YggIdeSchema.dirWorldbookZh,
+      l10n.ideExplorerSectionWorldbook,
+    );
 
     final topSingles = files
         .where((n) => YggIdeSchema.isTopConfigFile(n.path))
@@ -496,16 +515,34 @@ class _IdeExplorerState extends State<IdeExplorer> {
       }
     }
 
-    addDirTree(YggIdeSchema.dirAppearance, l10n.ideExplorerSectionAppearance);
-    addDirTree(YggIdeSchema.dirMaps, l10n.ideExplorerSectionMaps);
-    addDirTree(kNormsDirName, l10n.ideExplorerSectionNorms);
-    addDirTree(YggIdeSchema.dirNovel, l10n.ideExplorerSectionNovel);
-    addDirTree(
+    addBilingualDirTree(
+      YggIdeSchema.dirAppearance,
+      YggIdeSchema.dirAppearanceZh,
+      l10n.ideExplorerSectionAppearance,
+    );
+    addBilingualDirTree(
+      YggIdeSchema.dirMaps,
+      YggIdeSchema.dirMapsZh,
+      l10n.ideExplorerSectionMaps,
+    );
+    addBilingualDirTree(
+      kNormsDirNameEn,
+      kNormsDirName,
+      l10n.ideExplorerSectionNorms,
+    );
+    addBilingualDirTree(
+      YggIdeSchema.dirNovel,
+      YggIdeSchema.dirNovelZh,
+      l10n.ideExplorerSectionNovel,
+    );
+    addBilingualDirTree(
       YggIdeSchema.dirAuthorNotes,
+      YggIdeSchema.dirAuthorNotesZh,
       l10n.ideExplorerSectionAuthorNotes,
     );
-    addDirTree(
+    addBilingualDirTree(
       YggIdeSchema.dirSourceMaterials,
+      YggIdeSchema.dirSourceMaterialsZh,
       l10n.ideExplorerSectionSourceMaterials,
     );
 

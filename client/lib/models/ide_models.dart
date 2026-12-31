@@ -4,19 +4,35 @@ import '../bridge/ygg_bridge.dart';
 
 /// 规范协议键名与标准受管路径常量（收口于模型层，确保 UI 源码零非注释硬编码中文）。
 abstract final class YggIdeSchema {
-  static const String dirWorldbook = '世界书';
-  static const String dirAppearance = '外观';
-  static const String dirNovel = '小说';
-  static const String dirMaps = '地图';
-  static const String dirAuthorNotes = '作者资料';
-  static const String dirSourceMaterials = '来源资料';
-  static const String fileCardFace = '卡面.yaml';
+  static const String dirWorldbook = 'worldbook';
+  static const String dirAppearance = 'appearance';
+  static const String dirNovel = 'novel';
+  static const String dirMaps = 'maps';
+  static const String dirGuidelines = 'guidelines';
+  static const String dirAuthorNotes = 'author';
+  static const String dirSourceMaterials = 'reference';
+  static const String fileCardFace = 'card.yaml';
   static const String fileConfig = 'yggdrasill.yaml';
   static const String fileAgentsInstructions = 'AGENTS.md';
-  static const String fileLibrariesDecl = '世界书/设定/条目库.yaml';
-  static const String fileSpatialDecl = '世界书/设定/空间.yaml';
-  static const String suffixEventFile = '/事件.txt';
-  static const String defaultLibraryLocation = '地点';
+  static const String fileLibrariesDecl = 'worldbook/settings/libraries.yaml';
+  static const String fileSpatialDecl = 'worldbook/settings/space.yaml';
+  static const String suffixEventFile = '/event.txt';
+  static const String defaultLibraryLocation = 'locations';
+
+  // Legacy Chinese disk schema aliases (read/display compatibility)
+  static const String dirWorldbookZh = '世界书';
+  static const String dirAppearanceZh = '外观';
+  static const String dirNovelZh = '小说';
+  static const String dirMapsZh = '地图';
+  static const String dirGuidelinesZh = '规范';
+  static const String dirAuthorNotesZh = '作者资料';
+  static const String dirSourceMaterialsZh = '来源资料';
+  static const String fileCardFaceZh = '卡面.yaml';
+  static const String fileLibrariesDeclZh = '世界书/设定/条目库.yaml';
+  static const String fileSpatialDeclZh = '世界书/设定/空间.yaml';
+  static const String suffixEventFileZh = '/事件.txt';
+  static const String defaultLibraryLocationZh = '地点';
+
   static const String migrateTotalGroupsKey = '总角色组';
   static const String spaceWorldId = '__world__';
   static const String spatialSliceChainKey = '当前位置链';
@@ -25,6 +41,17 @@ abstract final class YggIdeSchema {
   static const String spatialSliceCharactersKey = '角色分布';
 
   static const Set<String> defaultExpandedDirs = <String>{
+    'worldbook',
+    'worldbook/settings',
+    'worldbook/history',
+    'worldbook/history/events',
+    'worldbook/characters',
+    'appearance',
+    'novel',
+    'maps',
+    'guidelines',
+    'author',
+    'reference',
     '世界书',
     '世界书/设定',
     '世界书/历史',
@@ -33,6 +60,7 @@ abstract final class YggIdeSchema {
     '外观',
     '小说',
     '地图',
+    '规范',
     '作者资料',
     '来源资料',
   };
@@ -55,18 +83,96 @@ abstract final class YggIdeSchema {
   static const String kindOpeningPlan = 'opening_plan';
   static const String kindFace = 'face';
 
+  static bool isCardFaceFile(String path) =>
+      path == fileCardFace || path == fileCardFaceZh;
+
   static bool isTopConfigFile(String path) =>
-      path == fileCardFace ||
+      isCardFaceFile(path) ||
       path == fileConfig ||
       path == fileAgentsInstructions;
 
-  static bool isMapDirPath(String path) => path.startsWith('$dirMaps/');
+  static bool isWorldbookPath(String path) =>
+      path.startsWith('$dirWorldbook/') || path.startsWith('$dirWorldbookZh/');
+
+  static bool isAppearancePath(String path) =>
+      path.startsWith('$dirAppearance/') || path.startsWith('$dirAppearanceZh/');
+
+  static bool isNovelPath(String path) =>
+      path.startsWith('$dirNovel/') || path.startsWith('$dirNovelZh/');
+
+  static bool isGuidelinesPath(String path) =>
+      path.startsWith('$dirGuidelines/') || path.startsWith('$dirGuidelinesZh/');
+
+  static bool isMapDirPath(String path) =>
+      path.startsWith('$dirMaps/') || path.startsWith('$dirMapsZh/');
 
   static bool isAuthorNotePath(String path) =>
-      path.startsWith('$dirAuthorNotes/');
+      path.startsWith('$dirAuthorNotes/') ||
+      path.startsWith('$dirAuthorNotesZh/');
 
   static bool isSourceMaterialPath(String path) =>
-      path.startsWith('$dirSourceMaterials/');
+      path.startsWith('$dirSourceMaterials/') ||
+      path.startsWith('$dirSourceMaterialsZh/');
+
+  static bool isEventFilePath(String path) =>
+      path.endsWith(suffixEventFile) || path.endsWith(suffixEventFileZh);
+
+  static bool hasSpatialDecl(Map<String, String> files) =>
+      files.containsKey(fileSpatialDecl) ||
+      files.containsKey(fileSpatialDeclZh);
+
+  static String activeSpatialDeclPath(Map<String, String> files) =>
+      files.containsKey(fileSpatialDeclZh) && !files.containsKey(fileSpatialDecl)
+          ? fileSpatialDeclZh
+          : fileSpatialDecl;
+
+  static String? activeLibrariesDeclPath(Map<String, String> files) {
+    if (files.containsKey(fileLibrariesDecl)) return fileLibrariesDecl;
+    if (files.containsKey(fileLibrariesDeclZh)) return fileLibrariesDeclZh;
+    return null;
+  }
+
+  static bool isLegacyZhProjectPaths(Iterable<String> paths) {
+    bool hasEn = false;
+    bool hasZh = false;
+    for (final p in paths) {
+      if (isWorldbookPath(p)) {
+        if (p.startsWith('$dirWorldbook/')) hasEn = true;
+        if (p.startsWith('$dirWorldbookZh/')) hasZh = true;
+      } else if (isCardFaceFile(p)) {
+        if (p == fileCardFace) hasEn = true;
+        if (p == fileCardFaceZh) hasZh = true;
+      } else if (isNovelPath(p)) {
+        if (p.startsWith('$dirNovel/')) hasEn = true;
+        if (p.startsWith('$dirNovelZh/')) hasZh = true;
+      } else if (isGuidelinesPath(p)) {
+        if (p.startsWith('$dirGuidelines/')) hasEn = true;
+        if (p.startsWith('$dirGuidelinesZh/')) hasZh = true;
+      } else if (isMapDirPath(p)) {
+        if (p.startsWith('$dirMaps/')) hasEn = true;
+        if (p.startsWith('$dirMapsZh/')) hasZh = true;
+      }
+    }
+    return hasZh && !hasEn;
+  }
+
+  static String activeTopDirForWrite(
+    Iterable<String> paths,
+    String enDir,
+    String zhDir,
+  ) {
+    final hasEn = paths.any((p) => p == enDir || p.startsWith('$enDir/'));
+    final hasZh = paths.any((p) => p == zhDir || p.startsWith('$zhDir/'));
+    if (hasEn && !hasZh) return enDir;
+    if (hasZh && !hasEn) return zhDir;
+    return isLegacyZhProjectPaths(paths) ? zhDir : enDir;
+  }
+
+  static String activeMapsDirForWrite(Iterable<String> paths) =>
+      activeTopDirForWrite(paths, dirMaps, dirMapsZh);
+
+  static String activeSourceMaterialsDirForWrite(Iterable<String> paths) =>
+      activeTopDirForWrite(paths, dirSourceMaterials, dirSourceMaterialsZh);
 
   static bool isSvgPath(String path) => path.toLowerCase().endsWith('.svg');
 
@@ -81,16 +187,21 @@ abstract final class YggIdeSchema {
   static bool isBasemapAssetPath(String path) =>
       isSvgPath(path) || isBasemapBitmapPath(path);
 
-  static String mapRelToProjectPath(String mapFile) {
+  static String mapRelToProjectPath(String mapFile, {String? mapsDir}) {
     final clean = mapFile.trim();
-    if (clean.startsWith('$dirMaps/')) return clean;
-    return '$dirMaps/$clean';
+    if (clean.startsWith('$dirMaps/') || clean.startsWith('$dirMapsZh/')) {
+      return clean;
+    }
+    final dir = (mapsDir != null && mapsDir.isNotEmpty) ? mapsDir : dirMaps;
+    return '$dir/$clean';
   }
 
   static String projectPathToMapRel(String projectPath) {
     final clean = projectPath.trim();
-    const prefix = '$dirMaps/';
-    if (clean.startsWith(prefix)) return clean.substring(prefix.length);
+    const prefixEn = '$dirMaps/';
+    const prefixZh = '$dirMapsZh/';
+    if (clean.startsWith(prefixEn)) return clean.substring(prefixEn.length);
+    if (clean.startsWith(prefixZh)) return clean.substring(prefixZh.length);
     return clean;
   }
 
@@ -117,27 +228,35 @@ abstract final class YggIdeSchema {
   static ({String? type, String? library}) inferCompletionPreference(
     String keyName,
   ) {
-    if (keyName.contains('角色') || keyName.contains('参与者')) {
+    final lower = keyName.toLowerCase();
+    if (keyName.contains('角色') ||
+        keyName.contains('参与者') ||
+        lower.contains('character') ||
+        lower.contains('participant') ||
+        lower == 'pov' ||
+        lower == 'cast') {
       return (type: typeGroup, library: null);
     }
     if (keyName.contains('地点') ||
         keyName.contains('所在') ||
-        keyName.contains('地标')) {
+        keyName.contains('地标') ||
+        lower.contains('location') ||
+        lower.contains('landmark')) {
       return (type: typeEntry, library: '地点');
     }
-    if (keyName.contains('事件串')) {
+    if (keyName.contains('事件串') || lower.contains('arc')) {
       return (type: typeChain, library: null);
     }
-    if (keyName.contains('事件')) {
+    if (keyName.contains('事件') || lower.contains('event')) {
       return (type: typeEvent, library: null);
     }
-    if (keyName.contains('世界线')) {
+    if (keyName.contains('世界线') || lower.contains('worldline')) {
       return (type: typeWorldline, library: null);
     }
-    if (keyName.contains('档案')) {
+    if (keyName.contains('档案') || lower.contains('profile')) {
       return (type: typeProfile, library: null);
     }
-    if (keyName.contains('装备')) {
+    if (keyName.contains('装备') || lower.contains('equipment')) {
       return (type: typeEntry, library: '装备');
     }
     return (type: null, library: null);

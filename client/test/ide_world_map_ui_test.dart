@@ -4134,7 +4134,7 @@ void main() {
     final lighthouseFile = files.keys.single;
     final savedLighthouseContent = files[lighthouseFile];
     expect(savedOffsets.keys.single, '灯塔');
-    expect(files, isNot(contains(YggIdeSchema.fileSpatialDecl)));
+    expect(files, isNot(contains(YggIdeSchema.fileSpatialDeclZh)));
 
     if (presetEntry.currentValue == '拖拽') {
       final second = await moveNode(tester, '码头区');
@@ -4150,7 +4150,7 @@ void main() {
     await tester.tap(find.byKey(const Key('ide-map-init-confirm-btn')));
     await tester.pumpAndSettle();
 
-    expect(files, contains(YggIdeSchema.fileSpatialDecl));
+    expect(files, contains(YggIdeSchema.fileSpatialDeclZh));
     expect(savedOffsets, contains('码头区'));
     expect(files[lighthouseFile], savedLighthouseContent);
     expect(

@@ -256,7 +256,7 @@ class NovelChapterMetaModel {
     final id = (map['id'] ?? '').toString();
     return NovelChapterMetaModel(
       id: id,
-      filePath: (map['file_path'] ?? (id.isEmpty ? '' : '小说/$id')).toString(),
+      filePath: (map['file_path'] ?? (id.isEmpty ? '' : 'novel/$id')).toString(),
       title: (map['title'] ?? '').toString(),
       branchId: (map['branch_id'] ?? 'main').toString(),
       volumeTitle: (map['volume_title'] ?? '').toString(),

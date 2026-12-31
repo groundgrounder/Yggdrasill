@@ -4,7 +4,9 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 /// 创作规范预设分类枚举（与 `core/norms.mjs` 保持严格一致）。
+const String kNormsDirNameEn = 'guidelines';
 const String kNormsDirName = '规范';
+const List<String> kNormsDirNames = <String>[kNormsDirNameEn, kNormsDirName];
 const String kNormsCategoryText = '文本规范';
 const String kNormsCategoryStyle = '文风';
 const String kNormsCategoryNarrator = '旁白';
@@ -200,8 +202,12 @@ class NormsProjectConfigModel {
 
   factory NormsProjectConfigModel.fromJson(Map<String, dynamic>? json) {
     if (json == null) return const NormsProjectConfigModel();
-    final tn = (json['文本规范'] ?? kNormsOff).toString().trim();
-    final sp = (json['文风'] ?? kNormsStyleUnset).toString().trim();
+    final tn = (json['文本规范'] ?? json['writing_rules'] ?? kNormsOff)
+        .toString()
+        .trim();
+    final sp = (json['文风'] ?? json['style'] ?? kNormsStyleUnset)
+        .toString()
+        .trim();
     return NormsProjectConfigModel(
       textNorms: tn.isEmpty ? kNormsOff : tn,
       stylePreset: sp.isEmpty ? kNormsStyleUnset : sp,

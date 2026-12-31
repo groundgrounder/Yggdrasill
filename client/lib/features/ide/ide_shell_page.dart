@@ -1175,10 +1175,13 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
   String? _pickDefaultInitialFile() {
     for (final k in _allFiles.keys) {
-      if (k.endsWith(YggIdeSchema.suffixEventFile)) return k;
+      if (YggIdeSchema.isEventFilePath(k)) return k;
     }
     if (_allFiles.containsKey(YggIdeSchema.fileCardFace)) {
       return YggIdeSchema.fileCardFace;
+    }
+    if (_allFiles.containsKey(YggIdeSchema.fileCardFaceZh)) {
+      return YggIdeSchema.fileCardFaceZh;
     }
     for (final k in _allFiles.keys) {
       if (!YggIdeSchema.isAuthorNotePath(k) &&
@@ -1381,10 +1384,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
     final l10n = AppLocalizations.of(context)!;
     final epoch = _workspaceEpoch;
     try {
+      final libDeclPath = YggIdeSchema.activeLibrariesDeclPath(_allFiles);
       final singleMap = <String, String>{
-        if (_allFiles.containsKey(YggIdeSchema.fileLibrariesDecl))
-          YggIdeSchema.fileLibrariesDecl:
-              _allFiles[YggIdeSchema.fileLibrariesDecl]!,
+        ?libDeclPath: ?_allFiles[libDeclPath],
         buf.path: buf.controller.text,
       };
       final raw = await widget.gateway.ideFormatWorldbook(
@@ -1899,8 +1901,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
     final epoch = _workspaceEpoch;
     try {
+      final sourceDir = YggIdeSchema.activeSourceMaterialsDirForWrite(
+        _allFiles.keys.followedBy(_nodes.map((n) => n.path)),
+      );
       final destDirPath =
-          '${snap.rootPath}${Platform.pathSeparator}${YggIdeSchema.dirSourceMaterials}';
+          '${snap.rootPath}${Platform.pathSeparator}$sourceDir';
       final destDirType = FileSystemEntity.typeSync(
         destDirPath,
         followLinks: false,
