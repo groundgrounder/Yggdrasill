@@ -88,11 +88,13 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
     }
   }
 
-  String _followStylePresetLabel(AppLocalizations l10n) {
+  String _followStylePresetLabel(AppLocalizations l10n, Locale locale) {
     final overview = _normsOverview;
     if (overview == null) return l10n.normsBindingFollow;
     final raw = overview.config.stylePreset;
-    final current = raw == kNormsStyleUnset ? l10n.normsBindingUnset : raw;
+    final current = raw == kNormsStyleUnset
+        ? l10n.normsBindingUnset
+        : localizedPresetLabel(overview, kNormsCategoryStyle, raw, locale);
     return l10n.normsBindingFollowWithCurrent(current);
   }
 
@@ -436,10 +438,18 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                               value: val,
                               child: Text(
                                 val == kNormsFollowProject
-                                    ? _followStylePresetLabel(l10n)
+                                    ? _followStylePresetLabel(
+                                        l10n,
+                                        Localizations.localeOf(ctx),
+                                      )
                                     : (val == kNormsStyleUnset
                                           ? l10n.playPrefsStyleModeOff
-                                          : val),
+                                          : localizedPresetLabel(
+                                              _normsOverview,
+                                              kNormsCategoryStyle,
+                                              val,
+                                              Localizations.localeOf(ctx),
+                                            )),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),

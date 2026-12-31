@@ -3251,7 +3251,12 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ? l10n.normsBindingOff
                                 : (val == kNormsBuiltin
                                       ? l10n.normsBindingBuiltin
-                                      : val),
+                                      : localizedPresetLabel(
+                                          overview,
+                                          kNormsCategoryText,
+                                          val,
+                                          Localizations.localeOf(context),
+                                        )),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -3299,7 +3304,12 @@ class _SettingsPageState extends State<SettingsPage> {
                           child: Text(
                             val == kNormsStyleUnset
                                 ? l10n.normsBindingUnset
-                                : val,
+                                : localizedPresetLabel(
+                                    overview,
+                                    kNormsCategoryStyle,
+                                    val,
+                                    Localizations.localeOf(context),
+                                  ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),

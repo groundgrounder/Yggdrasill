@@ -174,16 +174,17 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
     _isNew = true;
     _originalName = null;
     if (fromPreset != null) {
+      final locale = Localizations.localeOf(context);
       _nameCtrl.text = '';
-      _titleCtrl.text = fromPreset.displayTitle;
-      _summaryCtrl.text = fromPreset.summary;
+      _titleCtrl.text = fromPreset.localizedTitle(locale);
+      _summaryCtrl.text = fromPreset.localizedSummary(locale);
       _povCtrl.text = fromPreset.pov;
       _lengthCtrl.text = fromPreset.length;
-      _narratorNameCtrl.text = fromPreset.narratorName;
-      _narratorRoleCtrl.text = fromPreset.narratorRole;
-      _narratorTraitsCtrl.text = fromPreset.narratorTraits;
-      _narratorVoiceCtrl.text = fromPreset.narratorVoice;
-      _bodyCtrl.text = fromPreset.body;
+      _narratorNameCtrl.text = fromPreset.localizedNarratorName(locale);
+      _narratorRoleCtrl.text = fromPreset.localizedNarratorRole(locale);
+      _narratorTraitsCtrl.text = fromPreset.localizedNarratorTraits(locale);
+      _narratorVoiceCtrl.text = fromPreset.localizedNarratorVoice(locale);
+      _bodyCtrl.text = fromPreset.localizedBody(locale);
     }
     setState(() {
       _editing = true;
@@ -521,7 +522,12 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
                                 ? l10n.normsBindingOff
                                 : (val == kNormsBuiltin
                                       ? l10n.normsBindingBuiltin
-                                      : val),
+                                      : localizedPresetLabel(
+                                          overview,
+                                          kNormsCategoryText,
+                                          val,
+                                          Localizations.localeOf(context),
+                                        )),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -556,7 +562,12 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
                           child: Text(
                             val == kNormsStyleUnset
                                 ? l10n.normsBindingUnset
-                                : val,
+                                : localizedPresetLabel(
+                                    overview,
+                                    kNormsCategoryStyle,
+                                    val,
+                                    Localizations.localeOf(context),
+                                  ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -831,7 +842,9 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: <Widget>[
                             Text(
-                              preset.displayTitle,
+                              preset.localizedTitle(
+                                Localizations.localeOf(context),
+                              ),
                               style: Theme.of(context).textTheme.titleSmall
                                   ?.copyWith(
                                     color: tokens.inkPrimary,
@@ -886,10 +899,12 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
                     ],
                   ],
                 ),
-                if (preset.summary.isNotEmpty) ...<Widget>[
+                if (preset.localizedSummary(
+                  Localizations.localeOf(context),
+                ).isNotEmpty) ...<Widget>[
                   const SizedBox(height: 4),
                   Text(
-                    preset.summary,
+                    preset.localizedSummary(Localizations.localeOf(context)),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -919,7 +934,7 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
                           const SizedBox(height: 4),
                         ],
                         SelectableText(
-                          preset.body,
+                          preset.localizedBody(Localizations.localeOf(context)),
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
                                 color: tokens.inkPrimary,

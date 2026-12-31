@@ -24,22 +24,28 @@ const String _kStyleCustomOnlyToken = '__custom_only__';
 String _followTextNormsLabel(
   AppLocalizations l10n,
   NormsOverviewModel? overview,
+  Locale locale,
 ) {
   if (overview == null) return l10n.normsBindingFollow;
   final raw = overview.config.textNorms;
   final current = raw == kNormsOff
       ? l10n.normsBindingOff
-      : (raw == kNormsBuiltin ? l10n.normsBindingBuiltin : raw);
+      : (raw == kNormsBuiltin
+            ? l10n.normsBindingBuiltin
+            : localizedPresetLabel(overview, kNormsCategoryText, raw, locale));
   return l10n.normsBindingFollowWithCurrent(current);
 }
 
 String _followStylePresetLabel(
   AppLocalizations l10n,
   NormsOverviewModel? overview,
+  Locale locale,
 ) {
   if (overview == null) return l10n.normsBindingFollow;
   final raw = overview.config.stylePreset;
-  final current = raw == kNormsStyleUnset ? l10n.normsBindingUnset : raw;
+  final current = raw == kNormsStyleUnset
+      ? l10n.normsBindingUnset
+      : localizedPresetLabel(overview, kNormsCategoryStyle, raw, locale);
   return l10n.normsBindingFollowWithCurrent(current);
 }
 
@@ -267,19 +273,22 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
     String title, {
     Widget? trailing,
   }) {
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            title,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: tokens.inkPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        ?trailing,
-      ],
+    final titleWidget = Text(
+      title,
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+        color: tokens.inkPrimary,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    if (trailing == null) {
+      return titleWidget;
+    }
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 4,
+      children: <Widget>[titleWidget, trailing],
     );
   }
 
@@ -434,12 +443,23 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                               Expanded(
                                 child: Text(
                                   val == 'inherit'
-                                      ? _followTextNormsLabel(l10n, overview)
+                                      ? _followTextNormsLabel(
+                                          l10n,
+                                          overview,
+                                          Localizations.localeOf(context),
+                                        )
                                       : (val == 'off'
                                             ? l10n.normsBindingOff
                                             : (val == 'builtin'
                                                   ? l10n.normsBindingBuiltin
-                                                  : val)),
+                                                  : localizedPresetLabel(
+                                                      overview,
+                                                      kNormsCategoryText,
+                                                      val,
+                                                      Localizations.localeOf(
+                                                        context,
+                                                      ),
+                                                    ))),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -510,13 +530,24 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                               Expanded(
                                 child: Text(
                                   val == _kStyleInheritToken
-                                      ? _followStylePresetLabel(l10n, overview)
+                                      ? _followStylePresetLabel(
+                                          l10n,
+                                          overview,
+                                          Localizations.localeOf(context),
+                                        )
                                       : (val == _kStyleOffToken
                                             ? l10n.playPrefsStyleModeOff
                                             : (val == _kStyleCustomOnlyToken
                                                   ? l10n
                                                         .playPrefsStyleCustomOnly
-                                                  : val)),
+                                                  : localizedPresetLabel(
+                                                      overview,
+                                                      kNormsCategoryStyle,
+                                                      val,
+                                                      Localizations.localeOf(
+                                                        context,
+                                                      ),
+                                                    ))),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -618,7 +649,14 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                           DropdownMenuItem<String>(
                             value: val,
                             child: Text(
-                              val.isEmpty ? l10n.playPrefsNarratorNone : val,
+                              val.isEmpty
+                                  ? l10n.playPrefsNarratorNone
+                                  : localizedPresetLabel(
+                                      overview,
+                                      kNormsCategoryNarrator,
+                                      val,
+                                      Localizations.localeOf(context),
+                                    ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),

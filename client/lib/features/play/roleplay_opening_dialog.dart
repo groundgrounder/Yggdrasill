@@ -254,21 +254,25 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
     return widget.characters.where((c) => c.id == _selectedRoleId).firstOrNull;
   }
 
-  String _followTextNormsLabel(AppLocalizations l10n) {
+  String _followTextNormsLabel(AppLocalizations l10n, Locale locale) {
     final overview = widget.normsOverview;
     if (overview == null) return l10n.normsBindingFollow;
     final raw = overview.config.textNorms;
     final current = raw == kNormsOff
         ? l10n.normsBindingOff
-        : (raw == kNormsBuiltin ? l10n.normsBindingBuiltin : raw);
+        : (raw == kNormsBuiltin
+              ? l10n.normsBindingBuiltin
+              : localizedPresetLabel(overview, kNormsCategoryText, raw, locale));
     return l10n.normsBindingFollowWithCurrent(current);
   }
 
-  String _followStylePresetLabel(AppLocalizations l10n) {
+  String _followStylePresetLabel(AppLocalizations l10n, Locale locale) {
     final overview = widget.normsOverview;
     if (overview == null) return l10n.normsBindingFollow;
     final raw = overview.config.stylePreset;
-    final current = raw == kNormsStyleUnset ? l10n.normsBindingUnset : raw;
+    final current = raw == kNormsStyleUnset
+        ? l10n.normsBindingUnset
+        : localizedPresetLabel(overview, kNormsCategoryStyle, raw, locale);
     return l10n.normsBindingFollowWithCurrent(current);
   }
 
@@ -838,7 +842,12 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
                             items: <DropdownMenuItem<String>>[
                               DropdownMenuItem<String>(
                                 value: 'inherit',
-                                child: Text(_followTextNormsLabel(l10n)),
+                                child: Text(
+                                  _followTextNormsLabel(
+                                    l10n,
+                                    Localizations.localeOf(context),
+                                  ),
+                                ),
                               ),
                               DropdownMenuItem<String>(
                                 value: 'off',
@@ -897,7 +906,12 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
                             items: <DropdownMenuItem<String>>[
                               DropdownMenuItem<String>(
                                 value: '',
-                                child: Text(_followStylePresetLabel(l10n)),
+                                child: Text(
+                                  _followStylePresetLabel(
+                                    l10n,
+                                    Localizations.localeOf(context),
+                                  ),
+                                ),
                               ),
                               DropdownMenuItem<String>(
                                 value: '__off__',
@@ -912,7 +926,11 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
                                       const <NormPresetModel>[])
                                 DropdownMenuItem<String>(
                                   value: p.name,
-                                  child: Text(p.name),
+                                  child: Text(
+                                    p.localizedTitle(
+                                      Localizations.localeOf(context),
+                                    ),
+                                  ),
                                 ),
                               if (_openingStylePreset.isNotEmpty &&
                                   _openingStylePreset != '__off__' &&

@@ -3347,27 +3347,34 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
 String _novelFollowTextNormsLabel(
   AppLocalizations l10n,
   NormsOverviewModel? overview,
+  Locale locale,
 ) {
   if (overview == null) return l10n.normsBindingFollow;
   final raw = overview.config.textNorms;
   final current = raw == kNormsOff
       ? l10n.normsBindingOff
-      : (raw == kNormsBuiltin ? l10n.normsBindingBuiltin : raw);
+      : (raw == kNormsBuiltin
+            ? l10n.normsBindingBuiltin
+            : localizedPresetLabel(overview, kNormsCategoryText, raw, locale));
   return l10n.normsBindingFollowWithCurrent(current);
 }
 
 String _novelFollowStylePresetLabel(
   AppLocalizations l10n,
   NormsOverviewModel? overview,
+  Locale locale,
 ) {
   if (overview == null) return l10n.normsBindingFollow;
   final raw = overview.config.stylePreset;
-  final current = raw == kNormsStyleUnset ? l10n.normsBindingUnset : raw;
+  final current = raw == kNormsStyleUnset
+      ? l10n.normsBindingUnset
+      : localizedPresetLabel(overview, kNormsCategoryStyle, raw, locale);
   return l10n.normsBindingFollowWithCurrent(current);
 }
 
 ({String textLabel, String styleLabel}) _resolveNovelEffectiveNormsLabels(
   AppLocalizations l10n, {
+  required Locale locale,
   required String bookTextNorms,
   required String bookStylePreset,
   String? branchTextNorms,
@@ -3392,7 +3399,12 @@ String _novelFollowStylePresetLabel(
       ? l10n.normsBindingOff
       : (resolvedText == kNormsBuiltin
             ? l10n.normsBindingBuiltin
-            : resolvedText);
+            : localizedPresetLabel(
+                overview,
+                kNormsCategoryText,
+                resolvedText,
+                locale,
+              ));
 
   final chosenStyle =
       (branchStylePreset != null && branchStylePreset != kNormsFollowProject)
@@ -3409,7 +3421,12 @@ String _novelFollowStylePresetLabel(
   }
   final styleLabel = resolvedStyle == kNormsStyleUnset
       ? l10n.playPrefsStyleModeOff
-      : resolvedStyle;
+      : localizedPresetLabel(
+          overview,
+          kNormsCategoryStyle,
+          resolvedStyle,
+          locale,
+        );
   return (textLabel: textLabel, styleLabel: styleLabel);
 }
 
@@ -3525,12 +3542,21 @@ class _NovelNormsSelectors extends StatelessWidget {
                       Expanded(
                         child: Text(
                           val == kNormsFollowProject
-                              ? _novelFollowTextNormsLabel(l10n, overview)
+                              ? _novelFollowTextNormsLabel(
+                                  l10n,
+                                  overview,
+                                  Localizations.localeOf(context),
+                                )
                               : (val == kNormsOff
                                     ? l10n.normsBindingOff
                                     : (val == kNormsBuiltin
                                           ? l10n.normsBindingBuiltin
-                                          : val)),
+                                          : localizedPresetLabel(
+                                              overview,
+                                              kNormsCategoryText,
+                                              val,
+                                              Localizations.localeOf(context),
+                                            ))),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -3571,10 +3597,19 @@ class _NovelNormsSelectors extends StatelessWidget {
                       Expanded(
                         child: Text(
                           val == kNormsFollowProject
-                              ? _novelFollowStylePresetLabel(l10n, overview)
+                              ? _novelFollowStylePresetLabel(
+                                  l10n,
+                                  overview,
+                                  Localizations.localeOf(context),
+                                )
                               : (val == kNormsStyleUnset
                                     ? l10n.playPrefsStyleModeOff
-                                    : val),
+                                    : localizedPresetLabel(
+                                        overview,
+                                        kNormsCategoryStyle,
+                                        val,
+                                        Localizations.localeOf(context),
+                                      )),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -3793,6 +3828,7 @@ class _NovelPreferencesSheetState extends State<_NovelPreferencesSheet> {
     final activeBranch = widget.activeBranch;
     final effective = _resolveNovelEffectiveNormsLabels(
       l10n,
+      locale: Localizations.localeOf(context),
       bookTextNorms: _bookTextNorms,
       bookStylePreset: _bookStylePreset,
       branchTextNorms: activeBranch != null ? _branchTextNorms : null,
@@ -4115,6 +4151,7 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
     final tokens = context.yggTokens;
     final effective = _resolveNovelEffectiveNormsLabels(
       l10n,
+      locale: Localizations.localeOf(context),
       bookTextNorms: _textNorms,
       bookStylePreset: _stylePreset,
       overview: _normsOverview,
