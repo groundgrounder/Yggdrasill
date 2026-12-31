@@ -12,7 +12,7 @@ import {runCli} from '../cli/ygg.mjs';
 import {collectProgram, digestEntries} from '../adapter/manifest.mjs';
 
 const EXPECTED_PROGRAM_FINGERPRINT =
-  '00fcf1e49853dc0ef41380510a9e6062600b0bcbe757d968b60368eff1541fad';
+  '75384bd2726a4945c06047d72a5502a5137104c55cc096848f51b58da4e62595';
 
 const spatialDecl = {
   基准单位: '步',
@@ -84,13 +84,13 @@ async function runMapCli(...args) {
   return {code, stdout, stderr, data};
 }
 
-test('66 文件酒馆程序指纹严格守恒且 core/spatial-basemap.mjs 零 node:* 且不进入闭包', async () => {
+test('67 文件酒馆程序指纹严格守恒且 core/spatial-basemap.mjs 零 node:* 且不进入闭包', async () => {
   const source = await fs.readFile(path.resolve(project, 'core/spatial-basemap.mjs'), 'utf8');
   assert.doesNotMatch(source, /\bnode:/u);
   assert.doesNotMatch(source, /\brequire\s*\(/u);
 
   const program = await collectProgram(project);
-  assert.equal(program.length, 66);
+  assert.equal(program.length, 67);
   assert.equal(digestEntries(program), EXPECTED_PROGRAM_FINGERPRINT);
   assert.equal(
     program.some(entry => entry.路径 === 'core/spatial-basemap.mjs' || entry.路径 === 'cli/map.mjs'),

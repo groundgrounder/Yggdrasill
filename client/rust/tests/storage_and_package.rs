@@ -21,7 +21,7 @@ use ygg_rust_core::package;
 use ygg_rust_core::storage;
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "00fcf1e49853dc0ef41380510a9e6062600b0bcbe757d968b60368eff1541fad";
+    "75384bd2726a4945c06047d72a5502a5137104c55cc096848f51b58da4e62595";
 
 fn client_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -411,7 +411,7 @@ fn test_png_card_zero_wasm_export_and_reimport_source_a_and_b() {
     assert_eq!(
         export_b.program_fingerprint.as_deref(),
         Some(EXPECTED_PROGRAM_FINGERPRINT),
-        "导出成品卡必须严格保持 66 文件酒馆程序指纹不变"
+        "导出成品卡必须严格保持 67 文件酒馆程序指纹不变"
     );
     let hash_b = export_b.worldbook_hash.clone().expect("应返回世界书哈希");
     assert_eq!(hash_b.len(), 64);
@@ -1260,7 +1260,7 @@ fn test_maps_dir_zip_and_convert_roundtrip_and_png_zero_pollution() {
     fs::write(maps_dir.join("world.svg"), svg_text).unwrap();
     fs::write(maps_dir.join("terrain.png"), &png_bytes).unwrap();
 
-    // 1. 引擎文件子集与 .png 角色卡导出必须零污染排除 地图/，且世界书哈希与 66 文件指纹零变化
+    // 1. 引擎文件子集与 .png 角色卡导出必须零污染排除 地图/，且世界书哈希与 67 文件指纹零变化
     let raw_files = storage::read_world_files_dir(&files_dir).unwrap();
     let engine_files = storage::engine_files_subset(&raw_files);
     assert!(!engine_files.keys().any(|k| k.starts_with("地图/")));

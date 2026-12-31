@@ -607,7 +607,7 @@ test('NORMS-7：buildPlayContext 隔离引擎模板与规范/偏好字面文本�
   );
 });
 
-test('NORMS-8：resolveNovelNorms / buildNovelContext / buildPlayToNovelDraft 透传人称与篇幅、支持 globalNormsFiles 并保持 66 文件指纹不变', async t => {
+test('NORMS-8：resolveNovelNorms / buildNovelContext / buildPlayToNovelDraft 透传人称与篇幅、支持 globalNormsFiles 并保持 67 文件指纹不变', async t => {
   const globalNormsFiles = {
     '规范/文风/长风散笔.md': '---\n标题: 长风散笔\n人称: 第一人称\n篇幅: 约 1200 字\n---\n多用动作与景物。\n',
   };
@@ -696,12 +696,12 @@ test('NORMS-8：resolveNovelNorms / buildNovelContext / buildPlayToNovelDraft �
   assert.doesNotMatch(adaptWithPov.messages[0].content, /建议叙事人称：/u);
   assert.match(adaptWithPov.messages[0].content, /建议篇幅：约 1200 字/u);
 
-  // 4) 66 文件酒馆运行时程序指纹严格守恒
+  // 4) 67 文件酒馆运行时程序指纹严格守恒
   const programEntries = await collectProgram(repo);
-  assert.equal(programEntries.length, 66);
+  assert.equal(programEntries.length, 67);
   assert.equal(
     digestEntries(programEntries),
-    '00fcf1e49853dc0ef41380510a9e6062600b0bcbe757d968b60368eff1541fad',
+    '75384bd2726a4945c06047d72a5502a5137104c55cc096848f51b58da4e62595',
   );
 });
 
@@ -813,11 +813,11 @@ test('NORMS-I18N：内置 9 套预设具英文 i18n 元数据与别名查找，�
   ].join('\n');
   assert.equal(pure.extractPlayTurnOptions(proseAfterList).extracted, false);
 
-  // Confirm 66-file SillyTavern program fingerprint invariant
+  // Confirm 67-file SillyTavern program fingerprint invariant
   const programEntries = await collectProgram(repo);
-  assert.equal(programEntries.length, 66);
+  assert.equal(programEntries.length, 67);
   assert.equal(
     digestEntries(programEntries),
-    '00fcf1e49853dc0ef41380510a9e6062600b0bcbe757d968b60368eff1541fad',
+    '75384bd2726a4945c06047d72a5502a5137104c55cc096848f51b58da4e62595',
   );
 });

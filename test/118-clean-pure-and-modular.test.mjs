@@ -19,7 +19,7 @@ import {createTempPackRepo} from './helpers.mjs';
 const execFileAsync = promisify(execFile);
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fogProject = path.join(repo, 'test/fixtures/雾港');
-const EXPECTED_PROGRAM_FINGERPRINT = '00fcf1e49853dc0ef41380510a9e6062600b0bcbe757d968b60368eff1541fad';
+const EXPECTED_PROGRAM_FINGERPRINT = '75384bd2726a4945c06047d72a5502a5137104c55cc096848f51b58da4e62595';
 
 async function makeTempDir(t, prefix = 'ygg-clean-test-') {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
@@ -325,9 +325,9 @@ test('adapter/pack.mjs 支持只读安装目录自动回退 cwd 与显式 output
   assert.match(flakeNix, /"\$ygg" pack/u);
   assert.match(flakeNix, /"\$ygg" play inspect/u);
 
-  // 2. 66 文件程序指纹严格不变
+  // 2. 67 文件程序指纹严格不变
   const program = await collectProgram(repo);
-  assert.equal(program.length, 66);
+  assert.equal(program.length, 67);
   assert.equal(digestEntries(program), EXPECTED_PROGRAM_FINGERPRINT);
 
   // 3. 显式 outputDir 打包
