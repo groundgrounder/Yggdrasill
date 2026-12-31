@@ -133,8 +133,13 @@ export function expansionWriter(files, {catalog, decl}, {initial = false} = {}) 
   const isEn = wbPrefix === 'worldbook';
   const wbFile = file => `${wbPrefix}/${file}`;
   const caps = extractLivingCapabilities(decl);
+  const diskPathOf = internalFile => (
+    catalog.diskPathMap && has(catalog.diskPathMap, internalFile)
+      ? catalog.diskPathMap[internalFile]
+      : internalFile
+  );
   const entries = Object.fromEntries(libraries.map(({name}) => [name,
-    new Map((catalog.entries[name] ?? []).map(entry => [entry.id, wbFile(entry.文件)]))]));
+    new Map((catalog.entries[name] ?? []).map(entry => [entry.id, wbFile(diskPathOf(entry.文件))]))]));
   const roleIDs = new Set(catalog.groups.map(group => group.id));
   const created = new Set(), moves = [];
   const expansions = {};
