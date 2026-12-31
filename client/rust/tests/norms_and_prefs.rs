@@ -14,7 +14,7 @@ use ygg_rust_core::api::agent::{
 use ygg_rust_core::{mcp, norms, novel, package, storage, workspace};
 
 const EXPECTED_FINGERPRINT: &str =
-    "de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd";
+    "00fcf1e49853dc0ef41380510a9e6062600b0bcbe757d968b60368eff1541fad";
 
 struct TempEnv {
     root: PathBuf,

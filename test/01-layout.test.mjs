@@ -1,4 +1,6 @@
-import {invalidCase, fs, path, edit, write, remove, rename, read, shortSkill, equipment, port, finding, hint} from './helpers.mjs';
+import {invalidCase, fixture, assertFindings, FOG_HOIST_HINTS, fs, path, edit, write, remove, rename, read, shortSkill, equipment, port, finding, hint, test, assert} from './helpers.mjs';
+import {checkWorldbook} from '../checker/index.mjs';
+import {checkId} from '../checker/rules/layout.mjs';
 
 // 删除整个固定根后，全部声明文件缺失，条目、事件、档案与开局按规范逐条报错；完整集合逐项保留。
 invalidCase('目录-1：删除设定固定根', [
@@ -248,4 +250,62 @@ invalidCase('命名补充：势力ID超过十二字', [
 ], root => {
   const id = '雾港北湾联合航运商业公会海商';
   return write(root, `势力/商会/${id}.txt`, {势力ID: id, 类型: '商会'});
+});
+
+test('命名补充：未启用只用中文时放行自然英文专名与短语，精准提示编码样式与超长拉丁 ID', async t => {
+  const root = await fixture(t);
+  await edit(root, '设定/文本规范.yaml', value => { delete value.ID命名.全部; });
+
+  const allowedIds = [
+    'Arthur',
+    'Camelot',
+    'Saint-Denis',
+    'Morgan le Fay',
+    'Sword in the Stone',
+    'Rebellion of the Eleven Kings',
+  ];
+  for (const id of allowedIds) {
+    await write(root, `势力/商会/${id}.txt`, {势力ID: id, 类型: '商会'});
+  }
+
+  const codedIds = [
+    'hall_01',
+    'ev01',
+    'sword-in-stone',
+    'kingArthur',
+    'SwordInTheStone',
+    'NPC',
+  ];
+  for (const id of codedIds) {
+    await write(root, `势力/官署/${id}.txt`, {势力ID: id, 类型: '官署'});
+  }
+
+  const longLatinId = 'Coronation of Arthur Pendragon at London'; // 40 chars > 36
+  await write(root, `势力/商会/${longLatinId}.txt`, {势力ID: longLatinId, 类型: '商会'});
+
+  const longChineseId = '雾港北湾联合航运商业公会海商'; // 14 chars > 12
+  await write(root, `势力/商会/${longChineseId}.txt`, {势力ID: longChineseId, 类型: '商会'});
+
+  const expected = [
+    ...FOG_HOIST_HINTS,
+    ...codedIds.map(id => hint('命名.编码样式', `势力/官署/${id}.txt`, {说明: ['编码样式']})),
+    hint('命名.过长', `势力/商会/${longLatinId}.txt`, {说明: ['超过36字符']}),
+    hint('命名.过长', `势力/商会/${longChineseId}.txt`, {说明: ['超过12字']}),
+  ];
+  assertFindings(await checkWorldbook(root), expected, '英文与中文 ID 规则');
+});
+
+test('命名补充：checkId 覆盖连字符、数字、驼峰与长度边界', () => {
+  const noRulesDecl = {textRules: {}};
+  const check = id => checkId(id, 'f', '事件ID', true, noRulesDecl).map(item => [item.规则, item.说明]);
+
+  for (const id of ['Arthur', 'Camelot', 'Excalibur', 'forest', 'Saint-Denis', 'Jean-Luc', 'Morgan le Fay', 'Sword in the Stone', 'King Lot', 'a'.repeat(36), '灯塔'.repeat(6)]) {
+    assert.deepEqual(check(id), [], `期望零提示：${id}`);
+  }
+  for (const id of ['hall_01', 'npc_guard', '001', 'ch01', 'ev-02', 'A1', 'sword-in-stone', 'ev-a', 'EV-A', '-foo', 'foo--bar', 'kingArthur', 'SwordInTheStone', 'NPC', 'EVT', 'ID']) {
+    assert.deepEqual(check(id), [['命名.编码样式', '事件ID呈编码样式']], `期望编码样式提示：${id}`);
+  }
+  assert.deepEqual(check('a'.repeat(37)), [['命名.过长', '事件ID超过36字符']]);
+  assert.deepEqual(check('雾'.repeat(13)), [['命名.过长', '事件ID超过12字']]);
+  assert.deepEqual(check('Arthur'), []);
 });

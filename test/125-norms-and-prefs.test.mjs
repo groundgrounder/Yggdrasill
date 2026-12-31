@@ -701,7 +701,7 @@ test('NORMS-8：resolveNovelNorms / buildNovelContext / buildPlayToNovelDraft �
   assert.equal(programEntries.length, 66);
   assert.equal(
     digestEntries(programEntries),
-    'de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd',
+    '00fcf1e49853dc0ef41380510a9e6062600b0bcbe757d968b60368eff1541fad',
   );
 });
 
@@ -818,6 +818,6 @@ test('NORMS-I18N：内置 9 套预设具英文 i18n 元数据与别名查找，�
   assert.equal(programEntries.length, 66);
   assert.equal(
     digestEntries(programEntries),
-    'de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd',
+    '00fcf1e49853dc0ef41380510a9e6062600b0bcbe757d968b60368eff1541fad',
   );
 });

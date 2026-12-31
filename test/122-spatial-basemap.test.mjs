@@ -12,7 +12,7 @@ import {runCli} from '../cli/ygg.mjs';
 import {collectProgram, digestEntries} from '../adapter/manifest.mjs';
 
 const EXPECTED_PROGRAM_FINGERPRINT =
-  'de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd';
+  '00fcf1e49853dc0ef41380510a9e6062600b0bcbe757d968b60368eff1541fad';
 
 const spatialDecl = {
   基准单位: '步',

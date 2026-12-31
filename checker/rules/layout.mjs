@@ -114,13 +114,27 @@ function expectedExtension(kind, parts) {
   return null;
 }
 
+const HYPHENATED_NAME_RE = /^[A-Z][a-z]+(?:-[A-Z][a-z]+)+$/;
+
+function isCodedId(id) {
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return false;
+  if (/[_0-9]/.test(id)) return true;
+  if (id.includes('-') && !HYPHENATED_NAME_RE.test(id)) return true;
+  return /^[a-z]+[A-Z]/.test(id)
+    || /^(?:[A-Z][a-z]+){3,}$/.test(id)
+    || /^[A-Z]{2,}$/.test(id);
+}
+
 export function checkId(id, file, namespace, readable, decl) {
   const out = [];
   if (!isValidIdShape(id)) add(out, '命名.非法字符', file, `${namespace}为空、含非法字符或首尾有空白`);
   if (RESERVED_IDS.includes(id)) add(out, '命名.保留字', file, `${namespace}使用了保留字“${id}”`);
   if (readable && typeof id === 'string') {
-    if (/^[A-Za-z0-9_-]+$/.test(id)) add(out, '命名.编码样式', file, `${namespace}呈编码样式`, '提示');
-    if ([...id].length > 12) add(out, '命名.过长', file, `${namespace}超过12字`, '提示');
+    if (isCodedId(id)) add(out, '命名.编码样式', file, `${namespace}呈编码样式`, '提示');
+    const hasLatin = /\p{Script=Latin}/u.test(id);
+    if ([...id].length > (hasLatin ? 36 : 12)) {
+      add(out, '命名.过长', file, hasLatin ? `${namespace}超过36字符` : `${namespace}超过12字`, '提示');
+    }
   }
   const rules = decl.textRules?.ID命名 ?? {};
   for (const rule of [rules['全部'], rules[namespace]]) if (rule?.只用中文 && typeof id === 'string' && /\p{Script=Latin}/u.test(id)) add(out, '命名.本卡规则', file, `${namespace}不能含拉丁字母`);
