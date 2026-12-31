@@ -1,0 +1,10 @@
+# Yggdrasill default declarations: copy into your card's settings/ and customize.
+main_types: [world, relationship, personal]
+world_event: world
+tags: [combat, training, travel, trade, family, disaster]
+outcomes:
+  relationship_change: [relationship, affinity]
+  ability_change: [equipment]
+  identity_change: [identity, position, profile_transition]
+  knowledge_change: [knowledge]
+  plot_condition_change: [plot_flags]

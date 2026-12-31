@@ -754,6 +754,16 @@ export const ENGLISH_KEY_ORDER = freeze({
   openingOptions: freeze(['free_combination', 'options']),
   openingOptionItem: freeze(['event_id', 'question', 'choices']),
   openingPlan: freeze(['worldline', 'summary', 'start_time', 'start_location', 'character_groups', 'history_choices']),
+  card: freeze(['card_id', 'card_version', 'name', 'description', 'opening', 'greeting', 'opening_commands', 'optional_present', 'required_groups', 'player', 'plan_openings']),
+  cardOpening: freeze(['worldline', 'start_time', 'plan', 'character_groups', 'history_choices', 'player']),
+  cardPlanOpening: freeze(['greeting', 'opening_commands', 'optional_present', 'required_groups', 'player']),
+  theme: freeze(['id', 'name', 'description', 'default', 'base', 'css_file', 'css', 'tokens', 'layout']),
+  themeLayout: freeze(['floor_variant', 'prose_enhance', 'dialogue_highlight', 'first_line_indent']),
+  guidelinesConfig: freeze(['writing_rules', 'style', 'narrator']),
+  novelFrontmatter: freeze(['title', 'status', 'synopsis', 'time', 'worldline', 'location', 'scene', 'pov', 'cast', 'anchor_event', 'target_event', 'narrative_order', 'source_save', 'synced']),
+  settingsRoot: freeze(['settings']),
+  settings: freeze(['experiences', 'candidates', 'foreshadowing', 'present_characters', 'entry_chars', 'mention_window']),
+  presentChars: freeze(['full_count', 'chars']),
   conditionParams: freeze({
     character_enabled: freeze(['character_group_id']),
     character_variant: freeze(['character_group_id', 'variant_id']),
@@ -1695,6 +1705,1284 @@ export function denormalizeToEnglish(value, kind) {
     case 'opening-options': case '开局选项': return reverseKeys(value, INV_OPENING_OPTIONS);
     case 'opening-plan': case '开局方案': return reverseKeys(value, INV_OPENING_PLAN);
     case 'change': case '变化': return reverseKeys(value, INV_CHANGE);
+    case 'card': case '卡面': return denormalizeCardToEnglish(value);
+    case 'theme': case '主题': return denormalizeThemeToEnglish(value);
+    case 'guidelines-config': case '规范配置': return denormalizeGuidelinesConfigToEnglish(value);
+    case 'guidelines-meta': case '规范元数据': return denormalizeGuidelinesMetaToEnglish(value);
+    case 'novel-frontmatter': case '小说frontmatter': return denormalizeNovelFrontmatterToEnglish(value);
+    case 'settings': case '运行参数': return denormalizeSettingsToEnglish(value);
     default: return value;
   }
+}
+
+// ---------------------------------------------------------------------------
+// 8. 项目级槽位解析与冲突检测（零 node:*）
+// ---------------------------------------------------------------------------
+
+export function detectSlotConflictsInMap(names, enToZh) {
+  const set = names instanceof Set ? names : new Set(names ?? []);
+  const conflicts = [];
+  for (const [en, zh] of Object.entries(enToZh)) {
+    if (en !== zh && set.has(en) && set.has(zh)) conflicts.push({en, zh});
+  }
+  return conflicts;
+}
+
+export function resolveNamedSlot(names, enName, zhName) {
+  const set = names instanceof Set ? names : new Set(names ?? []);
+  const hasEn = set.has(enName);
+  const hasZh = zhName !== enName && set.has(zhName);
+  if (hasEn && hasZh) {
+    return {en: enName, zh: zhName, found: null, locale: 'conflict', conflict: true};
+  }
+  if (hasEn) return {en: enName, zh: zhName, found: enName, locale: 'en', conflict: false};
+  if (hasZh) return {en: enName, zh: zhName, found: zhName, locale: 'zh', conflict: false};
+  return {en: enName, zh: zhName, found: null, locale: 'none', conflict: false};
+}
+
+export function detectProjectSlotConflicts(names) {
+  return detectSlotConflictsInMap(names, PROJECT_PATH_EN_TO_ZH);
+}
+
+export function resolveProjectSlot(names, slotKey) {
+  const en = has(PROJECT_PATH_EN_TO_ZH, slotKey)
+    ? slotKey
+    : (has(PROJECT_PATH_ZH_TO_EN, slotKey) ? PROJECT_PATH_ZH_TO_EN[slotKey] : null);
+  if (!en) {
+    const set = names instanceof Set ? names : new Set(names ?? []);
+    return {en: slotKey, zh: slotKey, found: set.has(slotKey) ? slotKey : null, locale: 'unknown', conflict: false};
+  }
+  return resolveNamedSlot(names, en, PROJECT_PATH_EN_TO_ZH[en]);
+}
+
+// ---------------------------------------------------------------------------
+// 9. card.yaml / appearance / guidelines / novel 映射表与双向转换
+// ---------------------------------------------------------------------------
+
+export const CARD_KEY_MAP = freeze({
+  card_id: '卡ID',
+  card_version: '卡版本',
+  name: '名称',
+  description: '描述',
+  opening: '开局',
+  greeting: '开场白',
+  opening_commands: '开场命令',
+  optional_present: '可选在场',
+  required_groups: '必需角色组',
+  player: '玩家',
+  plan_openings: '按方案',
+});
+const INV_CARD = invert(CARD_KEY_MAP);
+
+export const CARD_OPENING_KEY_MAP = freeze({
+  worldline: '世界线',
+  start_time: '开局时间',
+  plan: '方案',
+  character_groups: '角色组',
+  history_choices: '历史选择',
+  player: '玩家',
+});
+const INV_CARD_OPENING = invert(CARD_OPENING_KEY_MAP);
+
+export const CARD_PLAN_OPENING_KEY_MAP = freeze({
+  greeting: '开场白',
+  opening_commands: '开场命令',
+  optional_present: '可选在场',
+  required_groups: '必需角色组',
+  player: '玩家',
+});
+const INV_CARD_PLAN_OPENING = invert(CARD_PLAN_OPENING_KEY_MAP);
+
+export const CARD_PLAYER_KEY_MAP = freeze({
+  mode: '模式',
+  roleplay_group: '扮演角色组',
+  profile: '档案',
+});
+const INV_CARD_PLAYER = invert(CARD_PLAYER_KEY_MAP);
+
+export const CARD_PLAYER_MODE_EN_TO_ZH = freeze({
+  custom: '自建',
+  roleplay: '扮演',
+});
+export const CARD_PLAYER_MODE_ZH_TO_EN = invert(CARD_PLAYER_MODE_EN_TO_ZH);
+
+export const THEME_KEY_MAP = freeze({
+  id: 'id',
+  name: '名称',
+  description: '说明',
+  default: '默认',
+  base: '基座',
+  css_file: '样式文件',
+  css: '样式',
+  tokens: '令牌',
+  layout: '布局',
+});
+const INV_THEME = invert(THEME_KEY_MAP);
+
+export const THEME_LAYOUT_KEY_MAP = freeze({
+  floor_variant: '每楼形态',
+  prose_enhance: '正文美化',
+  dialogue_highlight: '对白高亮',
+  first_line_indent: '首行缩进',
+});
+export const THEME_LAYOUT_ZH_TO_EN = invert(THEME_LAYOUT_KEY_MAP);
+
+export const GUIDELINES_SUBDIR_EN_TO_ZH = freeze({
+  rules: '文本规范',
+  styles: '文风',
+  narrators: '旁白',
+});
+export const GUIDELINES_SUBDIR_ZH_TO_EN = invert(GUIDELINES_SUBDIR_EN_TO_ZH);
+
+export const GUIDELINES_CONFIG_KEY_MAP = freeze({
+  writing_rules: '文本规范',
+  style: '文风',
+  narrator: '旁白',
+});
+const INV_GUIDELINES_CONFIG = invert(GUIDELINES_CONFIG_KEY_MAP);
+
+export const GUIDELINES_VALUE_EN_TO_ZH = freeze({
+  off: '关闭',
+  builtin: '内置默认',
+  unrestricted: '不限定',
+  inherit: '跟随作品默认',
+  follow: '跟随作品默认',
+});
+export const GUIDELINES_VALUE_ZH_TO_EN = freeze({
+  关闭: 'off',
+  内置默认: 'builtin',
+  不限定: 'unrestricted',
+  跟随作品默认: 'inherit',
+});
+
+export const GUIDELINES_META_KEY_MAP = freeze({
+  title: '标题',
+  summary: '简介',
+  pov: '人称',
+  length: '篇幅',
+  name: '称呼',
+  identity: '身份',
+  personality: '性格立场',
+  tone: '口吻',
+});
+export const GUIDELINES_META_ZH_TO_EN = invert(GUIDELINES_META_KEY_MAP);
+
+export const NOVEL_SUBDIR_EN_TO_ZH = freeze({
+  chapters: '正文',
+  storylines: '剧情线',
+  branches: '番外',
+  notes: '笔记',
+});
+export const NOVEL_SUBDIR_ZH_TO_EN = invert(NOVEL_SUBDIR_EN_TO_ZH);
+
+export const NOVEL_FILE_EN_TO_ZH = freeze({
+  'book.yaml': '书目.yaml',
+  'outline.md': '总纲.md',
+  'volume.yaml': '卷.yaml',
+  'chapter.yaml': '章节.yaml',
+  'branch.yaml': '支线.yaml',
+  'storyline.yaml': '支线.yaml',
+});
+export const NOVEL_FILE_ZH_TO_EN = freeze({
+  '书目.yaml': 'book.yaml',
+  '总纲.md': 'outline.md',
+  '卷.yaml': 'volume.yaml',
+  '章节.yaml': 'chapter.yaml',
+  '支线.yaml': 'branch.yaml',
+});
+
+export const NOVEL_FRONTMATTER_KEY_MAP = freeze({
+  title: '标题',
+  status: '状态',
+  synopsis: '梗概',
+  time: '时间',
+  worldline: '世界线',
+  location: '地点',
+  scene: '场景',
+  pov: '视角',
+  cast: '出场',
+  anchor_event: '锚点事件',
+  target_event: '目标事件',
+  narrative_order: '叙事顺序',
+  source_save: '来源存档',
+  synced: '已记账',
+});
+export const NOVEL_FRONTMATTER_ZH_TO_EN = invert(NOVEL_FRONTMATTER_KEY_MAP);
+
+export const NOVEL_STATUS_EN_TO_ZH = freeze({
+  draft: '草稿',
+  polishing: '润色',
+  final: '定稿',
+});
+export const NOVEL_STATUS_ZH_TO_EN = invert(NOVEL_STATUS_EN_TO_ZH);
+
+export const NOVEL_NARRATIVE_ORDER_EN_TO_ZH = freeze({
+  chronological: '顺叙',
+  flashback: '倒叙',
+  intercut: '插叙',
+});
+export const NOVEL_NARRATIVE_ORDER_ZH_TO_EN = invert(NOVEL_NARRATIVE_ORDER_EN_TO_ZH);
+
+export const NOVEL_BOOK_KEY_MAP = freeze({
+  title: '书名',
+  author: '作者',
+  description: '简介',
+  order: '排序',
+  export: '导出',
+  writing_rules: '文本规范',
+  style_preset: '文风预设',
+  default_style: '默认文风',
+});
+const INV_NOVEL_BOOK = invert(NOVEL_BOOK_KEY_MAP);
+
+export const NOVEL_EXPORT_KEY_MAP = freeze({
+  language: '语言',
+});
+const INV_NOVEL_EXPORT = invert(NOVEL_EXPORT_KEY_MAP);
+
+export const NOVEL_VOLUME_KEY_MAP = freeze({
+  title: '标题',
+  description: '简介',
+  order: '排序',
+});
+const INV_NOVEL_VOLUME = invert(NOVEL_VOLUME_KEY_MAP);
+
+export const NOVEL_BRANCH_KEY_MAP = freeze({
+  title: '标题',
+  description: '简介',
+  order: '排序',
+  base_worldline: '基准世界线',
+  base_time: '基准时间',
+  anchor_event: '锚点事件',
+  history_choices: '历史选择',
+  premise: '前提',
+  writing_rules: '文本规范',
+  style_preset: '文风预设',
+  default_style: '默认文风',
+});
+const INV_NOVEL_BRANCH = invert(NOVEL_BRANCH_KEY_MAP);
+
+export const NOVEL_SOURCE_SAVE_KEY_MAP = freeze({
+  save_id: '存档ID',
+  floors: '楼层',
+});
+const INV_NOVEL_SOURCE_SAVE = invert(NOVEL_SOURCE_SAVE_KEY_MAP);
+
+function normalizePlayerObject(raw, file, issues) {
+  if (!isMap(raw)) return {value: raw, locale: 'unknown'};
+  const res = mapKeys(raw, CARD_PLAYER_KEY_MAP, file, issues, {label: '玩家'});
+  const p = res.value;
+  if (has(p, '模式')) p.模式 = mapEnum(p.模式, CARD_PLAYER_MODE_EN_TO_ZH).value;
+  return {value: p, locale: res.locale};
+}
+
+function normalizeCardOpening(raw, file, issues) {
+  if (!isMap(raw)) return {value: raw, locale: 'unknown'};
+  const res = mapKeys(raw, CARD_OPENING_KEY_MAP, file, issues, {label: '开局'});
+  let locale = res.locale;
+  const o = res.value;
+  if (has(o, '角色组')) {
+    const gRes = normalizeGroupChoices(o.角色组, file, issues);
+    o.角色组 = gRes.value;
+    locale = mergeLocale(locale, gRes.locale);
+  }
+  if (isMap(o.历史选择)) {
+    const choices = {};
+    for (const [eid, ch] of Object.entries(o.历史选择)) {
+      if (ch === 'not_occurred') { locale = mergeLocale(locale, 'en'); setOwn(choices, eid, '未发生'); }
+      else setOwn(choices, eid, ch);
+    }
+    o.历史选择 = choices;
+  }
+  if (has(o, '玩家')) {
+    const pRes = normalizePlayerObject(o.玩家, file, issues);
+    o.玩家 = pRes.value;
+    locale = mergeLocale(locale, pRes.locale);
+  }
+  return {value: o, locale};
+}
+
+export function normalizeCard(raw, file = 'card.yaml') {
+  const issues = [];
+  if (!isMap(raw)) return {value: raw, locale: 'unknown', issues};
+  const {value, locale: topLoc} = mapKeys(raw, CARD_KEY_MAP, file, issues, {label: '卡面'});
+  let locale = topLoc;
+  if (has(value, '开局')) {
+    const oRes = normalizeCardOpening(value.开局, file, issues);
+    value.开局 = oRes.value;
+    locale = mergeLocale(locale, oRes.locale);
+  }
+  if (Array.isArray(value.开场命令)) {
+    value.开场命令 = value.开场命令.map(cmd => {
+      const cRes = normalizeCommand(cmd, file);
+      issues.push(...cRes.issues);
+      locale = mergeLocale(locale, cRes.locale);
+      return cRes.value;
+    });
+  }
+  if (has(value, '可选在场') && Array.isArray(value.可选在场)) {
+    value.可选在场 = value.可选在场.map(normalizePlayerId);
+  }
+  if (has(value, '必需角色组') && Array.isArray(value.必需角色组)) {
+    value.必需角色组 = value.必需角色组.map(normalizePlayerId);
+  }
+  if (has(value, '玩家')) {
+    const pRes = normalizePlayerObject(value.玩家, file, issues);
+    value.玩家 = pRes.value;
+    locale = mergeLocale(locale, pRes.locale);
+  }
+  if (isMap(value.按方案)) {
+    const plans = {};
+    for (const [planId, entryRaw] of Object.entries(value.按方案)) {
+      if (!isMap(entryRaw)) { setOwn(plans, planId, entryRaw); continue; }
+      const eRes = mapKeys(entryRaw, CARD_PLAN_OPENING_KEY_MAP, file, issues, {label: `按方案.${planId}`});
+      locale = mergeLocale(locale, eRes.locale);
+      const entry = eRes.value;
+      if (Array.isArray(entry.开场命令)) {
+        entry.开场命令 = entry.开场命令.map(cmd => {
+          const cRes = normalizeCommand(cmd, file);
+          issues.push(...cRes.issues);
+          locale = mergeLocale(locale, cRes.locale);
+          return cRes.value;
+        });
+      }
+      if (Array.isArray(entry.可选在场)) entry.可选在场 = entry.可选在场.map(normalizePlayerId);
+      if (Array.isArray(entry.必需角色组)) entry.必需角色组 = entry.必需角色组.map(normalizePlayerId);
+      if (has(entry, '玩家')) {
+        const pRes = normalizePlayerObject(entry.玩家, file, issues);
+        entry.玩家 = pRes.value;
+        locale = mergeLocale(locale, pRes.locale);
+      }
+      setOwn(plans, planId, entry);
+    }
+    value.按方案 = plans;
+  }
+  return {value, locale, issues};
+}
+
+export function normalizeThemeConfig(raw, file = 'appearance/theme.yaml') {
+  const issues = [];
+  if (!isMap(raw)) return {value: raw, locale: 'unknown', issues};
+  const extendedMap = {...THEME_KEY_MAP, cssFile: '样式文件', ID: 'id', 简介: '说明', 继承: '基座'};
+  const {value, locale: topLoc} = mapKeys(raw, extendedMap, file, issues, {label: '主题'});
+  let locale = topLoc;
+  if (isMap(value.布局)) {
+    const lRes = mapKeys(value.布局, THEME_LAYOUT_KEY_MAP, file, issues, {label: '主题.layout'});
+    value.布局 = lRes.value;
+    locale = mergeLocale(locale, lRes.locale);
+  }
+  return {value, locale, issues};
+}
+
+export function normalizeGuidelinesConfig(raw, file = 'guidelines/config.yaml') {
+  const issues = [];
+  if (!isMap(raw)) return {value: raw, locale: 'unknown', issues};
+  const {value, locale: topLoc} = mapKeys(raw, GUIDELINES_CONFIG_KEY_MAP, file, issues, {label: '规范配置'});
+  let locale = topLoc;
+  for (const key of ['文本规范', '文风', '旁白']) {
+    if (typeof value[key] === 'string') {
+      const m = mapEnum(value[key].trim(), GUIDELINES_VALUE_EN_TO_ZH);
+      value[key] = m.value;
+      locale = mergeLocale(locale, m.locale);
+    }
+  }
+  return {value, locale, issues};
+}
+
+export function normalizeGuidelinesMeta(raw, file = '') {
+  const issues = [];
+  if (!isMap(raw)) return {value: raw, locale: 'unknown', issues};
+  const {value, locale} = mapKeys(raw, GUIDELINES_META_KEY_MAP, file, issues, {label: '规范元数据'});
+  return {value, locale, issues};
+}
+
+export function normalizeGuidelinesPath(relPath) {
+  const clean = String(relPath ?? '').replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/^\/+/u, '');
+  const parts = clean.split('/');
+  if (!parts.length || !parts[0]) return {internalPath: clean, locale: 'unknown'};
+  let locale = 'unknown';
+  let rest = parts;
+  if (parts[0] === 'guidelines') {
+    locale = 'en';
+    rest = parts.slice(1);
+  } else if (parts[0] === '规范') {
+    locale = 'zh';
+    rest = parts.slice(1);
+  }
+  if (!rest.length) return {internalPath: '规范', locale};
+  const out = [...rest];
+  if (out[0] === 'config.yaml') {
+    out[0] = '配置.yaml';
+    locale = mergeLocale(locale, 'en');
+  } else if (out[0] === '配置.yaml') {
+    locale = mergeLocale(locale, 'zh');
+  } else if (has(GUIDELINES_SUBDIR_EN_TO_ZH, out[0])) {
+    out[0] = GUIDELINES_SUBDIR_EN_TO_ZH[out[0]];
+    locale = mergeLocale(locale, 'en');
+  } else if (has(GUIDELINES_SUBDIR_ZH_TO_EN, out[0])) {
+    locale = mergeLocale(locale, 'zh');
+  }
+  return {internalPath: `规范/${out.join('/')}`, locale};
+}
+
+export function normalizeNovelFrontmatter(raw, file = '') {
+  const issues = [];
+  if (!isMap(raw)) return {value: raw, locale: 'unknown', issues};
+  const {value, locale: topLoc} = mapKeys(raw, NOVEL_FRONTMATTER_KEY_MAP, file, issues, {label: '小说章节'});
+  let locale = topLoc;
+  if (typeof value.状态 === 'string') {
+    const sRes = mapEnum(value.状态.trim(), NOVEL_STATUS_EN_TO_ZH);
+    value.状态 = sRes.value;
+    locale = mergeLocale(locale, sRes.locale);
+  }
+  if (typeof value.叙事顺序 === 'string') {
+    const oRes = mapEnum(value.叙事顺序.trim(), NOVEL_NARRATIVE_ORDER_EN_TO_ZH);
+    value.叙事顺序 = oRes.value;
+    locale = mergeLocale(locale, oRes.locale);
+  }
+  if (isMap(value.来源存档)) {
+    const ssRes = mapKeys(value.来源存档, NOVEL_SOURCE_SAVE_KEY_MAP, file, issues, {label: '来源存档'});
+    value.来源存档 = ssRes.value;
+    locale = mergeLocale(locale, ssRes.locale);
+  }
+  return {value, locale, issues};
+}
+
+export function normalizeNovelBook(raw, file = 'novel/book.yaml') {
+  const issues = [];
+  if (!isMap(raw)) return {value: raw, locale: 'unknown', issues};
+  const {value, locale: topLoc} = mapKeys(raw, NOVEL_BOOK_KEY_MAP, file, issues, {label: '书目'});
+  let locale = topLoc;
+  if (isMap(value.导出)) {
+    const eRes = mapKeys(value.导出, NOVEL_EXPORT_KEY_MAP, file, issues, {label: '书目.导出'});
+    value.导出 = eRes.value;
+    locale = mergeLocale(locale, eRes.locale);
+  }
+  return {value, locale, issues};
+}
+
+export function normalizeNovelVolumeMeta(raw, file = '') {
+  const issues = [];
+  if (!isMap(raw)) return {value: raw, locale: 'unknown', issues};
+  const {value, locale} = mapKeys(raw, NOVEL_VOLUME_KEY_MAP, file, issues, {label: '卷'});
+  return {value, locale, issues};
+}
+
+export function normalizeNovelBranchMeta(raw, file = '') {
+  const issues = [];
+  if (!isMap(raw)) return {value: raw, locale: 'unknown', issues};
+  const {value, locale: topLoc} = mapKeys(raw, NOVEL_BRANCH_KEY_MAP, file, issues, {label: '支线'});
+  let locale = topLoc;
+  if (isMap(value.历史选择)) {
+    const choices = {};
+    for (const [eid, ch] of Object.entries(value.历史选择)) {
+      if (ch === 'not_occurred') { locale = mergeLocale(locale, 'en'); setOwn(choices, eid, '未发生'); }
+      else setOwn(choices, eid, ch);
+    }
+    value.历史选择 = choices;
+  }
+  return {value, locale, issues};
+}
+
+export function normalizeNovelPathSchema(relPath) {
+  const clean = String(relPath ?? '').replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/^\/+/u, '');
+  const parts = clean.split('/');
+  if (!parts.length || !parts[0]) return {internalPath: clean, locale: 'unknown'};
+  let locale = 'unknown';
+  let rest = parts;
+  if (parts[0] === 'novel') {
+    locale = 'en';
+    rest = parts.slice(1);
+  } else if (parts[0] === '小说') {
+    locale = 'zh';
+    rest = parts.slice(1);
+  }
+  if (!rest.length) return {internalPath: '', locale};
+  const out = [...rest];
+  if (has(NOVEL_FILE_EN_TO_ZH, out[0])) {
+    out[0] = NOVEL_FILE_EN_TO_ZH[out[0]];
+    locale = mergeLocale(locale, 'en');
+  } else if (has(NOVEL_FILE_ZH_TO_EN, out[0])) {
+    locale = mergeLocale(locale, 'zh');
+  } else if (has(NOVEL_SUBDIR_EN_TO_ZH, out[0])) {
+    out[0] = NOVEL_SUBDIR_EN_TO_ZH[out[0]];
+    locale = mergeLocale(locale, 'en');
+  } else if (has(NOVEL_SUBDIR_ZH_TO_EN, out[0])) {
+    locale = mergeLocale(locale, 'zh');
+  }
+  const lastIdx = out.length - 1;
+  if (lastIdx > 0 && has(NOVEL_FILE_EN_TO_ZH, out[lastIdx])) {
+    out[lastIdx] = NOVEL_FILE_EN_TO_ZH[out[lastIdx]];
+    locale = mergeLocale(locale, 'en');
+  } else if (lastIdx > 0 && has(NOVEL_FILE_ZH_TO_EN, out[lastIdx])) {
+    locale = mergeLocale(locale, 'zh');
+  }
+  return {internalPath: out.join('/'), locale};
+}
+
+// ---------------------------------------------------------------------------
+// 10. ISO 纪年转换纯函数
+// ---------------------------------------------------------------------------
+
+export function convertDateToIso(value, calendarDecl) {
+  if (typeof value !== 'string' || !value || !isMap(calendarDecl)) return value;
+  const cal = normalizeCalendar(calendarDecl).value;
+  if (!isMap(cal) || typeof cal.前缀 !== 'string' || !Number.isSafeInteger(cal.年位数)) return value;
+  const prefix = cal.前缀;
+  const digits = cal.年位数;
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const cjkRe = new RegExp(`^${escaped}(前)?(\\d{1,11})年(?:(\\d{1,2})月(\\d{1,2})日)?$`, 'u');
+  const match = cjkRe.exec(value);
+  if (!match) return value;
+  const pre = Boolean(match[1]);
+  const rawYear = Number(match[2]);
+  if (pre && rawYear === 0) return value;
+  const yearText = String(rawYear).padStart(digits, '0');
+  const hasMd = match[3] !== undefined && match[4] !== undefined;
+  if (!hasMd) return `${prefix}${pre ? '-' : ''}${yearText}`;
+  const mm = String(Number(match[3])).padStart(2, '0');
+  const dd = String(Number(match[4])).padStart(2, '0');
+  return `${prefix}${pre ? '-' : ''}${yearText}-${mm}-${dd}`;
+}
+
+// ---------------------------------------------------------------------------
+// 11. 递归英文反归一化（供 migrateProjectToEnglish 单一事实源复用）
+// ---------------------------------------------------------------------------
+
+const INV_LOCATION_FIELD = invert(LOCATION_FIELD_MAP);
+const INV_CHANNEL = invert(CHANNEL_KEY_MAP);
+const INV_BASEMAP = invert(BASEMAP_KEY_MAP);
+const INV_LIBRARY = invert(LIBRARY_KEY_MAP);
+const INV_FIELD_SCHEMA = invert(FIELD_SCHEMA_KEY_MAP);
+const INV_FIELD_MAP = invert(FIELD_MAP_KEY_MAP);
+const INV_DIMENSION = invert(DIMENSION_KEY_MAP);
+const INV_DIMENSION_MEMBER = invert(DIMENSION_MEMBER_KEY_MAP);
+const INV_SKILL_RULE = invert(SKILL_RULE_KEY_MAP);
+const INV_ID_RULE = invert(ID_RULE_KEY_MAP);
+const INV_LENGTH_BUDGET = invert(LENGTH_BUDGET_KEY_MAP);
+const INV_COUNT_CHARS = invert(COUNT_CHARS_KEY_MAP);
+const INV_VARIANT = invert(VARIANT_KEY_MAP);
+const INV_PROFILE_ITEM = invert(PROFILE_ITEM_KEY_MAP);
+const INV_INITIAL_EQUIPMENT = invert(INITIAL_EQUIPMENT_KEY_MAP);
+const INV_EQUIPMENT_VALUE = invert(EQUIPMENT_VALUE_KEY_MAP);
+const INV_APPEARANCE = invert(APPEARANCE_KEY_MAP);
+const INV_BASIC_ABILITIES = invert(BASIC_ABILITIES_KEY_MAP);
+const INV_SKILL_NOTE = invert(SKILL_NOTE_KEY_MAP);
+const INV_SPEECH = invert(SPEECH_KEY_MAP);
+const INV_TRIGGER_TIME = invert(TRIGGER_TIME_KEY_MAP);
+const INV_EVENT_BRANCH = invert(EVENT_BRANCH_KEY_MAP);
+const INV_POSITION_BRANCH = invert(POSITION_BRANCH_KEY_MAP);
+const INV_DIALOGUE = invert(DIALOGUE_KEY_MAP);
+const INV_CHAIN_ENDING = invert(CHAIN_ENDING_KEY_MAP);
+const INV_OPENING_GROUP_CHOICE = invert(OPENING_GROUP_CHOICE_KEY_MAP);
+const INV_OPENING_OPTION_ITEM = invert(OPENING_OPTION_ITEM_KEY_MAP);
+const INV_SOURCE_RECORD = invert(SOURCE_RECORD_KEY_MAP);
+const INV_SETTINGS_ROOT = invert(SETTINGS_ROOT_KEY_MAP);
+const INV_SETTINGS = invert(SETTINGS_KEY_MAP);
+const INV_PRESENT_CHARS = invert(PRESENT_CHARS_KEY_MAP);
+const INV_ENTRY_CHARS_DEFAULT = invert(ENTRY_CHARS_DEFAULT_KEY_MAP);
+const INV_CURRENT_LOCATION = invert(CURRENT_LOCATION_KEY_MAP);
+
+const INV_CONDITION_PARAM_KEY_MAPS = freeze(
+  Object.fromEntries(Object.entries(CONDITION_PARAM_KEY_MAPS).map(([type, m]) => [type, invert(m)])),
+);
+const INV_COMMAND_PARAM_MAPS = freeze(
+  Object.fromEntries(Object.entries(COMMAND_PARAM_MAPS).map(([name, m]) => [name, invert(m)])),
+);
+
+function orderObjectKeys(obj, keyOrder) {
+  if (!isMap(obj) || !Array.isArray(keyOrder) || !keyOrder.length) return obj;
+  const out = {};
+  for (const key of keyOrder) {
+    if (has(obj, key)) setOwn(out, key, obj[key]);
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    if (!has(out, k)) setOwn(out, k, v);
+  }
+  return out;
+}
+
+function reverseEnum(val, zhToEn) {
+  return typeof val === 'string' && has(zhToEn, val) ? zhToEn[val] : val;
+}
+
+function denormalizePlayerId(val) {
+  return val === '玩家' ? 'player' : val;
+}
+
+function denormalizeSubjectId(val) {
+  if (val === '<主体>') return '<subject>';
+  if (val === '玩家') return 'player';
+  return val;
+}
+
+function denormalizeLibName(name) {
+  return has(BUILTIN_LIBRARY_ZH_TO_EN, name) ? BUILTIN_LIBRARY_ZH_TO_EN[name] : name;
+}
+
+export function denormalizeDotPathToEnglish(rawPath, {allowSubject = false} = {}) {
+  if (typeof rawPath !== 'string' || !rawPath.length) return rawPath;
+  const parts = rawPath.split('.');
+  if (parts[0] === '世界' || parts[0] === 'world') {
+    parts[0] = 'world';
+    if (parts[1] === '剧情标记') parts[1] = 'plot_flags';
+    return parts.join('.');
+  }
+  if (parts[0] === '角色' || parts[0] === 'character') {
+    parts[0] = 'character';
+    if (parts.length >= 2) {
+      if (allowSubject && parts[1] === '<主体>') parts[1] = '<subject>';
+      else if (parts[1] === '玩家') parts[1] = 'player';
+    }
+    if (parts.length >= 3 && has(ROLE_SKELETON_ZH_TO_EN, parts[2])) {
+      parts[2] = ROLE_SKELETON_ZH_TO_EN[parts[2]];
+    }
+    return parts.join('.');
+  }
+  return rawPath;
+}
+
+export function denormalizeDomainRefToEnglish(value) {
+  if (value === '纪年') return 'calendar';
+  if (typeof value !== 'string') return value;
+  const dot = value.indexOf('.');
+  if (dot < 0) return value;
+  const prefix = value.slice(0, dot), rest = value.slice(dot + 1);
+  if (prefix === '词表' && rest === '装备状态') return 'vocab.equipment_state';
+  if (has(DOMAIN_PREFIX_ZH_TO_EN, prefix)) return `${DOMAIN_PREFIX_ZH_TO_EN[prefix]}.${rest}`;
+  return value;
+}
+
+function denormalizeRefTargetToEnglish(value) {
+  return has(FIELD_REF_ZH_TO_EN, value) ? FIELD_REF_ZH_TO_EN[value] : value;
+}
+
+function denormalizeIdNamespaceToEnglish(ns) {
+  if (has(ID_NAMESPACE_ZH_TO_EN, ns)) return ID_NAMESPACE_ZH_TO_EN[ns];
+  if (typeof ns === 'string' && ns.endsWith('ID') && ns.length > 2) {
+    const rawLib = ns.slice(0, -2);
+    return `${denormalizeLibName(rawLib)}_id`;
+  }
+  return ns;
+}
+
+function denormalizeFieldSchemaToEnglish(schema) {
+  if (!isMap(schema)) return schema;
+  const out = reverseKeys(schema, INV_FIELD_SCHEMA);
+  if (has(out, 'shape')) out.shape = reverseEnum(out.shape, FIELD_SHAPE_ZH_TO_EN);
+  if (typeof out.values === 'string') out.values = denormalizeDomainRefToEnglish(out.values);
+  if (typeof out.ref === 'string') out.ref = denormalizeRefTargetToEnglish(out.ref);
+  if (isMap(out.subfields)) {
+    const subs = {};
+    for (const [k, v] of Object.entries(out.subfields)) setOwn(subs, k, denormalizeFieldSchemaToEnglish(v));
+    out.subfields = subs;
+  }
+  if (isMap(out.map)) {
+    const m = reverseKeys(out.map, INV_FIELD_MAP);
+    if (has(m, 'key')) m.key = denormalizeFieldSchemaToEnglish(m.key);
+    if (has(m, 'value')) m.value = denormalizeFieldSchemaToEnglish(m.value);
+    out.map = m;
+  }
+  if (isMap(out.set)) out.set = denormalizeFieldSchemaToEnglish(out.set);
+  return out;
+}
+
+function denormalizeFieldSchemaMapToEnglish(rawMap) {
+  if (!isMap(rawMap)) return rawMap;
+  const out = {};
+  for (const [k, v] of Object.entries(rawMap)) setOwn(out, k, denormalizeFieldSchemaToEnglish(v));
+  return out;
+}
+
+export function denormalizeConditionToEnglish(node, {isoDates = false, calendarDecl = null} = {}) {
+  if (!isMap(node)) return node;
+  const keys = Object.keys(node);
+  if (keys.length !== 1) return node;
+  const rawType = keys[0], rawVal = node[rawType];
+  if (rawType === 'all' || rawType === 'any' || rawType === 'none') {
+    return {
+      [rawType]: Array.isArray(rawVal)
+        ? rawVal.map(child => denormalizeConditionToEnglish(child, {isoDates, calendarDecl}))
+        : rawVal,
+    };
+  }
+  const internalType = has(CONDITION_TYPE_EN_TO_ZH, rawType) ? CONDITION_TYPE_EN_TO_ZH[rawType] : rawType;
+  const enType = has(CONDITION_TYPE_ZH_TO_EN, internalType) ? CONDITION_TYPE_ZH_TO_EN[internalType] : rawType;
+  if (!isMap(rawVal)) return {[enType]: rawVal};
+  const invParams = INV_CONDITION_PARAM_KEY_MAPS[internalType];
+  const val = invParams ? reverseKeys(rawVal, invParams) : {...rawVal};
+  if (internalType === '事件串状态' && has(val, 'state')) {
+    val.state = reverseEnum(val.state, ARC_STATE_ZH_TO_EN);
+  } else if (internalType === '当前时间') {
+    if (has(val, 'op')) val.op = reverseEnum(val.op, TIME_OP_ZH_TO_EN);
+    if (isoDates && calendarDecl && typeof val.value === 'string') {
+      val.value = convertDateToIso(val.value, calendarDecl);
+    }
+  } else if (internalType === '剧情标记' && has(val, 'op')) {
+    val.op = reverseEnum(val.op, FLAG_OP_ZH_TO_EN);
+  } else if (internalType === '角色状态') {
+    if (typeof val.path === 'string' && has(ROLE_SKELETON_ZH_TO_EN, val.path)) {
+      val.path = ROLE_SKELETON_ZH_TO_EN[val.path];
+    }
+    if (val.path === 'life_state' && Array.isArray(val.in)) {
+      val.in = val.in.map(item => reverseEnum(item, LIFE_STATE_ZH_TO_EN));
+    }
+  }
+  return {[enType]: orderObjectKeys(val, ENGLISH_KEY_ORDER.conditionParams[enType])};
+}
+
+export function denormalizeChangeToEnglish(change) {
+  if (!isMap(change)) return change;
+  const out = reverseKeys(change, INV_CHANGE);
+  if (typeof out.path === 'string') out.path = denormalizeDotPathToEnglish(out.path);
+  if (has(out, 'op')) out.op = reverseEnum(out.op, CHANGE_OP_ZH_TO_EN);
+  if (has(out, 'value') && typeof out.path === 'string') {
+    const parts = out.path.split('.');
+    if (parts[0] === 'character' && parts[2] === 'life_state') {
+      out.value = reverseEnum(out.value, LIFE_STATE_ZH_TO_EN);
+    } else if (parts[0] === 'character' && parts[2] === 'equipment' && isMap(out.value)) {
+      out.value = reverseKeys(out.value, INV_EQUIPMENT_VALUE);
+    }
+  }
+  return orderObjectKeys(out, ENGLISH_KEY_ORDER.change);
+}
+
+const INV_FORESHADOW_OP = freeze({新增: 'add', 更新: 'update', 完结: 'resolve'});
+const INV_PENDING_OP = freeze({新增: 'add', 移除: 'remove'});
+
+export function denormalizeCommandToEnglish(command) {
+  if (!isMap(command) || Object.keys(command).length !== 1) return command;
+  const rawName = Object.keys(command)[0];
+  const rawParams = command[rawName];
+  const internalName = has(COMMAND_NAME_EN_TO_ZH, rawName) ? COMMAND_NAME_EN_TO_ZH[rawName] : rawName;
+  const enName = has(COMMAND_NAME_ZH_TO_EN, internalName) ? COMMAND_NAME_ZH_TO_EN[internalName] : rawName;
+  if (!isMap(rawParams)) return {[enName]: rawParams};
+  const invParams = INV_COMMAND_PARAM_MAPS[internalName];
+  const params = invParams ? reverseKeys(rawParams, invParams) : {...rawParams};
+  if (internalName === '确认事件') {
+    if (Array.isArray(params.participants)) params.participants = params.participants.map(denormalizePlayerId);
+  } else if (internalName === '动态事件') {
+    if (Array.isArray(params.participants)) params.participants = params.participants.map(denormalizePlayerId);
+    if (Array.isArray(params.changes)) params.changes = params.changes.map(denormalizeChangeToEnglish);
+  } else if (internalName === '写场景') {
+    if (isMap(params.current_location)) params.current_location = reverseKeys(params.current_location, INV_CURRENT_LOCATION);
+    if (isMap(params.present)) {
+      const next = {};
+      for (const [k, v] of Object.entries(params.present)) setOwn(next, denormalizePlayerId(k), v);
+      params.present = next;
+    }
+  } else if (internalName === '待定项') {
+    if (has(params, 'op')) params.op = reverseEnum(params.op, INV_PENDING_OP);
+    if (typeof params.path === 'string') params.path = denormalizeDotPathToEnglish(params.path);
+  } else if (internalName === '动态伏笔') {
+    if (has(params, 'op')) params.op = reverseEnum(params.op, INV_FORESHADOW_OP);
+    if (Array.isArray(params.characters)) params.characters = params.characters.map(denormalizePlayerId);
+  } else if (internalName === '触发回溯') {
+    if (typeof params.subject === 'string') params.subject = denormalizePlayerId(params.subject);
+    if (Array.isArray(params.retained_changes)) params.retained_changes = params.retained_changes.map(denormalizeChangeToEnglish);
+  }
+  return {[enName]: params};
+}
+
+function cleanEnglishTabooItem(item) {
+  if (typeof item !== 'string') return item;
+  const trimmed = item.trim();
+  const match = /^不\s+([A-Za-z][\s\S]*)$/u.exec(trimmed);
+  if (!match) return item;
+  const rest = match[1].trim();
+  if (!rest) return item;
+  const enBanRe = /^(?:never|do\s+not|don['’]t|must\s+not|mustn['’]t|cannot|can['’]t|will\s+not|won['’]t|should\s+not|shouldn['’]t|no|not|avoid|refrain)\b/iu;
+  if (enBanRe.test(rest)) return rest;
+  return `Never ${rest[0].toLowerCase()}${rest.slice(1)}`;
+}
+
+function denormalizeGroupChoicesToEnglish(rawChoices) {
+  if (!isMap(rawChoices)) return rawChoices;
+  const out = {};
+  for (const [gid, choice] of Object.entries(rawChoices)) {
+    setOwn(out, gid, isMap(choice) ? orderObjectKeys(reverseKeys(choice, INV_OPENING_GROUP_CHOICE), ENGLISH_KEY_ORDER.openingGroupChoice) : choice);
+  }
+  return out;
+}
+
+function denormalizePlayerToEnglish(raw) {
+  if (!isMap(raw)) return raw;
+  const p = reverseKeys(raw, INV_CARD_PLAYER);
+  if (has(p, 'mode')) p.mode = reverseEnum(p.mode, CARD_PLAYER_MODE_ZH_TO_EN);
+  return p;
+}
+
+export function denormalizeCardToEnglish(raw, {isoDates = false, calendarDecl = null} = {}) {
+  const norm = normalizeCard(raw).value;
+  if (!isMap(norm)) return norm;
+  const out = reverseKeys(norm, INV_CARD);
+  if (isMap(out.opening)) {
+    const o = reverseKeys(out.opening, INV_CARD_OPENING);
+    if (isoDates && calendarDecl && typeof o.start_time === 'string') {
+      o.start_time = convertDateToIso(o.start_time, calendarDecl);
+    }
+    if (has(o, 'character_groups')) o.character_groups = denormalizeGroupChoicesToEnglish(o.character_groups);
+    if (isMap(o.history_choices)) {
+      const ch = {};
+      for (const [eid, val] of Object.entries(o.history_choices)) setOwn(ch, eid, val === '未发生' ? 'not_occurred' : val);
+      o.history_choices = ch;
+    }
+    if (has(o, 'player')) o.player = denormalizePlayerToEnglish(o.player);
+    out.opening = orderObjectKeys(o, ENGLISH_KEY_ORDER.cardOpening);
+  }
+  if (Array.isArray(out.opening_commands)) out.opening_commands = out.opening_commands.map(denormalizeCommandToEnglish);
+  if (Array.isArray(out.optional_present)) out.optional_present = out.optional_present.map(denormalizePlayerId);
+  if (Array.isArray(out.required_groups)) out.required_groups = out.required_groups.map(denormalizePlayerId);
+  if (has(out, 'player')) out.player = denormalizePlayerToEnglish(out.player);
+  if (isMap(out.plan_openings)) {
+    const plans = {};
+    for (const [pid, entry] of Object.entries(out.plan_openings)) {
+      if (!isMap(entry)) { setOwn(plans, pid, entry); continue; }
+      const e = reverseKeys(entry, INV_CARD_PLAN_OPENING);
+      if (Array.isArray(e.opening_commands)) e.opening_commands = e.opening_commands.map(denormalizeCommandToEnglish);
+      if (Array.isArray(e.optional_present)) e.optional_present = e.optional_present.map(denormalizePlayerId);
+      if (Array.isArray(e.required_groups)) e.required_groups = e.required_groups.map(denormalizePlayerId);
+      if (has(e, 'player')) e.player = denormalizePlayerToEnglish(e.player);
+      setOwn(plans, pid, orderObjectKeys(e, ENGLISH_KEY_ORDER.cardPlanOpening));
+    }
+    out.plan_openings = plans;
+  }
+  return orderObjectKeys(out, ENGLISH_KEY_ORDER.card);
+}
+
+export function denormalizeThemeToEnglish(raw) {
+  const norm = normalizeThemeConfig(raw).value;
+  if (!isMap(norm)) return norm;
+  const out = reverseKeys(norm, INV_THEME);
+  if (isMap(out.layout)) {
+    out.layout = orderObjectKeys(reverseKeys(out.layout, THEME_LAYOUT_ZH_TO_EN), ENGLISH_KEY_ORDER.themeLayout);
+  }
+  return orderObjectKeys(out, ENGLISH_KEY_ORDER.theme);
+}
+
+export function denormalizeGuidelinesConfigToEnglish(raw) {
+  const norm = normalizeGuidelinesConfig(raw).value;
+  if (!isMap(norm)) return norm;
+  const out = reverseKeys(norm, INV_GUIDELINES_CONFIG);
+  for (const key of ['writing_rules', 'style', 'narrator']) {
+    if (typeof out[key] === 'string') out[key] = reverseEnum(out[key], GUIDELINES_VALUE_ZH_TO_EN);
+  }
+  return orderObjectKeys(out, ENGLISH_KEY_ORDER.guidelinesConfig);
+}
+
+export function denormalizeGuidelinesMetaToEnglish(raw) {
+  const norm = normalizeGuidelinesMeta(raw).value;
+  if (!isMap(norm)) return norm;
+  return reverseKeys(norm, GUIDELINES_META_ZH_TO_EN);
+}
+
+export function denormalizeNovelFrontmatterToEnglish(raw, {isoDates = false, calendarDecl = null} = {}) {
+  const norm = normalizeNovelFrontmatter(raw).value;
+  if (!isMap(norm)) return norm;
+  const out = reverseKeys(norm, NOVEL_FRONTMATTER_ZH_TO_EN);
+  if (typeof out.status === 'string') out.status = reverseEnum(out.status, NOVEL_STATUS_ZH_TO_EN);
+  if (typeof out.narrative_order === 'string') out.narrative_order = reverseEnum(out.narrative_order, NOVEL_NARRATIVE_ORDER_ZH_TO_EN);
+  if (isoDates && calendarDecl && typeof out.time === 'string') {
+    out.time = convertDateToIso(out.time, calendarDecl);
+  }
+  if (isMap(out.source_save)) out.source_save = reverseKeys(out.source_save, INV_NOVEL_SOURCE_SAVE);
+  return orderObjectKeys(out, ENGLISH_KEY_ORDER.novelFrontmatter);
+}
+
+export function denormalizeNovelBookToEnglish(raw) {
+  const norm = normalizeNovelBook(raw).value;
+  if (!isMap(norm)) return norm;
+  const out = reverseKeys(norm, INV_NOVEL_BOOK);
+  if (isMap(out.export)) out.export = reverseKeys(out.export, INV_NOVEL_EXPORT);
+  for (const k of ['writing_rules', 'style_preset']) {
+    if (typeof out[k] === 'string') out[k] = reverseEnum(out[k], GUIDELINES_VALUE_ZH_TO_EN);
+  }
+  return out;
+}
+
+export function denormalizeNovelVolumeMetaToEnglish(raw) {
+  const norm = normalizeNovelVolumeMeta(raw).value;
+  if (!isMap(norm)) return norm;
+  return reverseKeys(norm, INV_NOVEL_VOLUME);
+}
+
+export function denormalizeNovelBranchMetaToEnglish(raw, {isoDates = false, calendarDecl = null} = {}) {
+  const norm = normalizeNovelBranchMeta(raw).value;
+  if (!isMap(norm)) return norm;
+  const out = reverseKeys(norm, INV_NOVEL_BRANCH);
+  if (isoDates && calendarDecl && typeof out.base_time === 'string') {
+    out.base_time = convertDateToIso(out.base_time, calendarDecl);
+  }
+  if (isMap(out.history_choices)) {
+    const ch = {};
+    for (const [eid, val] of Object.entries(out.history_choices)) setOwn(ch, eid, val === '未发生' ? 'not_occurred' : val);
+    out.history_choices = ch;
+  }
+  for (const k of ['writing_rules', 'style_preset']) {
+    if (typeof out[k] === 'string') out[k] = reverseEnum(out[k], GUIDELINES_VALUE_ZH_TO_EN);
+  }
+  return out;
+}
+
+export function denormalizeSettingsToEnglish(raw) {
+  const norm = normalizeSettingsInput(raw).value;
+  if (!isMap(norm)) return norm;
+  const out = reverseKeys(norm, INV_SETTINGS_ROOT);
+  if (!isMap(out.settings)) return out;
+  const s = reverseKeys(out.settings, INV_SETTINGS);
+  for (const key of ['experiences', 'candidates', 'foreshadowing']) {
+    if (isMap(s[key])) s[key] = orderObjectKeys(reverseKeys(s[key], INV_COUNT_CHARS), ENGLISH_KEY_ORDER.countChars);
+  }
+  if (isMap(s.present_characters)) {
+    s.present_characters = orderObjectKeys(reverseKeys(s.present_characters, INV_PRESENT_CHARS), ENGLISH_KEY_ORDER.presentChars);
+  }
+  if (isMap(s.entry_chars)) {
+    const ecMap = {...INV_ENTRY_CHARS_DEFAULT, ...BUILTIN_LIBRARY_ZH_TO_EN};
+    s.entry_chars = reverseKeys(s.entry_chars, ecMap);
+  }
+  out.settings = orderObjectKeys(s, ENGLISH_KEY_ORDER.settings);
+  return orderObjectKeys(out, ENGLISH_KEY_ORDER.settingsRoot);
+}
+
+export function denormalizeSourceRecordToEnglish(raw) {
+  const norm = normalizeSourceRecord(raw).value;
+  if (!isMap(norm)) return norm;
+  return reverseKeys(norm, INV_SOURCE_RECORD);
+}
+
+export function denormalizeDeclarationToEnglish(kindZh, raw, {isoDates = false} = {}) {
+  const norm = normalizeDeclaration(kindZh, raw).value;
+  if (!isMap(norm)) return norm;
+  switch (kindZh) {
+    case '纪年': {
+      const out = reverseKeys(norm, INV_CALENDAR);
+      if (isoDates) setOwn(out, 'format', 'iso');
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.calendar);
+    }
+    case '空间': {
+      const out = reverseKeys(norm, INV_SPACE);
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.space);
+    }
+    case '事件分类': {
+      const out = reverseKeys(norm, INV_EVENT_TYPES);
+      if (isMap(out.outcomes)) {
+        const outcomes = {};
+        for (const [k, v] of Object.entries(out.outcomes)) {
+          setOwn(outcomes, k, Array.isArray(v) ? v.map(t => reverseEnum(t, OUTCOME_SUPPORT_ZH_TO_EN)) : v);
+        }
+        out.outcomes = outcomes;
+      }
+      return out;
+    }
+    case '本局变量': {
+      const out = reverseKeys(norm, INV_SESSION_VARS);
+      if (isMap(out.vocab)) out.vocab = reverseKeys(out.vocab, VOCAB_NAME_ZH_TO_EN);
+      if (isMap(out.character)) out.character = denormalizeFieldSchemaMapToEnglish(out.character);
+      if (isMap(out.world)) out.world = denormalizeFieldSchemaMapToEnglish(out.world);
+      return out;
+    }
+    case '条目库': {
+      const out = {};
+      for (const [libName, libVal] of Object.entries(norm)) {
+        const enLib = denormalizeLibName(libName);
+        if (!isMap(libVal)) { setOwn(out, enLib, libVal); continue; }
+        const lib = reverseKeys(libVal, INV_LIBRARY);
+        if (has(lib, 'organization')) lib.organization = reverseEnum(lib.organization, LIBRARY_ORG_ZH_TO_EN);
+        if (isMap(lib.fields)) lib.fields = denormalizeFieldSchemaMapToEnglish(lib.fields);
+        setOwn(out, enLib, lib);
+      }
+      return out;
+    }
+    case '能力': {
+      const out = reverseKeys(norm, INV_ABILITIES);
+      if (isMap(out.dimensions)) {
+        const dims = {};
+        for (const [name, dimVal] of Object.entries(out.dimensions)) {
+          if (!isMap(dimVal)) { setOwn(dims, name, dimVal); continue; }
+          const dim = reverseKeys(dimVal, INV_DIMENSION);
+          if (has(dim, 'type')) dim.type = reverseEnum(dim.type, DIMENSION_TYPE_ZH_TO_EN);
+          if (dim.member === '文本') dim.member = 'text';
+          else if (isMap(dim.member)) {
+            const m = reverseKeys(dim.member, INV_DIMENSION_MEMBER);
+            if (typeof m.library === 'string') m.library = denormalizeLibName(m.library);
+            dim.member = m;
+          }
+          setOwn(dims, name, dim);
+        }
+        out.dimensions = dims;
+      }
+      if (Array.isArray(out.skill_rules)) {
+        out.skill_rules = out.skill_rules.map(item => {
+          if (!isMap(item)) return item;
+          const r = reverseKeys(item, INV_SKILL_RULE);
+          if (has(r, 'rule')) r.rule = reverseEnum(r.rule, SKILL_RULE_TYPE_ZH_TO_EN);
+          return r;
+        });
+      }
+      return out;
+    }
+    case '角色分类': return reverseKeys(norm, INV_CHARACTER_TYPES);
+    case '文本规范': {
+      const out = reverseKeys(norm, INV_TEXT_RULES);
+      if (isMap(out.id_rules)) {
+        const idRules = {};
+        for (const [ns, r] of Object.entries(out.id_rules)) {
+          setOwn(idRules, denormalizeIdNamespaceToEnglish(ns), isMap(r) ? reverseKeys(r, INV_ID_RULE) : r);
+        }
+        out.id_rules = idRules;
+      }
+      if (isMap(out.extra_profile_fields)) {
+        const extras = reverseKeys(out.extra_profile_fields, PROFILE_KIND_ZH_TO_EN);
+        for (const [k, v] of Object.entries(extras)) {
+          if (isMap(v)) setOwn(extras, k, denormalizeFieldSchemaMapToEnglish(v));
+        }
+        out.extra_profile_fields = extras;
+      }
+      if (isMap(out.length_budgets)) out.length_budgets = reverseKeys(out.length_budgets, INV_LENGTH_BUDGET);
+      return out;
+    }
+    case '时间回溯': {
+      const out = reverseKeys(norm, INV_TIME_LOOP);
+      if (typeof out.subjects === 'string') out.subjects = denormalizeSubjectId(out.subjects);
+      else if (Array.isArray(out.subjects)) out.subjects = out.subjects.map(denormalizeSubjectId);
+      if (Array.isArray(out.retained_fields)) out.retained_fields = out.retained_fields.map(p => denormalizeDotPathToEnglish(p, {allowSubject: true}));
+      if (has(out, 'checkpoint_strategy')) out.checkpoint_strategy = reverseEnum(out.checkpoint_strategy, TIME_LOOP_STRATEGY_ZH_TO_EN);
+      if (isMap(out.private_memory_limit)) out.private_memory_limit = orderObjectKeys(reverseKeys(out.private_memory_limit, INV_COUNT_CHARS), ENGLISH_KEY_ORDER.countChars);
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.timeLoop);
+    }
+    default: return norm;
+  }
+}
+
+export function denormalizeWorldbookRecordToEnglish(kind, internalParts, diskTop, raw, options = {}) {
+  const {isoDates = false, calendarDecl = null, cleanEnglishBanPrefix = false} = options;
+  if (raw === null || raw === undefined || !isMap(raw)) return raw;
+  if (kind === '设定') {
+    return denormalizeDeclarationToEnglish(internalParts[1].slice(0, -5), raw, {isoDates});
+  }
+  if (kind === '角色组文件') {
+    const norm = normalizeGroup(raw).value;
+    const out = reverseKeys(norm, INV_GROUP);
+    if (has(out, 'init_mode')) out.init_mode = reverseEnum(out.init_mode, INIT_MODE_ZH_TO_EN);
+    if (Array.isArray(out.variants)) {
+      out.variants = out.variants.map(v => isMap(v) ? orderObjectKeys(reverseKeys(v, INV_VARIANT), ENGLISH_KEY_ORDER.variant) : v);
+    }
+    if (Array.isArray(out.profiles)) {
+      out.profiles = out.profiles.map(p => {
+        if (!isMap(p)) return p;
+        const item = reverseKeys(p, INV_PROFILE_ITEM);
+        if (has(item, 'condition') && item.condition !== null) {
+          item.condition = denormalizeConditionToEnglish(item.condition, {isoDates, calendarDecl});
+        }
+        if (Array.isArray(item.initial_equipment)) {
+          item.initial_equipment = item.initial_equipment.map(eq =>
+            isMap(eq) ? orderObjectKeys(reverseKeys(eq, INV_INITIAL_EQUIPMENT), ENGLISH_KEY_ORDER.initialEquipment) : eq);
+        }
+        return orderObjectKeys(item, ENGLISH_KEY_ORDER.profileItem);
+      });
+    }
+    return orderObjectKeys(out, ENGLISH_KEY_ORDER.group);
+  }
+  if (kind === '档案文件') {
+    const stem = internalParts.at(-1).slice(0, -4);
+    if (stem === '基本信息') {
+      const norm = normalizeBasicInfo(raw).value;
+      const out = reverseKeys(norm, INV_BASIC_INFO);
+      if (isoDates && calendarDecl && typeof out.birth_year === 'string') {
+        out.birth_year = convertDateToIso(out.birth_year, calendarDecl);
+      }
+      if (isMap(out.appearance)) out.appearance = orderObjectKeys(reverseKeys(out.appearance, INV_APPEARANCE), ENGLISH_KEY_ORDER.appearance);
+      if (isMap(out.abilities)) {
+        const ab = reverseKeys(out.abilities, INV_BASIC_ABILITIES);
+        if (Array.isArray(ab.skill_notes)) {
+          ab.skill_notes = ab.skill_notes.map(n => isMap(n) ? orderObjectKeys(reverseKeys(n, INV_SKILL_NOTE), ENGLISH_KEY_ORDER.skillNote) : n);
+        }
+        out.abilities = orderObjectKeys(ab, ENGLISH_KEY_ORDER.basicAbilities);
+      }
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.basicInfo);
+    }
+    const norm = normalizePersona(raw).value;
+    const out = reverseKeys(norm, INV_PERSONA);
+    if (isMap(out.speech)) out.speech = orderObjectKeys(reverseKeys(out.speech, INV_SPEECH), ENGLISH_KEY_ORDER.speech);
+    if (cleanEnglishBanPrefix && Array.isArray(out.taboos)) {
+      out.taboos = out.taboos.map(cleanEnglishTabooItem);
+    }
+    return orderObjectKeys(out, ENGLISH_KEY_ORDER.persona);
+  }
+  if (kind === '历史') {
+    if (internalParts.length === 2 && internalParts[1] === '开局选项.yaml') {
+      const norm = normalizeOpeningOptions(raw).value;
+      const out = reverseKeys(norm, INV_OPENING_OPTIONS);
+      if (Array.isArray(out.options)) {
+        out.options = out.options.map(itemRaw => {
+          if (!isMap(itemRaw)) return itemRaw;
+          const item = reverseKeys(itemRaw, INV_OPENING_OPTION_ITEM);
+          if (isMap(item.choices)) {
+            const choices = {};
+            for (const [k, v] of Object.entries(item.choices)) setOwn(choices, k === '未发生' ? 'not_occurred' : k, v);
+            item.choices = choices;
+          }
+          return orderObjectKeys(item, ENGLISH_KEY_ORDER.openingOptionItem);
+        });
+      }
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.openingOptions);
+    }
+    if (internalParts.length === 3 && internalParts[1] === '事件串') {
+      const norm = normalizeChain(raw).value;
+      const out = reverseKeys(norm, INV_CHAIN);
+      if (Array.isArray(out.endings)) {
+        out.endings = out.endings.map(e => isMap(e) ? orderObjectKeys(reverseKeys(e, INV_CHAIN_ENDING), ENGLISH_KEY_ORDER.chainEnding) : e);
+      }
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.chain);
+    }
+    if (internalParts.length === 3 && internalParts[1] === '世界线') {
+      const norm = normalizeWorldline(raw).value;
+      const out = reverseKeys(norm, INV_WORLDLINE);
+      if (has(out, 'character_groups')) out.character_groups = denormalizeGroupChoicesToEnglish(out.character_groups);
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.worldline);
+    }
+    if (internalParts.length === 3 && internalParts[1] === '开局方案') {
+      const norm = normalizeOpeningPlan(raw).value;
+      const out = reverseKeys(norm, INV_OPENING_PLAN);
+      if (isoDates && calendarDecl && typeof out.start_time === 'string') {
+        out.start_time = convertDateToIso(out.start_time, calendarDecl);
+      }
+      if (has(out, 'character_groups')) out.character_groups = denormalizeGroupChoicesToEnglish(out.character_groups);
+      if (isMap(out.history_choices)) {
+        const ch = {};
+        for (const [eid, val] of Object.entries(out.history_choices)) setOwn(ch, eid, val === '未发生' ? 'not_occurred' : val);
+        out.history_choices = ch;
+      }
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.openingPlan);
+    }
+    if (internalParts.length === 4 && internalParts[1] === '事件' && internalParts[3] === '事件.txt') {
+      const norm = normalizeEvent(raw).value;
+      const out = reverseKeys(norm, INV_EVENT);
+      if (isMap(out.trigger_time)) {
+        const tt = reverseKeys(out.trigger_time, INV_TRIGGER_TIME);
+        if (isoDates && calendarDecl) {
+          if (typeof tt.earliest === 'string') tt.earliest = convertDateToIso(tt.earliest, calendarDecl);
+          if (typeof tt.latest === 'string') tt.latest = convertDateToIso(tt.latest, calendarDecl);
+        }
+        out.trigger_time = orderObjectKeys(tt, ENGLISH_KEY_ORDER.triggerTime);
+      }
+      if (has(out, 'confirmation_policy')) out.confirmation_policy = reverseEnum(out.confirmation_policy, CONFIRMATION_POLICY_ZH_TO_EN);
+      if (Array.isArray(out.core_participants)) out.core_participants = out.core_participants.map(denormalizePlayerId);
+      if (has(out, 'prerequisites') && out.prerequisites !== null) {
+        out.prerequisites = denormalizeConditionToEnglish(out.prerequisites, {isoDates, calendarDecl});
+      }
+      if (Array.isArray(out.branches)) {
+        out.branches = out.branches.map(bRaw => {
+          if (!isMap(bRaw)) return bRaw;
+          const b = reverseKeys(bRaw, INV_EVENT_BRANCH);
+          if (has(b, 'prerequisites') && b.prerequisites !== null) {
+            b.prerequisites = denormalizeConditionToEnglish(b.prerequisites, {isoDates, calendarDecl});
+          }
+          if (Array.isArray(b.changes)) b.changes = b.changes.map(denormalizeChangeToEnglish);
+          return orderObjectKeys(b, ENGLISH_KEY_ORDER.eventBranch);
+        });
+      }
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.event);
+    }
+    if (internalParts.length === 5 && internalParts[1] === '事件' && internalParts[3] === '角色') {
+      const norm = normalizePosition(raw).value;
+      const out = reverseKeys(norm, INV_POSITION);
+      if (isMap(out.by_branch)) {
+        const byBranch = {};
+        for (const [bId, detail] of Object.entries(out.by_branch)) {
+          setOwn(byBranch, bId, isMap(detail) ? orderObjectKeys(reverseKeys(detail, INV_POSITION_BRANCH), ENGLISH_KEY_ORDER.positionBranch) : detail);
+        }
+        out.by_branch = byBranch;
+      }
+      if (Array.isArray(out.trigger_dialogue)) {
+        out.trigger_dialogue = out.trigger_dialogue.map(d => isMap(d) ? orderObjectKeys(reverseKeys(d, INV_DIALOGUE), ENGLISH_KEY_ORDER.dialogue) : d);
+      }
+      return orderObjectKeys(out, ENGLISH_KEY_ORDER.position);
+    }
+    return raw;
+  }
+  if (kind === '条目库实例' || (kind === '条目库说明' && internalParts[0] === '地点')) {
+    const internalLib = internalParts[0];
+    const norm = normalizeEntry(raw, internalLib, diskTop).value;
+    const idKey = `${internalLib}ID`;
+    const zhToEn = {名称: 'name'};
+    if (kind === '条目库实例') zhToEn[idKey] = 'id';
+    if (internalLib === '装备') zhToEn.唯一 = 'unique';
+    if (internalLib === '地点') Object.assign(zhToEn, INV_LOCATION_FIELD);
+    const out = reverseKeys(norm, zhToEn);
+    if (internalLib === '地点') {
+      if (Array.isArray(out.channels)) {
+        out.channels = out.channels.map(ch => isMap(ch) ? orderObjectKeys(reverseKeys(ch, INV_CHANNEL), ENGLISH_KEY_ORDER.channel) : ch);
+      }
+      if (isMap(out.basemap)) {
+        out.basemap = orderObjectKeys(reverseKeys(out.basemap, INV_BASEMAP), ENGLISH_KEY_ORDER.basemap);
+      }
+    }
+    if (has(out, 'id')) {
+      const ordered = {id: out.id};
+      for (const [k, v] of Object.entries(out)) {
+        if (k !== 'id') setOwn(ordered, k, v);
+      }
+      return ordered;
+    }
+    return out;
+  }
+  return raw;
+}
+
+export function denormalizeWorldbookPathToEnglish(relPath) {
+  const parts = String(relPath).split('/');
+  if (!parts.length) return relPath;
+  const out = [...parts];
+  const top = out[0];
+  if (has(FIXED_ROOT_ZH_TO_EN, top)) {
+    out[0] = FIXED_ROOT_ZH_TO_EN[top];
+    if (out[0] === 'settings' && parts.length === 2) {
+      const m = parts[1].match(/^([^.]+)(\..+)$/u);
+      if (m && has(DECLARATION_FILE_ZH_TO_EN, m[1])) {
+        out[1] = `${DECLARATION_FILE_ZH_TO_EN[m[1]]}${m[2]}`;
+      }
+    } else if (out[0] === 'characters') {
+      if (parts.length === 3) {
+        if (parts[2] === '角色组.yaml') out[2] = 'group.yaml';
+        else if (parts[2] === '基本信息.txt') out[2] = 'basic-info.txt';
+        else if (parts[2] === '档案') out[2] = 'profiles';
+      } else if (parts.length >= 4 && parts[2] === '档案') {
+        out[2] = 'profiles';
+        if (parts.length === 5) {
+          if (parts[4] === '基本信息.txt') out[4] = 'basic-info.txt';
+          else if (parts[4] === '角色印象.txt') out[4] = 'persona.txt';
+        }
+      }
+    } else if (out[0] === 'history') {
+      if (parts.length === 2) {
+        const m = parts[1].match(/^开局选项(\..+)$/u);
+        if (m) out[1] = `opening-options${m[1]}`;
+      }
+      if (parts.length >= 2 && has(HISTORY_SUBDIR_ZH_TO_EN, parts[1])) {
+        out[1] = HISTORY_SUBDIR_ZH_TO_EN[parts[1]];
+        if (out[1] === 'events') {
+          if (parts.length === 4) {
+            const m = parts[3].match(/^事件(\..+)$/u);
+            if (m) out[3] = `event${m[1]}`;
+            else if (parts[3] === '角色') out[3] = 'characters';
+          } else if (parts.length >= 5 && parts[3] === '角色') {
+            out[3] = 'characters';
+          }
+        }
+      }
+    }
+  } else if (has(TEXT_CONTAINER_ZH_TO_EN, top)) {
+    out[0] = TEXT_CONTAINER_ZH_TO_EN[top];
+    if (out[0] === 'overview' && parts.length >= 2 && parts[1] === '世界线') {
+      out[1] = 'worldlines';
+    }
+  } else if (has(BUILTIN_LIBRARY_ZH_TO_EN, top)) {
+    out[0] = BUILTIN_LIBRARY_ZH_TO_EN[top];
+    if (parts.length === 2) {
+      const m = parts[1].match(/^([^.]+)(\..+)$/u);
+      if (m && m[1] === top) out[1] = `${out[0]}${m[2]}`;
+    }
+  }
+  return out.join('/');
 }

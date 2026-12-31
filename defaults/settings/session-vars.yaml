@@ -1,0 +1,11 @@
+# Yggdrasill default declarations: copy into your card's settings/ and customize.
+# position keys by factions; declare a factions library or edit/remove position.
+vocab:
+  relationship_stage: [stranger, acquaintance, friendly, trusted, estranged]
+  equipment_state: [intact, damaged, destroyed]
+character:
+  relationship: {map: {key: {ref: character_group}, value: {values: vocab.relationship_stage}}}
+  affinity: {map: {key: {ref: character_group}, value: {number: [-100, 100]}}}
+  identity: {set: {shape: text}}
+  position: {map: {key: {ref: factions}, value: {shape: text}}}
+  knowledge: {set: {shape: text}}
