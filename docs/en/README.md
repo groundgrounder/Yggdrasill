@@ -23,8 +23,8 @@ For creators building, checking, and maintaining structured Worldbooks over time
 
 | Document | Contents |
 |---|---|
-| [Author Guide (Chinese)](../作者指南.md) | Layered Worldbook authoring workflow, event tree checks, scoped edits, and optional SillyTavern export |
-| [Writing Rules (Chinese)](../写作规范.md) | Wording rules, entry granularity, character profiles, event structure, and state boundaries |
+| [Author Guide](authoring-guide.md) | Layered Worldbook authoring workflow, event tree checks, scoped edits, and optional SillyTavern export |
+| [Writing Rules](writing-style-rules.md) | Wording rules, entry granularity, character profiles, event structure, and state boundaries |
 
 ## Engine Mechanics
 
@@ -32,13 +32,13 @@ For readers who want to understand the deterministic world-state engine and comp
 
 | Document | Contents |
 |---|---|
-| [Overview / 00 (Chinese)](../00-概述.md) | Problems Yggdrasill solves, core design, and current project status |
-| [Worldbook / 01 (Chinese)](../01-世界书.md) | Runtime reads/writes, five-layer model, declarations, and directory conventions |
-| [Characters / 02 (Chinese)](../02-角色.md) | Character groups, variants, abilities, profiles, initialization, and the player |
-| [Events / 03 (Chinese)](../03-事件.md) | Time, prerequisites, branches, mutations, confirmation, event trees, event arcs, `if` lines, and openings |
-| [Protocol / 04 (Chinese)](../04-协议.md) | Session state, evaluation, history resolution, timeline sealing, writes, commands, exclusions, and sampling |
-| [Routing / 05 (Chinese)](../05-路由.md) | Context assembly, present characters, mentions, entries, experiences, candidates, rendering, and audits |
-| [SillyTavern Adapter / 06 (Chinese)](../06-酒馆适配.md) | Optional SillyTavern export extension (model roles, turn timing, background state updates, packing, openings, floor records, and compatibility upgrades) |
+| [Overview / 00](00-architecture.md) | Problems Yggdrasill solves, core design, and current project status |
+| [Worldbook / 01](01-worldbook.md) | Runtime reads/writes, five-layer model, declarations, and directory conventions |
+| [Characters / 02](02-characters.md) | Character groups, variants, abilities, profiles, initialization, and the player |
+| [Events / 03](03-events.md) | Time, prerequisites, branches, mutations, confirmation, event trees, event arcs, `if` lines, and openings |
+| [Protocol / 04](04-protocol.md) | Session state, evaluation, history resolution, timeline sealing, writes, commands, exclusions, and sampling |
+| [Routing / 05](05-routing.md) | Context assembly, present characters, mentions, entries, experiences, candidates, rendering, and audits |
+| [SillyTavern Adapter / 06](06-sillytavern-adapter.md) | Optional SillyTavern export extension (model roles, turn timing, background state updates, packing, openings, floor records, and compatibility upgrades) |
 
 ## Reference Manuals
 

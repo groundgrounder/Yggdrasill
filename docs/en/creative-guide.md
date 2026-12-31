@@ -1,6 +1,6 @@
 # Creative Guide
 
-This guide covers daily writing, interactive roleplay, creative guideline presets, and spatial maps in the Yggdrasill client and CLI. For installation see [Quickstart](quickstart.md). For layered Worldbook authoring see the [Author Guide (Chinese)](../作者指南.md). For exact field schemas see the [Writing Directory Reference (Chinese)](../参考/%E5%B0%8F%E8%AF%B4.md) and [Guidelines & Roleplay Reference (Chinese)](../参考/规范与扮演.md).
+This guide covers daily writing, interactive roleplay, creative guideline presets, and spatial maps in the Yggdrasill client and CLI. For installation see [Quickstart](quickstart.md). For layered Worldbook authoring see the [Author Guide](authoring-guide.md). For exact field schemas see the [Writing Directory Reference (Chinese)](../参考/%E5%B0%8F%E8%AF%B4.md) and [Guidelines & Roleplay Reference (Chinese)](../参考/规范与扮演.md).
 
 ## Project Layout
 
@@ -35,9 +35,9 @@ Boundary rules:
 - `地图/` holds static base-map assets only. Coordinates and routes remain governed by `世界书/设定/空间.yaml` and `世界书/地点/`.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/vis-flywheel-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="../assets/vis-flywheel-light.svg">
-  <img alt="Yggdrasill project layout and dual-engine creative loop diagram" src="../assets/vis-flywheel-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/vis-flywheel-en-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="../assets/vis-flywheel-en-light.svg">
+  <img alt="Yggdrasill project layout and dual-engine creative loop diagram" src="../assets/vis-flywheel-en-light.svg" width="100%">
 </picture>
 
 ### Storage Locations

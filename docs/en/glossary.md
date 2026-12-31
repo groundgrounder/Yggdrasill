@@ -160,7 +160,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Formatting Style** (书写风格): YAML formatting choices (indentation, block vs flow style, quotes). Outside all five layers; standardized by `ygg format` (check-only by default, writes with `--write`) (see Chapter 1 and the [CLI Reference (Chinese)](../参考/命令.md#format)).
 
-**Author Notes** (作者资料): Author-only working files outside `世界书/`, never routed or packed: reading ledgers (`通读/`), provenance (`出处/`), staging (`暂存/`), candidate drafts (`候选/`), generated outputs (`生成/`), and archives (`归档/`). See [Writing Rules (Chinese)](../写作规范.md#作者资料).
+**Author Notes** (作者资料): Author-only working files outside `世界书/`, never routed or packed: reading ledgers (`通读/`), provenance (`出处/`), staging (`暂存/`), candidate drafts (`候选/`), generated outputs (`生成/`), and archives (`归档/`). See [Writing Rules](writing-style-rules.md#author-notes).
 
 **Provenance** (出处): Structured records under `作者资料/出处/` tracking event sources and verbatim quote sources. The checker validates referenced IDs and uses quote records to mark canonical lines (see Chapter 1).
 

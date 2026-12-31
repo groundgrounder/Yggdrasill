@@ -74,6 +74,6 @@ Every project is a plain-text directory separating Worldbook data, manuscripts, 
 
 - Install the client, connect a model, and try the sample project: [Quickstart](quickstart.md)
 - Learn the project layout, writing, roleplay, creative guidelines, and maps: [Creative Guide](creative-guide.md)
-- Build a structured Worldbook layer by layer: [Author Guide (Chinese)](../作者指南.md)
+- Build a structured Worldbook layer by layer: [Author Guide](authoring-guide.md)
 - Connect the CLI, skills, and MCP server from a terminal or external Agent: [External Integrations](integrations.md)
-- Understand the deterministic engine design and status: [Engine Overview (Chinese)](../00-概述.md)
+- Understand the deterministic engine design and status: [Engine Overview](00-architecture.md)
