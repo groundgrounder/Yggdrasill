@@ -927,15 +927,22 @@ impl Dialogue {
             step += 1;
             let mut parser = PromptStream::new();
             let mut pending = String::new();
+            let mut pending_thought = String::new();
             let mut answer = String::new();
-            let mut visible = |text: &str| {
+            fn emit_visible(
+                secrets: &Secrets,
+                pending: &mut String,
+                answer: &mut String,
+                emit: &mut impl FnMut(AgentStreamEvent),
+                text: &str,
+            ) {
                 pending.push_str(text);
-                let safe = self.secrets.drain(&mut pending, false);
+                let safe = secrets.drain(pending, false);
                 if !safe.is_empty() {
                     answer.push_str(&safe);
                     emit(AgentStreamEvent::AssistantDelta { delta: safe });
                 }
-            };
+            }
             let response = loop {
                 messages[0]["content"] = json!(if fallback { &fallback_system } else { &system });
                 let mut body =
@@ -945,11 +952,22 @@ impl Dialogue {
                     body["tools"] = json!(native_tools);
                     body["tool_choice"] = json!("auto");
                 }
-                match llm::stream_agent_chat(&request, body, &self.cancel, |delta| {
-                    if fallback {
-                        parser.push(delta, &mut visible);
-                    } else {
-                        visible(delta);
+                match llm::stream_agent_chat(&request, body, &self.cancel, |event| match event {
+                    llm::AgentStreamDelta::Reasoning(text) => {
+                        pending_thought.push_str(text);
+                        let safe = self.secrets.drain(&mut pending_thought, false);
+                        if !safe.is_empty() {
+                            emit(AgentStreamEvent::ThoughtDelta { delta: safe });
+                        }
+                    }
+                    llm::AgentStreamDelta::Content(delta) => {
+                        if fallback {
+                            parser.push(delta, &mut |text: &str| {
+                                emit_visible(&self.secrets, &mut pending, &mut answer, emit, text);
+                            });
+                        } else {
+                            emit_visible(&self.secrets, &mut pending, &mut answer, emit, delta);
+                        }
                     }
                 })
                 .await
@@ -963,7 +981,15 @@ impl Dialogue {
                 }
             };
             if fallback {
-                parser.finish(&mut visible);
+                parser.finish(&mut |text: &str| {
+                    emit_visible(&self.secrets, &mut pending, &mut answer, emit, text);
+                });
+            }
+            let thought_tail = self.secrets.drain(&mut pending_thought, true);
+            if !thought_tail.is_empty() {
+                emit(AgentStreamEvent::ThoughtDelta {
+                    delta: thought_tail,
+                });
             }
             let tail = self.secrets.drain(&mut pending, true);
             if !tail.is_empty() {
@@ -1297,4 +1323,157 @@ fn parse_prompt_json_object(raw: &str) -> Result<Value, String> {
         return Err("隔离模型的 JSON 响应须为对象".into());
     }
     Ok(parsed)
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn mock_agent_sse_server(
+        responses: Vec<String>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+        let handle = tokio::spawn(async move {
+            for body in responses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut req = Vec::new();
+                let mut buf = [0u8; 4096];
+                let body_start = loop {
+                    let n = socket.read(&mut buf).await.unwrap();
+                    assert!(n > 0);
+                    req.extend_from_slice(&buf[..n]);
+                    if let Some(pos) = req.windows(4).position(|p| p == b"\r\n\r\n") {
+                        break pos + 4;
+                    }
+                };
+                let header_text = String::from_utf8_lossy(&req[..body_start]);
+                let content_len: usize = header_text
+                    .lines()
+                    .find_map(|line| {
+                        let (k, v) = line.split_once(':')?;
+                        k.eq_ignore_ascii_case("content-length")
+                            .then(|| v.trim().parse().unwrap())
+                    })
+                    .unwrap_or(0);
+                while req.len() < body_start + content_len {
+                    let n = socket.read(&mut buf).await.unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    req.extend_from_slice(&buf[..n]);
+                }
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                socket.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        (endpoint, handle)
+    }
+
+    #[tokio::test]
+    async fn test_api_run_turn_streams_and_persists_redacted_thoughts() {
+        let secret = "sk-agent-thought-secret-12345";
+        let secret_part1 = &secret[..12];
+        let secret_part2 = &secret[12..];
+        let step1_sse = format!(
+            "data: {}\r\n\r\ndata: {}\r\n\r\ndata: {}\r\n\r\ndata: [DONE]\r\n\r\n",
+            json!({"choices":[{"delta":{"reasoning_content":format!("先思考，泄露测试：{secret_part1}")}}]}),
+            json!({"choices":[{"delta":{"reasoning_content":format!("{secret_part2}，然后继续。")}}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"sub-1","function":{"name":"run_isolated_subcall","arguments":"{\"system_prompt\":\"sys\",\"user_prompt\":\"usr\",\"response_mode\":\"text\"}"}}]}}]})
+        );
+        let subcall_sse = format!(
+            "data: {}\r\n\r\ndata: {}\r\n\r\ndata: [DONE]\r\n\r\n",
+            json!({"choices":[{"delta":{"reasoning_content":"子调用内部思考不应外泄"}}]}),
+            json!({"choices":[{"delta":{"content":"子调用结果"}}]})
+        );
+        let step2_sse = format!(
+            "data: {}\r\n\r\ndata: {}\r\n\r\ndata: [DONE]\r\n\r\n",
+            json!({"choices":[{"delta":{"reasoning":"尾段复盘"}}]}),
+            json!({"choices":[{"delta":{"content":"已完成回复。"},"finish_reason":"stop"}]})
+        );
+
+        let (endpoint, handle) =
+            mock_agent_sse_server(vec![step1_sse, subcall_sse, step2_sse]).await;
+
+        let dir = std::env::temp_dir().join(crate::storage::generate_id(&format!(
+            "ygg-agent-thought-{}",
+            std::process::id()
+        )));
+        let app = dir.join("app");
+        let project = dir.join("project");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let target = AgentProjectTarget::LocalDirectory {
+            root_path: project.to_str().unwrap().into(),
+        };
+        let session_id = "sess-thought-redaction";
+        let request = AgentRunRequest {
+            run_id: "run-thought-1".into(),
+            app_data_dir: app.to_str().unwrap().into(),
+            target: target.clone(),
+            user_prompt: "测试思考流".into(),
+            history: vec![],
+            project_context_summary: None,
+            primary_model: Some(ModelProfile {
+                base_url: endpoint,
+                model: "reasoner-test".into(),
+                api_key: secret.into(),
+                ..Default::default()
+            }),
+            bookkeeper_model: None,
+            separate_bookkeeper: None,
+            protocol: Some(AgentToolProtocol::Native),
+            max_steps: Some(4),
+            max_tool_output_bytes: None,
+            session_id: Some(session_id.into()),
+            backend: Some("api".into()),
+            cli_profile_json: None,
+            permission_mode: None,
+        };
+
+        let mut events = Vec::new();
+        run_turn(request, |ev| events.push(ev)).await;
+        handle.await.unwrap();
+
+        let thoughts: String = events
+            .iter()
+            .filter_map(|ev| match ev {
+                AgentStreamEvent::ThoughtDelta { delta } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            thoughts.contains("先思考，泄露测试：<redacted>，然后继续。"),
+            "实际思考流：{thoughts}"
+        );
+        assert!(thoughts.contains("尾段复盘"), "实际思考流：{thoughts}");
+        assert!(
+            !thoughts.contains(secret),
+            "思考流不得泄露 API Key：{thoughts}"
+        );
+        assert!(
+            !thoughts.contains("子调用内部思考不应外泄"),
+            "隔离子调用思考流不得泄露至主面板：{thoughts}"
+        );
+        assert!(
+            matches!(events.last(), Some(AgentStreamEvent::Done { summary, .. }) if summary == "已完成回复。"),
+            "意外终态事件：{:?}",
+            events.last()
+        );
+
+        let transcript =
+            load_session(app.to_str().unwrap(), &target, session_id).expect("加载会话记录失败");
+        assert_eq!(transcript.turns.len(), 1);
+        let saved_thought = &transcript.turns[0].thought_text;
+        assert_eq!(saved_thought, &thoughts);
+        assert!(!saved_thought.contains(secret));
+        assert!(!saved_thought.contains("子调用内部思考不应外泄"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

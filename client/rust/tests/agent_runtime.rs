@@ -195,7 +195,23 @@ async fn proxy_thought_signature_and_reasoning_survive_repeated_tool_frames() {
     let tools = outputs(&events);
     assert_eq!(tools.len(), 1);
     assert_eq!((tools[0].0, tools[0].1), ("list_files", true));
-    assert!(!format!("{events:?}").contains("then answer"));
+    let assistant_text: String = events
+        .iter()
+        .filter_map(|e| match e {
+            AgentStreamEvent::AssistantDelta { delta } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(!assistant_text.contains("then answer"));
+    assert!(!format!("{events:?}").contains(SECRET));
+    let thought_text: String = events
+        .iter()
+        .filter_map(|e| match e {
+            AgentStreamEvent::ThoughtDelta { delta } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(thought_text, "inspect <redacted> then answer");
 
     let requests = server.await.unwrap();
     let messages = &requests[1]["messages"];
