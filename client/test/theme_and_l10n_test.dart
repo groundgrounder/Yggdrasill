@@ -1,17 +1,21 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/agent/agent_skills_sheet.dart';
 import 'package:yggdrasill_client/features/bootstrap/bootstrap_page.dart';
 import 'package:yggdrasill_client/features/ide/ide_welcome_page.dart';
 import 'package:yggdrasill_client/features/settings/settings_page.dart';
+import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/cli_agent_models.dart';
 import 'package:yggdrasill_client/models/norms_models.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
+import 'package:yggdrasill_client/utils/ui_locale_store.dart';
 import 'package:yggdrasill_client/widgets/desktop_title_bar.dart';
 import 'package:yggdrasill_client/widgets/ygg_particle_tree.dart';
 
@@ -1144,6 +1148,244 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.tap(find.byKey(const Key('settings-nav-creative')));
         await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+  });
+
+  group('English l10n, UI locale switching & CJK glyph fallback', () {
+    test('resolveYggUiLocale resolves runtime and test locales deterministically', () {
+      expect(
+        resolveYggUiLocale(
+          mode: 'system',
+          systemLocale: const Locale('en', 'US'),
+          isFlutterTest: false,
+        ),
+        const Locale('en'),
+      );
+      expect(
+        resolveYggUiLocale(
+          mode: 'system',
+          systemLocale: const Locale('fr', 'FR'),
+          isFlutterTest: false,
+        ),
+        const Locale('en'),
+      );
+      expect(
+        resolveYggUiLocale(
+          mode: 'system',
+          systemLocale: const Locale('zh', 'CN'),
+          isFlutterTest: false,
+        ),
+        const Locale('zh'),
+      );
+      expect(
+        resolveYggUiLocale(
+          mode: 'system',
+          systemLocale: const Locale('zh', 'TW'),
+          isFlutterTest: false,
+        ),
+        const Locale('zh'),
+      );
+      expect(
+        resolveYggUiLocale(
+          mode: 'system',
+          systemLocale: const Locale('en', 'US'),
+          isFlutterTest: true,
+        ),
+        const Locale('zh'),
+      );
+      expect(
+        resolveYggUiLocale(
+          mode: 'en',
+          systemLocale: const Locale('zh', 'CN'),
+          isFlutterTest: false,
+        ),
+        const Locale('en'),
+      );
+      expect(
+        resolveYggUiLocale(
+          mode: 'zh',
+          systemLocale: const Locale('en', 'US'),
+          isFlutterTest: false,
+        ),
+        const Locale('zh'),
+      );
+    });
+
+    test('UiLocaleStore persists ui_locale.json and falls back in memory', () async {
+      UiLocaleStore.clearMemoryFallback();
+      final tmpDir = Directory.systemTemp.createTempSync('ygg-ui-locale-test-');
+      addTearDown(() {
+        UiLocaleStore.clearMemoryFallback();
+        if (tmpDir.existsSync()) {
+          tmpDir.deleteSync(recursive: true);
+        }
+      });
+
+      expect(await UiLocaleStore.loadMode(tmpDir.path), 'system');
+
+      await UiLocaleStore.saveMode(tmpDir.path, 'en');
+      expect(UiLocaleStore.loadModeSync(tmpDir.path), 'en');
+      final raw = File(
+        '${tmpDir.path}${Platform.pathSeparator}${UiLocaleStore.fileName}',
+      ).readAsStringSync();
+      expect((jsonDecode(raw) as Map<String, dynamic>)['mode'], 'en');
+
+      await UiLocaleStore.saveMode(tmpDir.path, 'invalid-mode');
+      expect(await UiLocaleStore.loadMode(tmpDir.path), 'system');
+
+      await UiLocaleStore.saveMode('', 'zh');
+      expect(UiLocaleStore.loadModeSync(''), 'zh');
+    });
+
+    testWidgets(
+      'renders English UI copy, localized menus, ygg-map skill name, and preserves kYggSimplifiedChineseLocale',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 860));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final gw = _FakeBootstrapGateway();
+        BuildContext? capturedCtx;
+        await tester.pumpWidget(
+          YggdrasillApp(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-test-en-bootstrap',
+            initialLocale: const Locale('en'),
+            initialSettings: defaultAppSettings(),
+            homeOverride: Builder(
+              builder: (BuildContext ctx) {
+                capturedCtx = ctx;
+                return BootstrapPage(
+                  gateway: gw,
+                  themeMode: ThemeMode.light,
+                  onToggleTheme: () {},
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Engine Status'), findsOneWidget);
+        expect(find.text('QuickJS Ready'), findsOneWidget);
+        expect(find.text('No self-check run yet'), findsOneWidget);
+
+        final l10nEn = AppLocalizations.of(capturedCtx!)!;
+        expect(l10nEn.menuFile, 'File');
+        expect(l10nEn.menuEdit, 'Edit');
+        expect(l10nEn.menuView, 'View');
+        expect(l10nEn.menuWindow, 'Window');
+        expect(localizedSkillDisplayName(l10nEn, 'ygg-map'), 'Spatial Map');
+
+        final theme = Theme.of(capturedCtx!);
+        expect(theme.textTheme.bodyMedium?.locale, kYggSimplifiedChineseLocale);
+        expect(yggMonoTextStyle().locale, kYggSimplifiedChineseLocale);
+        expect(
+          const YggReadingTypography()
+              .bodyStyle(theme.extension<YggThemeTokens>()!.inkPrimary)
+              .locale,
+          kYggSimplifiedChineseLocale,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'SettingsPage language segmented control switches English and Chinese live and persists ui_locale.json',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 860));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final tmpDir = Directory.systemTemp.createTempSync(
+          'ygg-settings-lang-test-',
+        );
+        addTearDown(() {
+          UiLocaleStore.clearMemoryFallback();
+          if (tmpDir.existsSync()) {
+            tmpDir.deleteSync(recursive: true);
+          }
+        });
+
+        final gw = _FakeBootstrapGateway();
+        BuildContext? capturedCtx;
+        await tester.pumpWidget(
+          YggdrasillApp(
+            gateway: gw,
+            appDataDir: tmpDir.path,
+            initialLocale: const Locale('en'),
+            initialSettings: defaultAppSettings(),
+            homeOverride: Builder(
+              builder: (BuildContext ctx) {
+                capturedCtx = ctx;
+                return Scaffold(
+                  body: Center(
+                    child: TextButton(
+                      key: const Key('open-lang-settings-btn'),
+                      onPressed: () {
+                        openYggSettings(
+                          ctx,
+                          gateway: gw,
+                          appDataDir: tmpDir.path,
+                          initialSettings: defaultAppSettings(),
+                          onSettingsUpdated: (_) {},
+                          themeMode: ThemeMode.light,
+                          onToggleTheme: () {},
+                          initialSection: YggSettingsSection.appearance,
+                        );
+                      },
+                      child: const Text('open'),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('open-lang-settings-btn')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('settings-ui-language-segmented')),
+          findsOneWidget,
+        );
+        expect(find.text('Language'), findsOneWidget);
+        expect(find.text('Theme'), findsOneWidget);
+        expect(find.text('Color Mode'), findsOneWidget);
+        expect(find.text('External MCP'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('settings-ui-language-segmented')),
+            matching: find.text('简体中文'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('界面语言'), findsOneWidget);
+        expect(find.text('主题风格'), findsOneWidget);
+        expect(find.text('外观模式'), findsOneWidget);
+        expect(
+          localizedSkillDisplayName(AppLocalizations.of(capturedCtx!)!, 'ygg-map'),
+          '空间地图',
+        );
+        expect(await UiLocaleStore.loadMode(tmpDir.path), 'zh');
+
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('settings-ui-language-segmented')),
+            matching: find.text('English'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Language'), findsOneWidget);
+        expect(find.text('Theme'), findsOneWidget);
+        expect(await UiLocaleStore.loadMode(tmpDir.path), 'en');
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),

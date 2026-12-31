@@ -10,10 +10,13 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final glossaryFile = File('lib/l10n/copy-glossary.json');
   final arbFile = File('lib/l10n/app_zh.arb');
+  final enArbFile = File('lib/l10n/app_en.arb');
 
   late Map<String, dynamic> glossary;
   late Map<String, dynamic> arbRaw;
   late Map<String, String> entries;
+  late Map<String, dynamic> enArbRaw;
+  late Map<String, String> enEntries;
 
   setUpAll(() {
     expect(
@@ -22,11 +25,17 @@ void main() {
       reason: '缺少 lib/l10n/copy-glossary.json',
     );
     expect(arbFile.existsSync(), isTrue, reason: '缺少 lib/l10n/app_zh.arb');
+    expect(enArbFile.existsSync(), isTrue, reason: '缺少 lib/l10n/app_en.arb');
     glossary =
         jsonDecode(glossaryFile.readAsStringSync()) as Map<String, dynamic>;
     arbRaw = jsonDecode(arbFile.readAsStringSync()) as Map<String, dynamic>;
     entries = <String, String>{
       for (final e in arbRaw.entries)
+        if (!e.key.startsWith('@') && e.value is String) e.key: e.value as String,
+    };
+    enArbRaw = jsonDecode(enArbFile.readAsStringSync()) as Map<String, dynamic>;
+    enEntries = <String, String>{
+      for (final e in enArbRaw.entries)
         if (!e.key.startsWith('@') && e.value is String) e.key: e.value as String,
     };
   });
@@ -508,6 +517,143 @@ void main() {
         violations,
         isEmpty,
         reason: '发现 ${violations.length} 处 Rust 生产字符串字面量违规：\n${violations.join('\n')}',
+      );
+    });
+
+    test('7. English ARB (app_en.arb) 与 app_zh.arb 1:1 对齐及英文文案治理', () {
+      expect(
+        enArbRaw['@@locale'],
+        equals('en'),
+        reason: 'app_en.arb 必须声明 "@@locale": "en"',
+      );
+
+      final zhKeys = entries.keys.toSet();
+      final enKeys = enEntries.keys.toSet();
+      final missingInEn = zhKeys.difference(enKeys).toList()..sort();
+      final extraInEn = enKeys.difference(zhKeys).toList()..sort();
+      expect(
+        missingInEn,
+        isEmpty,
+        reason: 'app_en.arb 缺少词条键：${missingInEn.join(', ')}',
+      );
+      expect(
+        extraInEn,
+        isEmpty,
+        reason: 'app_en.arb 存在多余词条键：${extraInEn.join(', ')}',
+      );
+
+      final placeholderRe = RegExp(r'\{([A-Za-z0-9_]+)\}');
+      final phMismatches = <String>[];
+      for (final key in zhKeys.intersection(enKeys)) {
+        final zhPh = placeholderRe
+            .allMatches(entries[key]!)
+            .map((m) => m.group(1)!)
+            .toSet();
+        final enPh = placeholderRe
+            .allMatches(enEntries[key]!)
+            .map((m) => m.group(1)!)
+            .toSet();
+        if (zhPh.length != enPh.length || !zhPh.containsAll(enPh)) {
+          phMismatches.add('$key: zh=$zhPh vs en=$enPh');
+        }
+      }
+      expect(
+        phMismatches,
+        isEmpty,
+        reason: 'app_en.arb 占位符不匹配：\n${phMismatches.join('\n')}',
+      );
+
+      expect(
+        enEntries['appTitle'],
+        equals('Yggdrasill'),
+        reason: 'app_en.arb 的 appTitle 必须严格为 Yggdrasill',
+      );
+      expect(
+        enEntries['settingsLanguageZh'],
+        equals('简体中文'),
+        reason: 'settingsLanguageZh 必须保留母语自称「简体中文」',
+      );
+
+      final enGlossary =
+          glossary['en'] as Map<String, dynamic>? ?? const <String, dynamic>{};
+      final enPreferred =
+          (enGlossary['preferred'] as Map<String, dynamic>? ??
+                  const <String, dynamic>{})
+              .map(
+                (k, v) => MapEntry<String, List<String>>(
+                  k,
+                  (v as List<dynamic>).map((e) => e.toString()).toList(),
+                ),
+              );
+      final enForbidden =
+          (enGlossary['forbidden'] as List<dynamic>? ?? const <dynamic>[])
+              .map((e) => e.toString())
+              .toList();
+      final enKeyAllowlists =
+          (enGlossary['key_allowlists'] as Map<String, dynamic>? ??
+                  const <String, dynamic>{})
+              .map((k, v) => MapEntry<String, String>(k, v.toString()));
+
+      for (final allow in enKeyAllowlists.entries) {
+        expect(
+          allow.value.trim().isNotEmpty,
+          isTrue,
+          reason: 'en.key_allowlists.${allow.key} 必须写明理由',
+        );
+      }
+
+      final cjk = RegExp(r'[\u4e00-\u9fff]');
+      final shortcutInMenu = RegExp(r'[（(]\s*(⌘|Ctrl\+|Alt\+|Shift\+)');
+      final badUnits = RegExp(r'\b(KiB|MiB)\b');
+      final violations = <String>[];
+
+      for (final entry in enEntries.entries) {
+        final key = entry.key;
+        final val = entry.value;
+        final allowlisted = enKeyAllowlists.containsKey(key);
+        final visibleVal = stripPlaceholders(val);
+
+        if (key != 'settingsLanguageZh' && cjk.hasMatch(val)) {
+          violations.add('$key: 英文词条残留中文字符 -> $val');
+        }
+        if (key.startsWith('menu') && shortcutInMenu.hasMatch(val)) {
+          violations.add('$key: 原生菜单英文文案不得手写括号快捷键 -> $val');
+        }
+        if (val.contains('·') && !hasPlaceholder(val)) {
+          violations.add('$key: 静态英文标题/标签禁止使用 `·` 拼盘 -> $val');
+        }
+        if (val.contains('...')) {
+          violations.add('$key: 英文省略号须统一使用单字符 …（禁用 ...） -> $val');
+        }
+        if (val.contains('!')) {
+          violations.add('$key: 英文界面文案禁用感叹号 ! -> $val');
+        }
+        if (badUnits.hasMatch(val)) {
+          violations.add('$key: 英文界面文案命中禁用单位 KiB/MiB -> $val');
+        }
+
+        if (!allowlisted) {
+          for (final pref in enPreferred.entries) {
+            for (final bad in pref.value) {
+              if (containsTerm(visibleVal, bad)) {
+                violations.add(
+                  '$key: 命中英文废弃同义词「$bad」（应改用「${pref.key}」） -> $val',
+                );
+              }
+            }
+          }
+          for (final bad in enForbidden) {
+            if (containsTerm(visibleVal, bad)) {
+              violations.add('$key: 命中英文禁词「$bad」 -> $val');
+            }
+          }
+        }
+      }
+
+      expect(
+        violations,
+        isEmpty,
+        reason: '发现 ${violations.length} 处英文文案违规：\n${violations.join('\n')}',
       );
     });
   });
