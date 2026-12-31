@@ -24,7 +24,7 @@ let
     node client/scripts/prepare-engine.mjs
 
     install -Dt "$out/rust" client/rust/assets/ygg_*.generated.*
-    install -Dt "$out/flutter" client/assets/bundled/sanguo.generated.zip
+    install -Dt "$out/flutter" client/assets/bundled/sanguo.generated.zip client/assets/bundled/camelot.generated.zip
   '';
 
   rustLib = pkgs.rustPlatform.buildRustPackage {
@@ -64,6 +64,7 @@ pkgs.flutter344.buildFlutterApplication {
   flutterBuildFlags = [ "--no-pub" ];
   preBuild = ''
     install -Dm644 "${assets}/flutter/sanguo.generated.zip" assets/bundled/sanguo.generated.zip
+    install -Dm644 "${assets}/flutter/camelot.generated.zip" assets/bundled/camelot.generated.zip
 
     # Flutter normally creates these links during pub get. Its package config
     # already points to locked dependencies populated by the Nix Dart hook.

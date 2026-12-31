@@ -1,12 +1,12 @@
 {
   "repository": "https://github.com/groundgrounder/yggdrasill-skills",
   "tag": "v0.4.0",
-  "commit": "7cfea5a2fe413b7089fb5bf0c54e1ad920e5a03d",
+  "commit": "9ef006390499841bfb2602c0a521c0cd7c7f6d04",
   "schemaVersion": 1,
   "skillsCount": 16,
   "fileCount": 36,
   "bundleSha256Scope": "gzip",
-  "bundleSha256": "20ec4181843a16f1dbcf9382e22a18482a5894b1f5399c958085caee8c4c4fc4",
+  "bundleSha256": "65ede5ee4eb0ed5674bcc717cd35b319e883a668d40ab0b755429e99a124e60f",
   "files": [
     {
       "path": "catalog.json",
@@ -14,143 +14,143 @@
     },
     {
       "path": "skills/ygg-canonize/SKILL.md",
-      "sha256": "cd72339b1560ee6b0666a6e33607b6e17db0efed36c8e74ad5d27680dbb88e5e"
+      "sha256": "74d92e5136969afd83adbe929d8404661db9360d4b5ebded13184f25b80a3c1b"
     },
     {
       "path": "skills/ygg-canonize/references/import-rules-and-matrix.md",
-      "sha256": "6b1d1d872558a1293d2dc3fc7273502a96666c679873e5f27a85b81a51a2f9d8"
+      "sha256": "cf1b6a53eb6a10dbf22c5f9c73d924a965874615c23bd4453a26a26defce0028"
     },
     {
       "path": "skills/ygg-edit/SKILL.md",
-      "sha256": "4ed845f399fe08d635ea566c8b62a4d399dbe9cd572a811edcc113d02d75f93d"
+      "sha256": "d6f8644f0499389f7e82440dd43e3091ebd6e09cdd4d0e2d98a5aa462e6e43f1"
     },
     {
       "path": "skills/ygg-edit/references/edit-tiers-and-checks.md",
-      "sha256": "689b8b7f56abe7a82da06fa72d6aae4292d70a9e1befc8801ff28d33c2ea0db8"
+      "sha256": "1c513bf38702bdcf44d850e8a8855b2d62986a76bc25fb64994b8e311b600ac7"
     },
     {
       "path": "skills/ygg-entries/SKILL.md",
-      "sha256": "d2c8329bda8654a6716c46caaf31e4bd669bae23e7a893de2031f1f767efd3e4"
+      "sha256": "abd96e95acf883578cad44d409a63f73f8ef2ceff178f11d88f8bf711461c8a4"
     },
     {
       "path": "skills/ygg-entries/references/entries-and-redlines.md",
-      "sha256": "a8cadf3705e08506cda399dbf0a845dd887717a48b1709098d19d405fe0fac21"
+      "sha256": "f94bf30e6adf7e35e1d9db063cc325854ea4cbe41099371a08ae98c630acf701"
     },
     {
       "path": "skills/ygg-foundation/SKILL.md",
-      "sha256": "fe379716a7c3049666ebae4e13a9eee9011615228b1f2b38dea594d73cbc1e4b"
+      "sha256": "0a32ea4c4a5f5655873d1799f5e5a4f01def9befcd88a43da7e0b2f1924e441e"
     },
     {
       "path": "skills/ygg-foundation/references/schema-and-writing-notes.md",
-      "sha256": "df4a948746b960f5157ea8dd9840918a58b52b42f07762e4d516a568517d9233"
+      "sha256": "2ddf1c7a5cf12d909a914eb15f760e7c705334a1d90e1c726f8004bd2c4af15a"
     },
     {
       "path": "skills/ygg-guide/SKILL.md",
-      "sha256": "68e849fb6195431973a445f1c76ced06f0297ee01e808d66ba7f755e74f94ee9"
+      "sha256": "362c47687618c7aa87911c3af0045f517bf755e2e67915f2023aa3033f613489"
     },
     {
       "path": "skills/ygg-map/SKILL.md",
-      "sha256": "172c28933ff0a9293de27cfe87845676c30c716d58d2e43a126416c0daeebdf2"
+      "sha256": "7173221de73cbac8b4c27826e05a7e34e5a75b7c0ac571de89400bb83dd4f893"
     },
     {
       "path": "skills/ygg-map/references/spatial-and-basemap-spec.md",
-      "sha256": "64255c8a30c41b9d890dac7a75c9fa40a9cd8c3080e5a946bafd6a58e608be9f"
+      "sha256": "242304e8ecd86c50d66ab0cc7f32ee248ad1f763aea21d1d73ee94aadfa1b07c"
     },
     {
       "path": "skills/ygg-migrate/SKILL.md",
-      "sha256": "6347455707b11d3e043d0651018604c02e13acfc4497bd766768f289ea46b939"
+      "sha256": "e5850130840edcd8fc2fb722e2415320c857596d32253170a38e945902c1c1b8"
     },
     {
       "path": "skills/ygg-migrate/references/card-mapping-and-extraction.md",
-      "sha256": "533b3bae65db9d9eefdea7282982cf4b42b2d200b2b625f2a11e6c8f23755ad1"
+      "sha256": "631e934a5e4bdc38a014d36df68d67cff6cc85d3a8a4869aaadd4e0d915367d7"
     },
     {
       "path": "skills/ygg-novel/SKILL.md",
-      "sha256": "c6473a0823a92c796136a978a7aeff1546267d270a7f785c2148667a685c52d4"
+      "sha256": "7905d587beea58b850dc401a2a89b287ac406ed837efd468d99554777d5414e7"
     },
     {
       "path": "skills/ygg-novel/references/novel-format.md",
-      "sha256": "a1841cdc7ea4f177306d421a73bc1c0b14e3ab570ad62bddb5e3df30319c0085"
+      "sha256": "58f0fddcffde6de7acebb6e39839522fc507a245c7489f797e6b7b5aded6a683"
     },
     {
       "path": "skills/ygg-novel/references/sync-and-review-agent.md",
-      "sha256": "3d8e45975b516750bc73fbe8a792ddf1caa0586d5689a31ba41a59b2dd323b0f"
+      "sha256": "921f7706beaec272f4291ff39d61c8d2dee1d5e514b59efcea692708743eaf85"
     },
     {
       "path": "skills/ygg-novel/references/writing-rules.md",
-      "sha256": "a4c0975807993b4e0160c9448e9ab2624e840d1047c012d36740a2d1e30653c4"
+      "sha256": "05cdfcb46a9268455cb613485d166c41ca432cee18071b72c4296e7d3929f532"
     },
     {
       "path": "skills/ygg-pack/SKILL.md",
-      "sha256": "effa115ea61ca7b502597336bf6a3e44825658ffd9cf2f9a96808b62c8143b0f"
+      "sha256": "a134a254b54b8633fea5717a6e1788854eef44c0bcbaf636f4903d6c23d8bc68"
     },
     {
       "path": "skills/ygg-pack/references/card-manifest-and-pack-checks.md",
-      "sha256": "387e9dc32378587107e625fe5706028c1deb41b7370abdeb5aeee6617fe137a3"
+      "sha256": "795b31de767063052f19381157a1c1cf682f95e62a59733ccae98e3ec1f78758"
     },
     {
       "path": "skills/ygg-play/SKILL.md",
-      "sha256": "6c0b3b9d7bc3266b2047aca863fca696785ecb7c0c787cbb70ffbf3a6cb6f152"
+      "sha256": "cfd93e1d82b67758ac5f969fb14f48a7694a61dcd44b20b49804480d3716df33"
     },
     {
       "path": "skills/ygg-play/references/bookkeeper-agent.md",
-      "sha256": "f83053196451072838f18a0a715821e6e4148f5c2f8bc19a21448236ea58eb9a"
+      "sha256": "731a957a4f4e24a02ef647d0ee5ec21645686737a83a0c3bab76c10a66d6ec9e"
     },
     {
       "path": "skills/ygg-play/references/narrative-rules.md",
-      "sha256": "4557c70673359902b338f2cbb7b8aa147d77b5d1961e201b03a86f7361e87c18"
+      "sha256": "f8bf3e738f3a5b056d78534287ec49e7d6fe5433575d74240dfec7a5fcbaf500"
     },
     {
       "path": "skills/ygg-play/references/sandbox-spec.md",
-      "sha256": "26e7c2b7d67b562710d657614ae6333e3743d21cdb958a50343e76443ad7209a"
+      "sha256": "dbd0135447f5a6a7642b465f95621a14665ca4bbc9d58ba164c2f35b146f9e86"
     },
     {
       "path": "skills/ygg-playtest/SKILL.md",
-      "sha256": "5147ec22906227df53b8b93ff837f581439251f0a0a9e95f30d04bc57cd7339b"
+      "sha256": "87d443d19e0ce1e9d0c819c123422bea184395f3c291ae2f81e7b2d45f0b4bab"
     },
     {
       "path": "skills/ygg-playtest/references/five-axis-playtest-matrix.md",
-      "sha256": "a91b8a92207a8db1f9d6ba54c1ddfc382284eb8d238c7b9a55ce0d3701f7be30"
+      "sha256": "f24ecc8567bff72c29fa1ccb9c315e494ad42a000803f99239df29451ed14da6"
     },
     {
       "path": "skills/ygg-profile/SKILL.md",
-      "sha256": "67da72feb23430bc1277279020c45e8ef8f132f40851b10a3228367421d91f83"
+      "sha256": "fec19ff4cb4307be7638330c3ae168435c016289597c163058b83dec12935e77"
     },
     {
       "path": "skills/ygg-profile/references/profile-fields-and-redlines.md",
-      "sha256": "ef21c51914a66553a2efd271184e71a952d72f444153a5a2ef7acfeafe6726d0"
+      "sha256": "f0588897c4efe698a49eb3227fb6869c33f6f0f8f511fb9aad059bd1eaf4278c"
     },
     {
       "path": "skills/ygg-read/SKILL.md",
-      "sha256": "ec28dfc29ab38f2efd79ccf9ba8081e8fce0c208bc49019cd10f77c3f44f1d78"
+      "sha256": "7f2335851832286faf5fe9275531937fb670f0cfd2e899f8e0c716a9bdb85726"
     },
     {
       "path": "skills/ygg-read/references/reading-and-event-breakdown.md",
-      "sha256": "7b4e8938ec678277c44bd695e6cff5ac5844f34ef8bdedbc8ebb7aa8e55bf448"
+      "sha256": "1ac6a11b6afe67a3bbfbc7078135a7dab906376b395efa92ccf70e45950a8170"
     },
     {
       "path": "skills/ygg-scenes/SKILL.md",
-      "sha256": "0d37bb6cd69af9561ac64a46da26de6a8974410c4be1b795d1947ca1228a7c4b"
+      "sha256": "7f7ece9ee3b946b9e936f84e2f8c726ccdf4cb59770b89cf0bf051270f8426a5"
     },
     {
       "path": "skills/ygg-scenes/references/scene-fields-and-redlines.md",
-      "sha256": "4c7ddb6ff30a241e7053962abb56609754d15e2b7110ca9df01641e1e9f60a40"
+      "sha256": "c6e5d061b9a2582bc98bd6b3791eddc26c25a7d1fcf18d97896bf93bc218bcf1"
     },
     {
       "path": "skills/ygg-skeleton/SKILL.md",
-      "sha256": "57528a6bc611d4eb09b41e653aa3ba8b4e07070b3b0229e80d34066178c084cc"
+      "sha256": "bdb04a52a8619a86c79e131b5754af031a144a0e3bdbf8d20a66443463383c2a"
     },
     {
       "path": "skills/ygg-skeleton/references/skeleton-fields-and-checks.md",
-      "sha256": "2278719bc21e6338b0fcc7267157feadcc2c1e0cdb02c5c4f8adec38a2ef8d7b"
+      "sha256": "6ab5d656e8d03dc6f72bb1babf559e849b277188d4667dfe1f9ae42556c99075"
     },
     {
       "path": "skills/ygg-theme/SKILL.md",
-      "sha256": "c1a448c79ae6c6fffae1188996b9234596a0495c2b324f915ba2d9ea40b034c0"
+      "sha256": "413c0517ac79080caa2e7546389ff49b6255fa4d2901ef125a2d4a4eb4baafbd"
     },
     {
       "path": "skills/ygg-theme/references/theme-spec-and-tokens.md",
-      "sha256": "5e387f2ba5e381307b3dab6ba0d837ac1a2fc46fbeba2a8fb58e884949c0f302"
+      "sha256": "4dd0d9c16628f5b46eec26567901705b7275a986c5978e03163e5873672ff2fd"
     }
   ]
 }

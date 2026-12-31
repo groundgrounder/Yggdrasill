@@ -8,7 +8,8 @@ pkgs.runCommand "yggdrasill-client-check" { nativeBuildInputs = [ pkgs.glibc.bin
   test -x "${pkgs.lib.getExe client}"
   test -x "${bundle}/yggdrasill_client"
   test -s "${bundle}/lib/libygg_rust_core.so"
-  python3 - "${bundle}/data/flutter_assets/assets/bundled/sanguo.generated.zip" <<'PY'
+  for archive in sanguo.generated.zip camelot.generated.zip; do
+    python3 - "${bundle}/data/flutter_assets/assets/bundled/$archive" <<'PY'
   import sys
   from zipfile import ZipFile
 
@@ -17,6 +18,7 @@ pkgs.runCommand "yggdrasill-client-check" { nativeBuildInputs = [ pkgs.glibc.bin
   if bad_member is not None:
       raise SystemExit(f"Invalid bundled ZIP member: {bad_member}")
   PY
+  done
 
   desktop="${client}/share/applications/${appId}.desktop"
   grep -Fx 'Name=Yggdrasill' "$desktop"

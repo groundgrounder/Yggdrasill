@@ -281,7 +281,12 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
     assert.match(
       verifyStep.run,
       /assets\/flutter_assets\/assets\/bundled\/sanguo\.generated\.zip/,
-      `${wfName} verify step missing bundled world check`,
+      `${wfName} verify step missing bundled sanguo world check`,
+    );
+    assert.match(
+      verifyStep.run,
+      /assets\/flutter_assets\/assets\/bundled\/camelot\.generated\.zip/,
+      `${wfName} verify step missing bundled camelot world check`,
     );
     assert.match(
       verifyStep.run,

@@ -192,6 +192,7 @@ jobs:
           unzip -Z1 "$ARM64_APK" > "${RUNNER_TEMP:-/tmp}/apk-arm64-contents.txt"
           grep -Fx 'lib/arm64-v8a/libygg_rust_core.so' "${RUNNER_TEMP:-/tmp}/apk-arm64-contents.txt"
           grep -Fx 'assets/flutter_assets/assets/bundled/sanguo.generated.zip' "${RUNNER_TEMP:-/tmp}/apk-arm64-contents.txt"
+          grep -Fx 'assets/flutter_assets/assets/bundled/camelot.generated.zip' "${RUNNER_TEMP:-/tmp}/apk-arm64-contents.txt"
           if grep -E '^lib/(x86_64|armeabi-v7a)/' "${RUNNER_TEMP:-/tmp}/apk-arm64-contents.txt"; then
             echo "ERROR: arm64 APK must not contain x86_64 or armeabi-v7a libraries" >&2
             exit 1
@@ -200,6 +201,7 @@ jobs:
           unzip -Z1 "$X64_APK" > "${RUNNER_TEMP:-/tmp}/apk-x64-contents.txt"
           grep -Fx 'lib/x86_64/libygg_rust_core.so' "${RUNNER_TEMP:-/tmp}/apk-x64-contents.txt"
           grep -Fx 'assets/flutter_assets/assets/bundled/sanguo.generated.zip' "${RUNNER_TEMP:-/tmp}/apk-x64-contents.txt"
+          grep -Fx 'assets/flutter_assets/assets/bundled/camelot.generated.zip' "${RUNNER_TEMP:-/tmp}/apk-x64-contents.txt"
           if grep -E '^lib/(arm64-v8a|armeabi-v7a)/' "${RUNNER_TEMP:-/tmp}/apk-x64-contents.txt"; then
             echo "ERROR: x86_64 APK must not contain arm64-v8a or armeabi-v7a libraries" >&2
             exit 1

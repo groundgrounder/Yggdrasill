@@ -6,8 +6,9 @@
 //    client/rust/assets/ygg_defaults.generated.json
 // 4. 借用根仓 adapter/pack.mjs 构建最小合法空白世界树成品卡壳模板（严守 66 文件酒馆程序指纹不变）：
 //    client/rust/assets/ygg_card_shell.generated.json.gz
-// 5. 将仓库只读 examples/three-kingdoms/ 打包为确定性随包体验世界压缩资产（供 Flutter asset 加载）：
+// 5. 将仓库只读 examples/three-kingdoms/ 与 examples/camelot/ 打包为确定性随包体验世界压缩资产（供 Flutter asset 加载）：
 //    client/assets/bundled/sanguo.generated.zip
+//    client/assets/bundled/camelot.generated.zip
 // 6. 全部产物幂等：内容未变化时跳过写入，stdout 打印字节数与 SHA-256。
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -33,6 +34,7 @@ const JS_OUT = path.join(RUST_ASSETS_DIR, 'ygg_pure.generated.js');
 const DEFAULTS_OUT = path.join(RUST_ASSETS_DIR, 'ygg_defaults.generated.json');
 const SHELL_OUT = path.join(RUST_ASSETS_DIR, 'ygg_card_shell.generated.json.gz');
 const SANGUO_ZIP_OUT = path.join(BUNDLED_ASSETS_DIR, 'sanguo.generated.zip');
+const CAMELOT_ZIP_OUT = path.join(BUNDLED_ASSETS_DIR, 'camelot.generated.zip');
 
 const TEMPLATE_NAMES = ['变量更新规则', '角色通用约束', '扮演准则'];
 const DEFAULT_DECL_NAMES = ['事件分类.yaml', '本局变量.yaml'];
@@ -470,10 +472,10 @@ async function buildBlankCardShellGz(defaultsMap) {
 }
 
 /**
- * 确定性收集 examples/three-kingdoms/ 并打包为随包体验世界 .zip（仅包含规范公开文件，忽略隐藏文件与符号链接）。
+ * 确定性收集指定示例目录并打包为随包体验世界 .zip（仅包含规范公开文件，忽略隐藏文件与符号链接）。
  */
-async function buildBundledSanguoZip() {
-  const sanguoRoot = path.join(REPO_ROOT, 'examples', 'three-kingdoms');
+async function buildBundledExampleZip(exampleName) {
+  const exampleRoot = path.join(REPO_ROOT, 'examples', exampleName);
   const entries = [];
 
   async function walk(currentDir, relPrefix) {
@@ -496,9 +498,9 @@ async function buildBundledSanguoZip() {
     }
   }
 
-  await walk(sanguoRoot, '');
+  await walk(exampleRoot, '');
   if (!entries.some(e => e.name.startsWith('worldbook/') || e.name.startsWith('世界书/'))) {
-    throw new Error('随包体验世界打包失败：未在 examples/three-kingdoms/ 找到世界书文件');
+    throw new Error(`随包体验世界打包失败：未在 examples/${exampleName}/ 找到世界书文件`);
   }
   return {
     zipBuffer: buildDeterministicZip(entries),
@@ -554,15 +556,19 @@ async function main() {
   const shellResult = await buildBlankCardShellGz(defaultsPayload.defaults);
   const shellInfo = await writeBufferIfChanged(SHELL_OUT, shellResult.gzBuffer);
 
-  const sanguoResult = await buildBundledSanguoZip();
+  const sanguoResult = await buildBundledExampleZip('three-kingdoms');
   const sanguoInfo = await writeBufferIfChanged(SANGUO_ZIP_OUT, sanguoResult.zipBuffer);
+
+  const camelotResult = await buildBundledExampleZip('camelot');
+  const camelotInfo = await writeBufferIfChanged(CAMELOT_ZIP_OUT, camelotResult.zipBuffer);
 
   console.log(
     `[prepare-engine] version=${engineVersion}\n` +
       `  ygg_pure.generated.js: ${jsInfo.bytes} bytes sha256=${jsInfo.sha256} (${jsInfo.written ? 'updated' : 'up-to-date'})\n` +
       `  ygg_defaults.generated.json: ${defaultsInfo.bytes} bytes sha256=${defaultsInfo.sha256} (${defaultsInfo.written ? 'updated' : 'up-to-date'})\n` +
       `  ygg_card_shell.generated.json.gz: ${shellInfo.bytes} bytes sha256=${shellInfo.sha256} program=${shellResult.programFingerprint.slice(0, 12)}… (${shellInfo.written ? 'updated' : 'up-to-date'})\n` +
-      `  sanguo.generated.zip: ${sanguoInfo.bytes} bytes files=${sanguoResult.fileCount} sha256=${sanguoInfo.sha256} (${sanguoInfo.written ? 'updated' : 'up-to-date'})`,
+      `  sanguo.generated.zip: ${sanguoInfo.bytes} bytes files=${sanguoResult.fileCount} sha256=${sanguoInfo.sha256} (${sanguoInfo.written ? 'updated' : 'up-to-date'})\n` +
+      `  camelot.generated.zip: ${camelotInfo.bytes} bytes files=${camelotResult.fileCount} sha256=${camelotInfo.sha256} (${camelotInfo.written ? 'updated' : 'up-to-date'})`,
   );
 }
 

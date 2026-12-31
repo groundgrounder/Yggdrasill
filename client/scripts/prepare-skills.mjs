@@ -12,7 +12,7 @@ const bundlePath = path.join(client, 'rust/assets/ygg_skills.generated.json.gz')
 const pin = {
   repository: 'https://github.com/groundgrounder/yggdrasill-skills',
   tag: 'v0.4.0',
-  commit: '7cfea5a2fe413b7089fb5bf0c54e1ad920e5a03d',
+  commit: '9ef006390499841bfb2602c0a521c0cd7c7f6d04',
   schemaVersion: 1,
   skillsCount: 16,
 };

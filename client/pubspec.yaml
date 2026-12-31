@@ -31,3 +31,4 @@ flutter:
   generate: true
   assets:
     - assets/bundled/sanguo.generated.zip
+    - assets/bundled/camelot.generated.zip
