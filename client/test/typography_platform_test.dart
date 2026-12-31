@@ -159,7 +159,7 @@ void main() {
       }
     });
 
-    test('Linux & Android prioritize Noto Sans CJK SC and monospace without YggSans', () {
+    test('Linux & Android prioritize Noto Sans CJK SC and concrete mono families without YggSans', () {
       const expectedUiFallback = <String>[
         'Noto Sans CJK SC',
         'Source Han Sans SC',
@@ -180,6 +180,8 @@ void main() {
         'DejaVu Sans Mono',
         'Liberation Mono',
         'Noto Sans Mono',
+        'Roboto Mono',
+        'Droid Sans Mono',
         'Noto Sans Mono CJK SC',
         'Source Han Mono SC',
         'Sarasa Mono SC',
@@ -199,6 +201,14 @@ void main() {
         'SimHei',
         'sans-serif',
       ];
+      const expectedMonoFamily = <TargetPlatform, String>{
+        TargetPlatform.linux: 'DejaVu Sans Mono',
+        TargetPlatform.android: 'Roboto Mono',
+      };
+
+      expect(kYggMonoFontFallbackOther, expectedMonoFallback);
+      expect(kYggMonoFontFallbackOther, hasLength(23));
+      expect(kYggMonoFontFallbackOther, isNot(contains('monospace')));
 
       for (final platform in const <TargetPlatform>[
         TargetPlatform.linux,
@@ -207,7 +217,7 @@ void main() {
         expect(yggUiFontFamily(platform: platform), isNull);
         expect(yggUiFontFallback(platform: platform), expectedUiFallback);
         expect(yggUiFontFallback(platform: platform).first, 'Noto Sans CJK SC');
-        expect(yggMonoFontFamily(platform: platform), 'monospace');
+        expect(yggMonoFontFamily(platform: platform), expectedMonoFamily[platform]);
         expect(yggMonoFontFallback(platform: platform), expectedMonoFallback);
 
         final readingStyle = const YggReadingTypography().bodyStyle(
@@ -219,7 +229,7 @@ void main() {
         expect(readingStyle.locale, const Locale('zh', 'CN'));
 
         final monoStyle = yggMonoTextStyle(platform: platform);
-        expect(monoStyle.fontFamily, 'monospace');
+        expect(monoStyle.fontFamily, expectedMonoFamily[platform]);
         expect(monoStyle.fontFamilyFallback, expectedMonoFallback);
         expect(monoStyle.locale, const Locale('zh', 'CN'));
 
@@ -251,6 +261,24 @@ void main() {
           );
         }
       }
+    });
+
+    test('yggMonoFontFamily never returns generic monospace on any platform', () {
+      for (final platform in TargetPlatform.values) {
+        expect(
+          yggMonoFontFamily(platform: platform),
+          isNot('monospace'),
+          reason: '$platform 不得回退到泛型 monospace 别名',
+        );
+      }
+      expect(
+        yggMonoFontFamily(platform: TargetPlatform.android),
+        'Roboto Mono',
+      );
+      expect(
+        yggMonoFontFamily(platform: TargetPlatform.linux),
+        'DejaVu Sans Mono',
+      );
     });
 
     test('Compatibility kYggMonoFontFallback covers cross-platform fonts without YggSans', () {
@@ -412,7 +440,7 @@ void main() {
       );
     });
 
-    testWidgets('IdeYamlEditor on Linux locks simplified Chinese locale on style and strut', (
+    testWidgets('IdeYamlEditor on Linux uses concrete mono family and locks simplified Chinese locale', (
       WidgetTester tester,
     ) async {
       final controller = YggYamlTextController(text: '事件ID: 桃园结义\n事件标题: 桃园三结义');
@@ -447,6 +475,10 @@ void main() {
       final textField = tester.widget<TextField>(
         find.byKey(const Key('ide-yaml-textfield')),
       );
+      expect(textField.style?.fontFamily, 'DejaVu Sans Mono');
+      expect(textField.style?.fontFamily, isNot('monospace'));
+      expect(textField.strutStyle?.fontFamily, 'DejaVu Sans Mono');
+      expect(textField.strutStyle?.fontFamily, isNot('monospace'));
       expect(textField.style?.locale, const Locale('zh', 'CN'));
       expect(
         textField.style?.fontFamilyFallback,

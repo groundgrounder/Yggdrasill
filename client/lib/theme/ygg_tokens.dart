@@ -525,6 +525,8 @@ const List<String> kYggMonoFontFallbackOther = <String>[
   'DejaVu Sans Mono',
   'Liberation Mono',
   'Noto Sans Mono',
+  'Roboto Mono',
+  'Droid Sans Mono',
   'Noto Sans Mono CJK SC',
   'Source Han Mono SC',
   'Sarasa Mono SC',
@@ -596,7 +598,8 @@ String yggMonoFontFamily({TargetPlatform? platform}) {
   return switch (resolved) {
     TargetPlatform.windows => 'Cascadia Mono',
     TargetPlatform.macOS || TargetPlatform.iOS => 'SF Mono',
-    _ => 'monospace',
+    TargetPlatform.android => 'Roboto Mono',
+    _ => 'DejaVu Sans Mono',
   };
 }
 
