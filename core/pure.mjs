@@ -2,6 +2,7 @@
 export * from '../checker/core.mjs';
 export * from './yaml.mjs';
 export * from './contract.mjs';
+export * from './schema-i18n.mjs';
 export * from './calendar.mjs';
 export * from './declarations.mjs';
 export * from './catalog.mjs';

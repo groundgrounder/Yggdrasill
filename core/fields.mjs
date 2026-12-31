@@ -1,6 +1,8 @@
 import {createCalendar} from './calendar.mjs';
 import {has, isMap, isText, list, pairs, issue} from './utils.mjs';
 
+const ENGLISH_BAN_RE = /^(?:never|do\s+not|don['’]t|must\s+not|mustn['’]t|cannot|can['’]t|will\s+not|won['’]t|should\s+not|shouldn['’]t|no|not|avoid|refrain)\b/iu;
+
 export function dimensionKeys(dimension) {
   return Array.isArray(dimension?.键) ? dimension.键 : pairs(dimension?.键).flatMap(([, values]) => list(values));
 }
@@ -52,8 +54,12 @@ export function checkField(value, schema, context = {}) {
       for (const item of value) {
         if (!isText(item) || /[\r\n]/.test(item.trim())) { add('形态', '列表每项须为非空的一句话'); continue; }
         if (shape === '短语列表' && /[。．.!！?？;；]$/.test(item.trim())) add('形态', '短语不能以句号等句末标点结尾');
-        if (shape === '禁区列表' && !item.trim().startsWith('不')) add('形态', '禁区每项须以“不”开头');
-        if (schema.最长 && [...item].length > schema.最长) add('形态', `每项不得超过${schema.最长}字`);
+        if (shape === '禁区列表' && !item.trim().startsWith('不') && !ENGLISH_BAN_RE.test(item.trim())) add('形态', '禁区每项须以“不”或英文否定词开头');
+        if (schema.最长) {
+          const hasLatin = /\p{Script=Latin}/u.test(item);
+          const maxLen = hasLatin ? schema.最长 * 3 : schema.最长;
+          if ([...item].length > maxLen) add('形态', hasLatin ? `每项不得超过${maxLen}字符` : `每项不得超过${maxLen}字`);
+        }
       }
     }
   } else if (has(schema, '取值') || has(schema, '引用')) {

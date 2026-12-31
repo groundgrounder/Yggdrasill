@@ -2,6 +2,9 @@ import {parseYaml} from './yaml.mjs';
 import {createCalendar} from './calendar.mjs';
 import {dimensionKeys, referenceExists, resolveDomain} from './fields.mjs';
 import {validateSpatialDeclaration} from './spatial.mjs';
+import {
+  DECLARATION_FILE_ZH_TO_EN, normalizeDeclaration, normalizeDotPath,
+} from './schema-i18n.mjs';
 import {LOCATION_SPATIAL_FIELDS, DECLARATION_FILES, REQUIRED_DECLARATIONS, FIXED_ROOTS, TEXT_CONTAINERS, SKELETON_FIELDS,
   FIELD_KINDS, SHAPES, PROFILE_FIELDS, LENGTH_BUDGETS, RESERVED_IDS,
   TIME_LOOP_STRATEGIES, TIME_LOOP_DEFAULT_LIMITS, TIME_LOOP_FORBIDDEN_ROLE_FIELDS} from './contract.mjs';
@@ -9,8 +12,9 @@ import {has, isMap, isText, texts, pairs, list, dict, issue} from './utils.mjs';
 
 const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-export function validateRetainedPath(path, decl, catalog = null) {
-  if (!isText(path)) return ['跨周目保留字段路径须为非空文本'];
+export function validateRetainedPath(rawPath, decl, catalog = null) {
+  if (!isText(rawPath)) return ['跨周目保留字段路径须为非空文本'];
+  const path = normalizeDotPath(rawPath, {allowSubject: true});
   const parts = path.split('.');
   if (parts.some(part => !isText(part) || PROTOTYPE_KEYS.has(part))) {
     return [`跨周目保留字段路径“${path}”各段须为合法非空文本`];
@@ -111,24 +115,78 @@ function validateRetainedVariable(path, parts, schema, decl, catalog, start, che
 
 export async function readDeclarations(root, {fs, path}) {
   const raw = {}, issues = [];
-  for (const name of DECLARATION_FILES) {
-    const file = path.join('设定', `${name}.yaml`);
-    let source;
-    try { source = await fs.readFile(path.join(root, file), 'utf8'); }
+  const diskFiles = {};
+  let libraryDiskNames = {};
+  let locale = 'unknown';
+  const mergeLocale = next => {
+    if (!next || next === 'unknown') return;
+    locale = locale === 'unknown' || locale === next ? next : 'mixed';
+  };
+  const existsDir = async name => {
+    try {
+      const entries = await fs.readdir(path.join(root, name), {withFileTypes: true});
+      return Array.isArray(entries);
+    } catch { return false; }
+  };
+  const hasEnDir = await existsDir('settings');
+  const hasZhDir = await existsDir('设定');
+  if (hasEnDir && hasZhDir) {
+    issues.push(issue('目录.双语冲突', '错误', 'settings', '同一世界书根下同时存在 settings/ 与 设定/ 目录'));
+  }
+  const readOptional = async file => {
+    try { return {found: true, source: await fs.readFile(path.join(root, file), 'utf8')}; }
     catch (error) {
-      if (error.code !== 'ENOENT') issues.push(issue('目录.读取失败', '错误', file, '无法读取声明文件'));
+      if (error.code === 'ENOENT') return {found: false, source: null};
+      issues.push(issue('目录.读取失败', '错误', file, '无法读取声明文件'));
+      return {found: true, source: null};
+    }
+  };
+  for (const name of DECLARATION_FILES) {
+    const enName = DECLARATION_FILE_ZH_TO_EN[name];
+    const enFile = enName ? `settings/${enName}.yaml` : null;
+    const zhFile = `设定/${name}.yaml`;
+    const enRes = enFile ? await readOptional(enFile) : {found: false, source: null};
+    const zhRes = await readOptional(zhFile);
+    if (enRes.found && zhRes.found) {
+      issues.push(issue('目录.双语冲突', '错误', enFile, `同一声明同时存在 ${enFile} 与 ${zhFile}`));
       continue;
     }
-    try { Object.defineProperty(raw, name, {value: parseYaml(source), enumerable: true}); }
-    catch { issues.push(issue('目录.YAML错误', '错误', file, '声明的 YAML 解析失败或含重复键、循环别名')); }
+    const chosenFile = enRes.found ? enFile : zhRes.found ? zhFile : null;
+    const source = enRes.found ? enRes.source : zhRes.found ? zhRes.source : null;
+    if (!chosenFile || source === null) continue;
+    Object.defineProperty(diskFiles, name, {value: chosenFile, enumerable: true, writable: true, configurable: true});
+    mergeLocale(enRes.found ? 'en' : 'zh');
+    let parsed;
+    try { parsed = parseYaml(source); }
+    catch { issues.push(issue('目录.YAML错误', '错误', chosenFile, '声明的 YAML 解析失败或含重复键、循环别名')); continue; }
+    const norm = normalizeDeclaration(name, parsed, chosenFile);
+    issues.push(...norm.issues);
+    mergeLocale(norm.locale);
+    if (name === '条目库' && norm.libraryDiskNames) {
+      libraryDiskNames = {...norm.libraryDiskNames};
+    }
+    Object.defineProperty(raw, name, {value: norm.value, enumerable: true});
   }
+  Object.defineProperty(raw, '__diskFiles', {value: diskFiles, enumerable: false, configurable: true});
+  Object.defineProperty(raw, '__schemaLocale', {value: locale, enumerable: false, configurable: true});
+  Object.defineProperty(raw, '__libraryDiskNames', {value: libraryDiskNames, enumerable: false, configurable: true});
   return {raw, issues};
 }
 
 export function validateDeclarations(input) {
   const raw = isMap(input) ? input : {};
+  const diskFiles = isMap(raw.__diskFiles) ? raw.__diskFiles : {};
+  const schemaLocale = raw.__schemaLocale === 'en' || raw.__schemaLocale === 'zh' || raw.__schemaLocale === 'mixed'
+    ? raw.__schemaLocale : 'unknown';
+  const libraryDiskNames = isMap(raw.__libraryDiskNames) ? {...raw.__libraryDiskNames} : {};
+  const defaultDeclDir = schemaLocale === 'en' ? 'settings' : '设定';
+  const fileFor = name => {
+    if (has(diskFiles, name)) return diskFiles[name];
+    const enName = DECLARATION_FILE_ZH_TO_EN[name];
+    return defaultDeclDir === 'settings' && enName ? `settings/${enName}.yaml` : `设定/${name}.yaml`;
+  };
   const issues = [];
-  const add = (rule, name, message) => issues.push(issue(rule, '错误', `设定/${name}.yaml`, message));
+  const add = (rule, name, message) => issues.push(issue(rule, '错误', fileFor(name), message));
   const missing = new Set();
   function requireFile(name) {
     if (!has(raw, name) && !missing.has(name)) {
@@ -164,6 +222,8 @@ export function validateDeclarations(input) {
     roleClasses: dict(raw.角色分类),
     textRules: dict(raw.文本规范),
     timeLoop: null,
+    schemaLocale,
+    libraryDiskNames,
   };
   const dimensions = decl.ability.维度;
   for (const [name, values] of pairs(decl.ladders)) textList(values, '等级', name);
@@ -263,7 +323,7 @@ export function validateDeclarations(input) {
     if (!keys(library, ['分法', '分级', '上级类型', '字段'], ['分法', '字段'], '条目库', name, rule)) continue;
     if (!['按种类', '按上下级'].includes(library.分法) || (name === '地点' && library.分法 !== '按上下级')) add(rule, '条目库', `${name}的分法不合法`);
     const schemas = dict(library.字段);
-    const typeSchema = schemas.类型;
+    const typeSchema = has(schemas, '类型') ? schemas.类型 : schemas.type;
     const types = isMap(typeSchema) && Array.isArray(typeSchema.取值) && !typeSchema.列表 ? typeSchema.取值 : null;
     if (library.分法 === '按种类') {
       textList(library.分级, '条目库', `${name}.分级`, rule);
@@ -437,6 +497,8 @@ export function validateDeclarations(input) {
   }
   const space = has(raw, '空间') ? validateSpatialDeclaration(raw.空间) : {spatial: null, issues: []};
   decl.spatial = space.spatial;
-  issues.push(...space.issues);
+  for (const item of space.issues) {
+    issues.push(item.文件 === '设定/空间.yaml' ? {...item, 文件: fileFor('空间')} : item);
+  }
   return {decl: structuredClone(decl), issues};
 }

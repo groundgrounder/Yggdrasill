@@ -1,5 +1,6 @@
 import {parseYaml} from './yaml.mjs';
 import {sha256Hex} from './sha256.mjs';
+import {normalizeLibraries} from './schema-i18n.mjs';
 import {codepointCompare, isMap as isPlainMap} from './utils.mjs';
 import {recognizeWorldbookFile, formatYamlText} from './format-text.mjs';
 
@@ -110,20 +111,28 @@ export async function formatWorldbookCore(root, options = {}) {
 }
 
 async function readLibraries(root, {fs, path}) {
-  const file = path.join(root, '设定', '条目库.yaml');
-  let text;
-  try {
-    const raw = await fs.readFile(file);
-    text = typeof raw === 'string' ? raw : utf8Decoder.decode(toBytes(raw));
-  } catch (error) {
-    if (error?.code === 'ENOENT') return {};
-    throw new Error(`无法读取条目库 ${file}：${error?.code ?? error?.message ?? error}`);
-  }
+  const readOptional = async rel => {
+    const file = path.join(root, ...rel.split('/'));
+    try {
+      const raw = await fs.readFile(file);
+      return {found: true, file: rel, text: typeof raw === 'string' ? raw : utf8Decoder.decode(toBytes(raw))};
+    } catch (error) {
+      if (error?.code === 'ENOENT') return {found: false, file: rel, text: null};
+      throw new Error(`无法读取条目库 ${file}：${error?.code ?? error?.message ?? error}`);
+    }
+  };
+  const en = await readOptional('settings/libraries.yaml');
+  const zh = await readOptional('设定/条目库.yaml');
+  if (en.found && zh.found) throw new Error('同时存在 settings/libraries.yaml 与 设定/条目库.yaml（目录.双语冲突）');
+  const chosen = en.found ? en : zh.found ? zh : null;
+  if (!chosen) return {};
   let value;
-  try { value = parseYaml(text); }
-  catch (error) { throw new Error(`条目库 YAML 解析失败 ${file}：${error.message}`); }
-  if (!isPlainMap(value)) throw new Error(`条目库根节点须为映射 ${file}`);
-  return value;
+  try { value = parseYaml(chosen.text); }
+  catch (error) { throw new Error(`条目库 YAML 解析失败 ${chosen.file}：${error.message}`); }
+  if (!isPlainMap(value)) throw new Error(`条目库根节点须为映射 ${chosen.file}`);
+  const norm = normalizeLibraries(value, chosen.file);
+  if (norm.issues.length) throw new Error(norm.issues[0].说明);
+  return norm.value;
 }
 
 async function walk(root, parts, records, context) {

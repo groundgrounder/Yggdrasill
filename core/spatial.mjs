@@ -1,20 +1,32 @@
 import {groupDisplayName} from './profiles.mjs';
 import {LOCATION_SPATIAL_FIELDS} from './contract.mjs';
+import {normalizeEntry, normalizeSpace} from './schema-i18n.mjs';
 import {codepointCompare, has, isMap, isText, issue, list, pairs} from './utils.mjs';
 
 export const SPATIAL_KEYS = Object.freeze(['基准单位', '单位换算', '时间基准', '行程速率', '默认行程', '地形系数']);
-const perDay = new Map(Object.entries({日: 1, 天: 1, 时辰: 12, 小时: 24, 时: 24, 分钟: 1440, 分: 1440}));
+const perDay = new Map(Object.entries({
+  日: 1, 天: 1, 时辰: 12, 小时: 24, 时: 24, 分钟: 1440, 分: 1440,
+  day: 1, days: 1, d: 1,
+  hour: 24, hours: 24, hr: 24, hrs: 24, h: 24,
+  minute: 1440, minutes: 1440, min: 1440, mins: 1440, m: 1440,
+}));
 const unit = name => isText(name) && !/[\s/]/u.test(name) && !/^\d+$/u.test(name);
 const positive = n => Number.isFinite(n) && n > 0;
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u;
 
-export function validateSpatialDeclaration(raw) {
+export function validateSpatialDeclaration(input) {
   const issues = [];
   const fail = message => issues.push(issue('设定.空间', '错误', '设定/空间.yaml', message));
-  if (!isMap(raw)) {
+  if (!isMap(input)) {
     fail('空间声明须为映射');
     return {spatial: null, issues};
   }
+  const normalized = normalizeSpace(input, '设定/空间.yaml');
+  if (normalized.issues.length) {
+    issues.push(...normalized.issues);
+    return {spatial: null, issues};
+  }
+  const raw = normalized.value;
   for (const key of Object.keys(raw)) if (!SPATIAL_KEYS.includes(key)) fail(`未知字段“${key}”`);
   for (const key of SPATIAL_KEYS.slice(0, 5)) if (!has(raw, key)) fail(`缺少字段“${key}”`);
   for (const key of ['基准单位', '时间基准']) if (!unit(raw[key])) fail(`${key}须为非数字单位名，不含空白或斜线`);
@@ -115,7 +127,8 @@ function displacement(a, b) {
 export function buildSpatialGraph(catalog, decl) {
   const spatial = decl?.spatial ?? null;
   const entries = new Map(list(catalog.entries?.地点).map(entry => [entry.id, entry]));
-  const root = list(catalog.descriptions).find(row => row.文件 === '地点/地点.txt')?.内容;
+  const rawRoot = list(catalog.descriptions).find(row => row.文件 === '地点/地点.txt' || row.文件 === 'locations/locations.txt')?.内容;
+  const root = isMap(rawRoot) ? normalizeEntry(rawRoot, '地点', 'locations').value : rawRoot;
   const nodes = new Map(), adjacency = new Map(), spaces = new Map([['__world__', []]]);
   const graph = {spatial, nodes, adjacency, spaces, rootBasemap: root?.底图 ?? null,
     hasSpatialConfig: Boolean(spatial), hasAnySpatialFields: has(root, '底图'), hasSpatialRouting: Boolean(spatial)};
@@ -124,7 +137,9 @@ export function buildSpatialGraph(catalog, decl) {
     if (nodes.has(id)) return nodes.get(id);
     if (!entries.has(id) || visiting.has(id)) return null;
     visiting.add(id);
-    const entry = entries.get(id), data = entry.内容 ?? {}, parent = visit(entry.上级);
+    const entry = entries.get(id);
+    const data = isMap(entry.内容) ? normalizeEntry(entry.内容, '地点', 'locations', entry.文件).value : {};
+    const parent = visit(entry.上级);
     const independent = data.独立空间 === true;
     const spaceId = independent ? id : parent?.spaceId ?? '__world__';
     const origin = independent || !parent ? [0, 0, 0] : parent.origin;
@@ -145,7 +160,7 @@ export function buildSpatialGraph(catalog, decl) {
     return item;
   }
   for (const id of entries.keys()) visit(id);
-  for (const [from, entry] of entries) for (const channel of list(entry.内容?.通道)) {
+  for (const [from, entry] of entries) for (const channel of list((isMap(entry.内容) ? normalizeEntry(entry.内容, '地点', 'locations', entry.文件).value : null)?.通道)) {
     const to = isText(channel) ? channel : channel?.目标;
     if (from === to || !nodes.has(to)) continue;
     const a = nodes.get(from), b = nodes.get(to), delta = displacement(a, b);

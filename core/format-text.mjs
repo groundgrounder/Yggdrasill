@@ -2,6 +2,9 @@ import {SPATIAL_KEYS} from './spatial.mjs';
 import {isAlias, isMap, isPair, isScalar, isSeq, parseDocument} from 'yaml';
 import {parseYaml, stringifyYaml} from './yaml.mjs';
 import {
+  BUILTIN_LIBRARY_EN_TO_ZH, ENGLISH_KEY_ORDER, normalizeWorldbookPath,
+} from './schema-i18n.mjs';
+import {
   CHAIN_FIELDS, LOCATION_SPATIAL_FIELDS, DECLARATION_FILES, DIALOGUE_FIELDS, EVENT_BRANCH_FIELDS, EVENT_FIELDS, GROUP_FIELDS,
   OPENING_OPTION_FIELDS, OPENING_PLAN_FIELDS, POSITION_FIELDS, PROFILE_FIELDS, PROFILE_ITEM_FIELDS,
   TEXT_CONTAINERS, VERSION_FIELDS, WORLDLINE_FIELDS,
@@ -71,38 +74,83 @@ const OPENING_OPTIONS_SPEC = mapSpec(OPENING_OPTION_FIELDS, {选项: seqSpec(map
 const OPENING_PLAN_SPEC = mapSpec(OPENING_PLAN_FIELDS, {角色组: {values: mapSpec(OPENING_GROUP_FIELDS)}});
 const TIME_LOOP_SPEC = mapSpec(TIME_LOOP_FIELDS, {私密记忆上限: mapSpec(TIME_LOOP_LIMIT_FIELDS)});
 
+const EN_CONDITION_PARAM_FIELDS = ENGLISH_KEY_ORDER.conditionParams;
+const ALL_CONDITION_PARAM_FIELDS = freeze({...CONDITION_PARAM_FIELDS, ...EN_CONDITION_PARAM_FIELDS});
+
+const EN_BASIC_SPEC = mapSpec(ENGLISH_KEY_ORDER.basicInfo, {
+  appearance: mapSpec(ENGLISH_KEY_ORDER.appearance),
+  abilities: mapSpec(ENGLISH_KEY_ORDER.basicAbilities, {
+    skill_notes: seqSpec(mapSpec(ENGLISH_KEY_ORDER.skillNote)),
+  }),
+});
+const EN_IMPRESSION_SPEC = mapSpec(ENGLISH_KEY_ORDER.persona, {
+  speech: mapSpec(ENGLISH_KEY_ORDER.speech),
+});
+const EN_GROUP_SPEC = mapSpec(ENGLISH_KEY_ORDER.group, {
+  variants: seqSpec(mapSpec(ENGLISH_KEY_ORDER.variant)),
+  profiles: seqSpec(mapSpec(ENGLISH_KEY_ORDER.profileItem, {
+    condition: {condition: true},
+    initial_equipment: seqSpec(mapSpec(ENGLISH_KEY_ORDER.initialEquipment)),
+  })),
+});
+const EN_EVENT_SPEC = mapSpec(ENGLISH_KEY_ORDER.event, {
+  trigger_time: mapSpec(ENGLISH_KEY_ORDER.triggerTime),
+  prerequisites: {condition: true},
+  branches: seqSpec(mapSpec(ENGLISH_KEY_ORDER.eventBranch, {
+    prerequisites: {condition: true},
+    changes: seqSpec(mapSpec(ENGLISH_KEY_ORDER.change)),
+  })),
+});
+const EN_POSITION_SPEC = mapSpec(ENGLISH_KEY_ORDER.position, {
+  by_branch: {values: mapSpec(ENGLISH_KEY_ORDER.positionBranch)},
+  trigger_dialogue: seqSpec(mapSpec(ENGLISH_KEY_ORDER.dialogue)),
+});
+const EN_CHAIN_SPEC = mapSpec(ENGLISH_KEY_ORDER.chain, {endings: seqSpec(mapSpec(ENGLISH_KEY_ORDER.chainEnding))});
+const EN_WORLDLINE_SPEC = mapSpec(ENGLISH_KEY_ORDER.worldline, {character_groups: {values: mapSpec(ENGLISH_KEY_ORDER.openingGroupChoice)}});
+const EN_OPENING_OPTIONS_SPEC = mapSpec(ENGLISH_KEY_ORDER.openingOptions, {options: seqSpec(mapSpec(ENGLISH_KEY_ORDER.openingOptionItem))});
+const EN_OPENING_PLAN_SPEC = mapSpec(ENGLISH_KEY_ORDER.openingPlan, {character_groups: {values: mapSpec(ENGLISH_KEY_ORDER.openingGroupChoice)}});
+const EN_TIME_LOOP_SPEC = mapSpec(ENGLISH_KEY_ORDER.timeLoop, {private_memory_limit: mapSpec(ENGLISH_KEY_ORDER.countChars)});
+const EN_BASEMAP_SPEC = mapSpec(ENGLISH_KEY_ORDER.basemap);
+
 const EXTENSIONS = new Set(['.yaml', '.txt']);
 
 export function recognizeWorldbookFile(relative, libraries = {}) {
-  const parts = relative.split('/');
-  if (parts.some(part => part === '' || part === '.' || part === '..')) return null;
-  const name = parts.at(-1), dot = name.lastIndexOf('.'), extension = dot >= 0 ? name.slice(dot) : '';
+  const rawParts = relative.split('/');
+  if (rawParts.some(part => part === '' || part === '.' || part === '..')) return null;
+  const name = rawParts.at(-1), dot = name.lastIndexOf('.'), extension = dot >= 0 ? name.slice(dot) : '';
   if (!EXTENSIONS.has(extension)) return null;
-  const stem = extension ? name.slice(0, -extension.length) : name;
+  const {internalPath, locale} = normalizeWorldbookPath(relative);
+  const parts = internalPath.split('/');
+  const stem = extension ? parts.at(-1).slice(0, -extension.length) : parts.at(-1);
+  const schemaLocale = locale === 'en' ? 'en' : 'zh';
+  const withLocale = info => (schemaLocale === 'en' ? {...info, schemaLocale: 'en'} : info);
   if (parts[0] === '设定' && parts.length === 2 && extension === '.yaml' && DECLARATION_FILES.includes(stem)) {
-    return {种类: '声明', 名称: stem};
+    return withLocale({种类: '声明', 名称: stem});
   }
-  if (parts[0] === '角色' && parts.length === 3 && name === '角色组.yaml') return {种类: '角色组'};
-  if (parts[0] === '角色' && parts.length === 3 && name === '基本信息.txt') return {种类: '基本信息'};
+  if (parts[0] === '角色' && parts.length === 3 && parts[2] === '角色组.yaml') return withLocale({种类: '角色组'});
+  if (parts[0] === '角色' && parts.length === 3 && parts[2] === '基本信息.txt') return withLocale({种类: '基本信息'});
   if (parts[0] === '角色' && parts.length === 5 && parts[2] === '档案' && extension === '.txt'
-    && ['基本信息', '角色印象'].includes(stem)) return {种类: stem};
+    && ['基本信息', '角色印象'].includes(stem)) return withLocale({种类: stem});
   if (parts[0] === '历史') {
-    if (parts.length === 2 && name === '开局选项.yaml') return {种类: '开局选项'};
-    if (parts.length === 3 && parts[1] === '事件串' && extension === '.yaml') return {种类: '事件串'};
-    if (parts.length === 3 && parts[1] === '世界线' && extension === '.yaml') return {种类: '世界线'};
-    if (parts.length === 3 && parts[1] === '开局方案' && extension === '.yaml') return {种类: '开局方案'};
-    if (parts.length === 4 && parts[1] === '事件' && name === '事件.txt') return {种类: '事件'};
-    if (parts.length === 5 && parts[1] === '事件' && parts[3] === '角色' && extension === '.txt') return {种类: '角色位置'};
+    if (parts.length === 2 && parts[1] === '开局选项.yaml') return withLocale({种类: '开局选项'});
+    if (parts.length === 3 && parts[1] === '事件串' && extension === '.yaml') return withLocale({种类: '事件串'});
+    if (parts.length === 3 && parts[1] === '世界线' && extension === '.yaml') return withLocale({种类: '世界线'});
+    if (parts.length === 3 && parts[1] === '开局方案' && extension === '.yaml') return withLocale({种类: '开局方案'});
+    if (parts.length === 4 && parts[1] === '事件' && parts[3] === '事件.txt') return withLocale({种类: '事件'});
+    if (parts.length === 5 && parts[1] === '事件' && parts[3] === '角色' && extension === '.txt') return withLocale({种类: '角色位置'});
     return null;
   }
-  if (TEXT_CONTAINERS.includes(parts[0]) && extension === '.txt') return {种类: '文本容器'};
-  if (has(libraries, parts[0]) && extension === '.txt') {
-    return {种类: '条目', 库: parts[0], 路径: parts, 文件名: stem};
+  if (TEXT_CONTAINERS.includes(parts[0]) && extension === '.txt') return withLocale({种类: '文本容器'});
+  const diskTop = rawParts[0];
+  const mappedLib = has(BUILTIN_LIBRARY_EN_TO_ZH, diskTop) ? BUILTIN_LIBRARY_EN_TO_ZH[diskTop] : diskTop;
+  if ((has(libraries, mappedLib) || has(libraries, diskTop)) && extension === '.txt') {
+    const internalLib = has(libraries, mappedLib) ? mappedLib : diskTop;
+    return withLocale({种类: '条目', 库: internalLib, 磁盘库: diskTop, 路径: parts, 文件名: stem});
   }
   return null;
 }
 
-export function formatYamlText(text, {kind, libraries = {}} = {}) {
+export function formatYamlText(text, {kind, libraries = {}, locale} = {}) {
   if (typeof text !== 'string') throw new TypeError('YAML 文本须为字符串');
   let baseline;
   try { baseline = parseYaml(text); }
@@ -114,7 +162,8 @@ export function formatYamlText(text, {kind, libraries = {}} = {}) {
     return document;
   };
   const document = makeDocument(), signature = aliasSignature(document.contents);
-  const spec = specFor(kind, libraries);
+  const effectiveLocale = locale ?? kind?.schemaLocale ?? detectDocLocale(document.contents, kind);
+  const spec = specFor(kind, libraries, effectiveLocale);
   for (const [reorder, scalars] of [[true, true], [false, true], [false, false]]) {
     const candidate = reorder ? document : makeDocument(), firstPair = candidate.contents.items[0];
     formatNode(candidate.contents, reorder ? spec : null, {scalars});
@@ -127,35 +176,65 @@ export function formatYamlText(text, {kind, libraries = {}} = {}) {
   throw new Error('格式化后语义不一致，未写入');
 }
 
-function specFor(kind, libraries) {
+function detectDocLocale(contents, kind) {
+  if (!isMap(contents)) return 'zh';
+  const keys = contents.items.map(pair => keyName(pair.key)).filter(Boolean);
+  if (keys.some(k => /^[a-z][a-z0-9_]*$/u.test(k))) {
+    if (kind?.种类 === '声明' && kind.名称 === '空间') {
+      return keys.some(k => ENGLISH_KEY_ORDER.space.includes(k)) ? 'en' : 'zh';
+    }
+    if (kind?.种类 === '条目') {
+      return keys.some(k => ['id', 'name', 'unique', 'coords', 'isolated_space', 'channels', 'basemap'].includes(k)
+        || k.endsWith('_id')) ? 'en' : 'zh';
+    }
+    return 'en';
+  }
+  return 'zh';
+}
+
+function specFor(kind, libraries, locale = 'zh') {
+  const en = locale === 'en';
   switch (kind?.种类) {
-    case '声明': return kind.名称 === '空间' ? mapSpec(SPATIAL_KEYS) : kind.名称 === '时间回溯' ? TIME_LOOP_SPEC : null;
-    case '角色组': return GROUP_SPEC;
-    case '事件': return EVENT_SPEC;
-    case '角色位置': return POSITION_SPEC;
-    case '事件串': return CHAIN_SPEC;
-    case '世界线': return WORLDLINE_SPEC;
-    case '开局选项': return OPENING_OPTIONS_SPEC;
-    case '开局方案': return OPENING_PLAN_SPEC;
-    case '基本信息': return BASIC_SPEC;
-    case '角色印象': return IMPRESSION_SPEC;
+    case '声明':
+      if (kind.名称 === '空间') return mapSpec(en ? ENGLISH_KEY_ORDER.space : SPATIAL_KEYS);
+      if (kind.名称 === '时间回溯') return en ? EN_TIME_LOOP_SPEC : TIME_LOOP_SPEC;
+      if (kind.名称 === '纪年' && en) return mapSpec(ENGLISH_KEY_ORDER.calendar);
+      return null;
+    case '角色组': return en ? EN_GROUP_SPEC : GROUP_SPEC;
+    case '事件': return en ? EN_EVENT_SPEC : EVENT_SPEC;
+    case '角色位置': return en ? EN_POSITION_SPEC : POSITION_SPEC;
+    case '事件串': return en ? EN_CHAIN_SPEC : CHAIN_SPEC;
+    case '世界线': return en ? EN_WORLDLINE_SPEC : WORLDLINE_SPEC;
+    case '开局选项': return en ? EN_OPENING_OPTIONS_SPEC : OPENING_OPTIONS_SPEC;
+    case '开局方案': return en ? EN_OPENING_PLAN_SPEC : OPENING_PLAN_SPEC;
+    case '基本信息': return en ? EN_BASIC_SPEC : BASIC_SPEC;
+    case '角色印象': return en ? EN_IMPRESSION_SPEC : IMPRESSION_SPEC;
     case '条目': {
-      const schema = libraries[kind.库], parts = kind.路径, stem = kind.文件名;
+      const schema = libraries[kind.库] ?? libraries[kind.磁盘库], parts = kind.路径, stem = kind.文件名;
+      const diskLib = kind.磁盘库 ?? kind.库;
+      const isRootDesc = parts.length === 2 && (stem === kind.库 || stem === diskLib);
       const description = schema?.分法 === '按上下级'
-        ? parts.length === 2 && stem === kind.库
-        : stem === (parts.length === 2 ? kind.库 : parts.at(-2));
-      if (description && kind.库 === '地点') return {children: {底图: basemapSpec}};
-      return description ? null : entrySpec(kind.库, schema);
+        ? isRootDesc
+        : isRootDesc || stem === parts.at(-2);
+      if (description && kind.库 === '地点') return {children: {底图: basemapSpec, basemap: EN_BASEMAP_SPEC}};
+      return description ? null : entrySpec(kind.库, schema, en, diskLib);
     }
     default: return null;
   }
 }
 
-function entrySpec(library, schema) {
+function entrySpec(library, schema, en = false, diskLib = library) {
   const fields = isPlainMap(schema?.字段) ? schema.字段 : {};
   const names = Object.keys(fields);
   const children = Object.create(null);
   for (const name of names) children[name] = fieldSpec(fields[name]);
+  if (en) {
+    const idOrder = [...new Set(['id', `${diskLib}_id`, ...(library === '地点' ? ['location_id'] : library === '装备' ? ['equipment_id'] : library === '技能' ? ['skill_id'] : [])])];
+    if (library === '地点') return mapSpec([...idOrder, 'name', ...names, ...ENGLISH_KEY_ORDER.locationSpatial], {
+      ...children, channels: seqSpec(mapSpec(ENGLISH_KEY_ORDER.channel)), basemap: EN_BASEMAP_SPEC,
+    });
+    return mapSpec(library === '装备' ? [...idOrder, 'name', 'unique', ...names] : [...idOrder, 'name', ...names], children);
+  }
   if (library === '地点') return mapSpec(['地点ID', '名称', ...names, ...LOCATION_SPATIAL_FIELDS], {
     ...children, 通道: seqSpec(mapSpec(['目标', '地形', '双向', '方式'])), 底图: basemapSpec,
   });
@@ -227,8 +306,8 @@ function formatCondition(node, options) {
       for (const item of pair.value.items) formatCondition(item, options);
       pair.value.flow = pair.value.items.length === 0;
     } else formatNode(pair.value, null, options);
-  } else if (name !== null && has(CONDITION_PARAM_FIELDS, name) && isMap(pair.value)) {
-    pair.value.items = orderPairs(pair.value.items, CONDITION_PARAM_FIELDS[name]);
+  } else if (name !== null && has(ALL_CONDITION_PARAM_FIELDS, name) && isMap(pair.value)) {
+    pair.value.items = orderPairs(pair.value.items, ALL_CONDITION_PARAM_FIELDS[name]);
     for (const item of pair.value.items) formatNode(item.value, null, options);
     pair.value.flow = pair.value.items.length === 0;
   } else formatNode(pair.value, null, options);
