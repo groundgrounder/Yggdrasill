@@ -1,5 +1,5 @@
 {
-  description = "Yggdrasill AI 小说工作台、ygg CLI 与开发环境";
+  description = "Yggdrasill AI writing and roleplay workbench, ygg CLI, and development environment";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";

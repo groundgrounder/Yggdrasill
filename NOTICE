@@ -1,6 +1,18 @@
 Yggdrasill
 Copyright (C) 2026 groundgrounder
 
+All code, specifications, documentation, clients, templates, and examples in this repository are licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See the LICENSE file in the same directory for the full license text.
+
+## Commercial Dual-Licensing
+
+If you wish to use contents of this repository in closed-source software, closed-source commercial distribution, or a closed-source online service, please contact the copyright holder, groundgrounder, to obtain a separate written commercial license.
+
+## Creator Content Copyright Disclaimer
+
+Novels, worldbooks, character profiles, event definitions, scripts, outlines, and other original or compiled works created using Yggdrasill remain solely owned by their creators under their chosen copyright and license terms, and are not covered or restricted by the GNU AGPL-3.0-only license of this repository.
+
+---
+
 本仓库的代码、规范、文档、客户端、模板与示例均以 GNU Affero General Public License v3.0（AGPL-3.0-only）授权，完整条款见同目录 LICENSE。
 
 ## 商业双许可
