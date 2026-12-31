@@ -2145,9 +2145,7 @@ fn prepare_opening_prompt_adapts_to_english_works() {
             continue;
         }
         assert!(
-            !line
-                .chars()
-                .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+            !line.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
             "English opening prompt instruction line should not contain CJK: {line}"
         );
     }
@@ -2161,12 +2159,9 @@ fn prepare_opening_prompt_adapts_to_english_works() {
         String::new(),
     )
     .unwrap();
-    let zh_raw = storage::prepare_opening_prompt(
-        app_dir,
-        &zh_world.id,
-        "从雨夜入城写起".to_string(),
-    )
-    .unwrap();
+    let zh_raw =
+        storage::prepare_opening_prompt(app_dir, &zh_world.id, "从雨夜入城写起".to_string())
+            .unwrap();
     let zh_parsed: Value = serde_json::from_str(&zh_raw).unwrap();
     let zh_user = zh_parsed["user"].as_str().unwrap();
     assert!(zh_user.contains("请直接描写第一幕开场场景正文。"));

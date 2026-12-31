@@ -259,7 +259,9 @@ fn parameter_schema(name: &str) -> Value {
             "maxItems": 4,
             "description": "Physical bounds ordered as [west, south, east, north]. Can reuse boundsFormatted from ygg_map_canvas."
         }),
-        "file" => json!({"type":"string","description":"Relative filename inside the maps directory, must end with .svg"}),
+        "file" => {
+            json!({"type":"string","description":"Relative filename inside the maps directory, must end with .svg"})
+        }
         "svg_content" => {
             json!({"type":"string","description":"Complete static SVG markup using the viewBox returned by ygg_map_canvas"})
         }
@@ -272,10 +274,18 @@ fn parameter_schema(name: &str) -> Value {
         "space_id" => {
             json!({"type":"string","description":"Target space ID; inferred from parent_id or world space when omitted"})
         }
-        "from_id" => json!({"type":"string","description":"Origin location ID for distance calculation"}),
-        "to_id" => json!({"type":"string","description":"Destination location ID for distance calculation"}),
-        "rate" => json!({"type":"string","description":"Travel rate name used to convert distance to time (e.g., walking)"}),
-        "focus_id" => json!({"type":"string","description":"Focus location ID for the spatial slice"}),
+        "from_id" => {
+            json!({"type":"string","description":"Origin location ID for distance calculation"})
+        }
+        "to_id" => {
+            json!({"type":"string","description":"Destination location ID for distance calculation"})
+        }
+        "rate" => {
+            json!({"type":"string","description":"Travel rate name used to convert distance to time (e.g., walking)"})
+        }
+        "focus_id" => {
+            json!({"type":"string","description":"Focus location ID for the spatial slice"})
+        }
         "regex" | "dry_run" | "include_disabled" => json!({"type":"boolean"}),
         "json_text" => {
             json!({"type":"string","description":"Pasted SillyTavern preset JSON text (mutually exclusive with path)"})
@@ -292,8 +302,12 @@ fn parameter_schema(name: &str) -> Value {
         "style_preset" => {
             json!({"type":"string","description":"Style preset binding value: unset / follow project default / preset name"})
         }
-        "branch_id" => json!({"type":"string","description":"Story branch ID; omit or pass main for book-level defaults"}),
-        "default_style" => json!({"type":"string","description":"Supplemental default style note for the book or branch"}),
+        "branch_id" => {
+            json!({"type":"string","description":"Story branch ID; omit or pass main for book-level defaults"})
+        }
+        "default_style" => {
+            json!({"type":"string","description":"Supplemental default style note for the book or branch"})
+        }
         "response_mode" => json!({"type":"string","enum":["text","prompt_json","json_schema"]}),
         "format" => json!({"type":"string","enum":["md","txt","epub","markdown","text"]}),
         _ => json!({"type":"string"}),

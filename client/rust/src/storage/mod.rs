@@ -2395,7 +2395,9 @@ pub fn prepare_opening_prompt(
                 .and_then(Value::as_str)
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or("Unnamed Traveler");
-            let mut parts = vec![format!("Current player identity: custom character \"{name}\"")];
+            let mut parts = vec![format!(
+                "Current player identity: custom character \"{name}\""
+            )];
             if let Some(bio) = identity
                 .get("bio")
                 .and_then(Value::as_str)
@@ -2413,7 +2415,8 @@ pub fn prepare_opening_prompt(
             parts.join("; ")
         };
         let mut en_lines = vec![
-            "Write the opening scene (Act I) directly in the same language as the work.".to_string(),
+            "Write the opening scene (Act I) directly in the same language as the work."
+                .to_string(),
             identity_line,
         ];
         if !time_text.is_empty() {
