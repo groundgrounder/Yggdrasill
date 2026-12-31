@@ -6,15 +6,15 @@ Core mechanics, prose rules, and CLI flags stay in their canonical documents for
 
 | Topic | Document |
 |---|---|
-| Cross-platform client architecture, built-in AI assistant, and local self-checks | [Client README (Chinese)](../../client/README.md) |
+| Cross-platform client architecture, built-in AI assistant, and local self-checks | [Client README](../../client/README.md) |
 | Prose style, state boundaries, and authoring constraints | [Writing Rules](writing-style-rules.md) |
-| `ygg` subcommand flags and usage | [CLI Reference (Chinese)](../参考/命令.md) |
+| `ygg` subcommand flags and usage | [CLI Reference](reference/cli.md) |
 | Official skill divisions and responsibilities | [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) |
 | Core engine mechanics, field tables, and SillyTavern adapter details | [Documentation Index](README.md) |
 
 ## Environment Setup
 
-For first-time users, download the cross-platform client directly (it bundles the pure JS engine and offline `yggdrasill-skills v0.3.5`). Installation and initial setup are covered in [Quickstart](quickstart.md). To install the `ygg` CLI (`Node.js >= 20`) and official skills inside an external AI Agent without the client, see [External Integrations](integrations.md). For client architecture and building from source, see [`client/README.md` (Chinese)](../../client/README.md).
+For first-time users, download the cross-platform client directly (it bundles the pure JS engine and offline `yggdrasill-skills v0.3.5`). Installation and initial setup are covered in [Quickstart](quickstart.md). To install the `ygg` CLI (`Node.js >= 20`) and official skills inside an external AI Agent without the client, see [External Integrations](integrations.md). For client architecture and building from source, see [`client/README.md`](../../client/README.md).
 
 To get familiar with tool feedback first, run two read-only commands against the bundled public-domain sample *Romance of the Three Kingdoms* (Chapters 1–3, `examples/三国演义/世界书`):
 
@@ -106,7 +106,7 @@ ygg if <worldbook-dir> --branch <eventID>:<branchID>
 ygg preview <worldbook-dir> <groupID> --plan <planID> --show-state
 ```
 
-For older Yggdrasill projects, first run `ygg migrate <worldbook-dir> --dry-run` on a copy, review the plan, then run `ygg migrate <worldbook-dir>`. The tool automatically hoists shared group-level basic info and deduplicates inherited initial abilities along prerequisite profile chains so effective state stays equivalent before and after migration. Follow up with full `ygg check` and read-only `ygg format --check` on the same directory. Standard SillyTavern Character Cards still enter via Layer 0 `ygg-migrate`; see [`ygg migrate` (Chinese)](../参考/命令.md#migrate).
+For older Yggdrasill projects, first run `ygg migrate <worldbook-dir> --dry-run` on a copy, review the plan, then run `ygg migrate <worldbook-dir>`. The tool automatically hoists shared group-level basic info and deduplicates inherited initial abilities along prerequisite profile chains so effective state stays equivalent before and after migration. Follow up with full `ygg check` and read-only `ygg format --check` on the same directory. Standard SillyTavern Character Cards still enter via Layer 0 `ygg-migrate`; see [`ygg migrate`](reference/cli.md#migrate).
 
 ### Tree Gate
 
@@ -148,7 +148,7 @@ Once prose is filled in, run real routing on several representative scenes to ch
 ygg context <worldbook-dir> --plan <planID> --location <locationID> --present <groupID>
 ```
 
-If key experiences or entries are dropped for exceeding budget, create or edit `yggdrasill.yaml` in the project root to tune runtime parameters (see [Routing Reference (Chinese)](../参考/路由.md)), or trim overly long text.
+If key experiences or entries are dropped for exceeding budget, create or edit `yggdrasill.yaml` in the project root to tune runtime parameters (see [Routing Reference](reference/routing.md)), or trim overly long text.
 
 ### Writing Integration
 
@@ -192,7 +192,7 @@ For larger exported cards (for example, `>= 200` files, `>= 15` character groups
 
 With the packed artifact ready, run a live check inside SillyTavern:
 
-1. **Import preset**: Import the optional Chat Completion preset [`presets/yggdrasill.json`](../../presets/yggdrasill.json), which enables only 7 core prompts by default. See [Preset Notes (Chinese)](../../presets/README.md) for usage and optional modules. If keeping your own SillyTavern preset, first disable any prompts telling the model to output variables, status bars, or `<命令>` blocks.
+1. **Import preset**: Import the optional Chat Completion preset [`presets/yggdrasill.json`](../../presets/yggdrasill.json), which enables only 7 core prompts by default. See [Preset Notes](../../presets/README.md) for usage and optional modules. If keeping your own SillyTavern preset, first disable any prompts telling the model to output variables, status bars, or `<命令>` blocks.
 2. **Import Character Card**: Import `adapter/dist/<name>.json` (packed cards contain no native SillyTavern Lorebook). Install Tavern Helper and allow embedded card scripts when opening a chat; if you disable Background State Update in settings to use legacy inline command blocks, also enable the card's local regex.
 3. **Opening test**: Start a new chat, click the **Open Setup** card below the first message (or **Opening** in the top bar), and test worldline switching, preset or free openings, playing an existing character or custom player, four-mode First Messages, and saving/loading named opening presets. You can point **Background Model** settings to a separate model (defaulting to prompt-based JSON) and switch between 4 built-in themes, card-specific themes (such as `演义丹青` for *Romance of the Three Kingdoms*), per-turn display modes, and prose styling in appearance settings.
 
@@ -206,7 +206,7 @@ When making targeted edits to an existing Worldbook, invoke **`ygg-edit`** ([`yg
 - **Structural tier**: Editing event windows, prerequisites, branches, mutations, event arcs, openings, character groups, profile activation conditions, or entry IDs. Run `ygg trace` first to find every reference, update them all, then run full `check`, `if`, `preview`, and `format --check`.
 - **Text tier**: Editing profile prose, event summaries, Narrative Conditions, Character Perspectives, entry bodies, World Overview, or Roleplay Guidelines. Confirm the applicability scope of Narrative Conditions is unchanged before editing, then run `check` and `format --check`.
 
-See the [Scoped Edit Checklist (Chinese)](../参考/命令.md#按级编辑操作清单) for full steps. To denoise, disambiguate, evaluate compatibility, and commit an external SillyTavern chat log (`.jsonl`) back into `世界书/`, invoke **`ygg-canonize`** ([`ygg-canonize`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-canonize/SKILL.md)).
+See the [Scoped Edit Checklist](reference/cli.md#scoped-edit-checklist) for full steps. To denoise, disambiguate, evaluate compatibility, and commit an external SillyTavern chat log (`.jsonl`) back into `世界书/`, invoke **`ygg-canonize`** ([`ygg-canonize`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-canonize/SKILL.md)).
 
 If you only have a packed Yggdrasill card (JSON or a PNG exported from SillyTavern) without the source project directory, run `ygg unpack <card-file> -o <output-dir>` to statically recover an editable, repackable local project directory (containing `世界书/`, `卡面.yaml`, and optional `yggdrasill.yaml`, `外观/`, and `封面.png`).
 

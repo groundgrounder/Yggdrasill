@@ -46,15 +46,15 @@ For looking up fields, checker rules, terminology, and CLI arguments.
 
 | Document | Contents |
 |---|---|
-| [Worldbook Reference (Chinese)](../参考/世界书.md) | Directories, files, IDs, declarations, field syntax, wording checks, templates, provenance records, and staging manifests |
-| [Character Reference (Chinese)](../参考/角色.md) | Ability dimensions, skill availability, character groups, variants, profile entries, basic info, and Character Voice & Persona |
-| [Event Reference (Chinese)](../参考/事件.md) | Events, branches, conditions, mutations, Character Perspectives, event arcs, opening options, and opening plans |
-| [Protocol Reference (Chinese)](../参考/协议.md) | Session skeleton, effective event states, commands, timeline sealing, exclusion checks, and sampling |
-| [Routing Reference (Chinese)](../参考/路由.md) | Context layout, output fields, audits, runtime parameters, and wrapper tags |
-| [Writing Directory Reference (Chinese)](../参考/%E5%B0%8F%E8%AF%B4.md) | `小说/` layout, natural sorting, YAML frontmatter, comment stripping, and `ygg novel` subcommand contract |
-| [Guidelines & Roleplay Reference (Chinese)](../参考/规范与扮演.md) | `规范/` preset pool, three-level inheritance, SillyTavern preset sanitization, save layout, and action-choice stripping |
-| [Check Rules (Chinese)](../参考/检查规则.md) | Checker rule names, CLI error codes, protocol codes, and adapter error codes |
-| [CLI Reference (Chinese)](../参考/命令.md) | `ygg` subcommands ([`ygg play`](../参考/命令.md#play), [`ygg novel`](../参考/命令.md#novel), [`ygg norms`](../参考/命令.md#norms), [`ygg map`](../参考/命令.md#map), [`ygg mcp`](../参考/命令.md#mcp)), pack/unpack, and scoped edit checklists |
+| [Worldbook Reference](reference/worldbook.md) | Directories, files, IDs, declarations, field syntax, wording checks, templates, provenance records, and staging manifests |
+| [Character Reference](reference/characters.md) | Ability dimensions, skill availability, character groups, variants, profile entries, basic info, and Character Voice & Persona |
+| [Event Reference](reference/events.md) | Events, branches, conditions, mutations, Character Perspectives, event arcs, opening options, and opening plans |
+| [Protocol Reference](reference/protocol.md) | Session skeleton, effective event states, commands, timeline sealing, exclusion checks, and sampling |
+| [Routing Reference](reference/routing.md) | Context layout, output fields, audits, runtime parameters, and wrapper tags |
+| [Writing Directory Reference](reference/novel.md) | `小说/` layout, natural sorting, YAML frontmatter, comment stripping, and `ygg novel` subcommand contract |
+| [Guidelines & Roleplay Reference](reference/guidelines-and-play.md) | `规范/` preset pool, three-level inheritance, SillyTavern preset sanitization, save layout, and action-choice stripping |
+| [Check Rules](reference/checker-rules.md) | Checker rule names, CLI error codes, protocol codes, and adapter error codes |
+| [CLI Reference](reference/cli.md) | `ygg` subcommands ([`ygg play`](reference/cli.md#play), [`ygg novel`](reference/cli.md#novel), [`ygg norms`](reference/cli.md#norms), [`ygg map`](reference/cli.md#map), [`ygg mcp`](reference/cli.md#mcp)), pack/unpack, and scoped edit checklists |
 | [Glossary](glossary.md) | Shared terminology and unified wording across specifications, docs, and UI |
 
 ## Engineering Notes
@@ -63,7 +63,7 @@ For understanding the client architecture, interface guidelines, optional SillyT
 
 | Document | Contents |
 |---|---|
-| [Client README (Chinese)](../../client/README.md) | Flutter and Rust cross-platform workbench architecture, built-in AI assistant, and local self-checks |
-| [Design Guidelines (Chinese)](../../client/DESIGN.md) | Desktop and mobile color, typography, layout, interaction standards, and theme baseline |
-| [Preset Notes (Chinese)](../../presets/README.md) | Core prompts and optional modules in `presets/yggdrasill.json` (optional Chat Completion preset for SillyTavern) |
-| [Changelog (Chinese)](../../CHANGELOG.md) | Public changes, fixes, compatibility fingerprints, and release artifacts |
+| [Client README](../../client/README.md) | Flutter and Rust cross-platform workbench architecture, built-in AI assistant, and local self-checks |
+| [Design Guidelines](../../client/DESIGN.en.md) | Desktop and mobile color, typography, layout, interaction standards, and theme baseline |
+| [Preset Notes](../../presets/README.md) | Core prompts and optional modules in `presets/yggdrasill.json` (optional Chat Completion preset for SillyTavern) |
+| [Changelog](../../CHANGELOG.md) | Public changes, fixes, compatibility fingerprints, and release artifacts |

@@ -30,9 +30,9 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Checker** (检查器): The program invoked via `ygg check`. It runs static checks first, and if zero errors occur, runs sampling checks. Diagnostics are split into errors (must fix) and warnings/hints (for author judgment) (see Chapter 4).
 
-**`ygg`**: The CLI tool exposing 17 subcommands: `check`, `trace`, `if`, `preview`, `context`, `tree`, `status`, `init`, `pack`, `unpack`, `format`, `migrate`, `play`, `novel`, `norms`, `map`, and `mcp`. See the [CLI Reference (Chinese)](../参考/命令.md) and [Writing Directory Reference (Chinese)](../参考/%E5%B0%8F%E8%AF%B4.md).
+**`ygg`**: The CLI tool exposing 17 subcommands: `check`, `trace`, `if`, `preview`, `context`, `tree`, `status`, `init`, `pack`, `unpack`, `format`, `migrate`, `play`, `novel`, `norms`, `map`, and `mcp`. See the [CLI Reference](reference/cli.md) and [Writing Directory Reference](reference/novel.md).
 
-**Writing Directory (`小说/`)** (写作目录): The plain-text writing directory sibling to `世界书/` under `<project>/小说/`, containing optional `书目.yaml`, `正文/` (Initial Storyline volumes, chapters, and scenes), `番外/<branch-id>/` (branch storylines with `支线.yaml`), and optional `笔记/` (notes). Natural numeric filesystem order defines the default chapter order. Neither `ygg check` nor `ygg pack` reads this directory (see the [Writing Directory Reference (Chinese)](../参考/%E5%B0%8F%E8%AF%B4.md)).
+**Writing Directory (`小说/`)** (写作目录): The plain-text writing directory sibling to `世界书/` under `<project>/小说/`, containing optional `书目.yaml`, `正文/` (Initial Storyline volumes, chapters, and scenes), `番外/<branch-id>/` (branch storylines with `支线.yaml`), and optional `笔记/` (notes). Natural numeric filesystem order defines the default chapter order. Neither `ygg check` nor `ygg pack` reads this directory (see the [Writing Directory Reference](reference/novel.md)).
 
 **Author Tools** (作者工具): Tools used to inspect, analyze, format, write, and review Worldbooks without participating in runtime execution: the 17 `ygg` CLI subcommands, the official skills in [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills), and the cross-platform Yggdrasill client (`client/`). Note that `ygg tree` computes static line statistics only; verbatim accuracy of canonical quotes against source texts is verified manually by the author (see Chapters 1 and 3).
 
@@ -158,7 +158,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Index** (索引): Lists derivable directly from directory contents (such as available character groups or events). Never maintained manually; read from disk and generated at pack time as needed (see Chapter 1).
 
-**Formatting Style** (书写风格): YAML formatting choices (indentation, block vs flow style, quotes). Outside all five layers; standardized by `ygg format` (check-only by default, writes with `--write`) (see Chapter 1 and the [CLI Reference (Chinese)](../参考/命令.md#format)).
+**Formatting Style** (书写风格): YAML formatting choices (indentation, block vs flow style, quotes). Outside all five layers; standardized by `ygg format` (check-only by default, writes with `--write`) (see Chapter 1 and the [CLI Reference](reference/cli.md#format)).
 
 **Author Notes** (作者资料): Author-only working files outside `世界书/`, never routed or packed: reading ledgers (`通读/`), provenance (`出处/`), staging (`暂存/`), candidate drafts (`候选/`), generated outputs (`生成/`), and archives (`归档/`). See [Writing Rules](writing-style-rules.md#author-notes).
 
@@ -280,7 +280,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Opening Options / Opening Plans / History Choices** (开局选项 / 开局方案 / 历史选择): `历史/开局选项.yaml` declares selectable pre-start events whose latest window falls before opening time. `历史/开局方案/{planID}.yaml` bundles presets (overview, optional worldline, time, location, character groups, and history choices). History choices fix branches or exclude events during sealing; failing a chosen branch raises an error rather than silently falling back (see Chapters 3 and 4).
 
-**What-If Simulation** (「如果」视图 / 分支推演 / `ygg if`): Path comparison shared between `ygg if` and the desktop **What-If Simulation** view (`core/what-if.mjs`). Seals the timeline twice (default vs modified plan, exclusions, branches, or disabled groups) and reports dropped events, new events, changed branches, stalled arcs, impact surface, and anomalies (see Chapter 3 and the [CLI Reference (Chinese)](../参考/命令.md#if)).
+**What-If Simulation** (「如果」视图 / 分支推演 / `ygg if`): Path comparison shared between `ygg if` and the desktop **What-If Simulation** view (`core/what-if.mjs`). Seals the timeline twice (default vs modified plan, exclusions, branches, or disabled groups) and reports dropped events, new events, changed branches, stalled arcs, impact surface, and anomalies (see Chapter 3 and the [CLI Reference](reference/cli.md#if)).
 
 **Impact Surface** (影响面): Output of `ygg if` showing which downstream events become impossible if a single event does not occur (considering positive confirmation references only) (see Chapter 3).
 

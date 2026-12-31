@@ -48,7 +48,7 @@ Avoid the following patterns (Chinese examples illustrate the exact patterns tar
 
 - **No em-dashes (`——`)**: If removing the clause after the dash leaves a complete sentence, delete it; otherwise replace with a comma, colon, or ellipsis. Verbatim em-dashes inside source-work original lines are preserved as written.
 - Common action words like `笑了` ("smiled"), `皱眉` ("frowned"), or `攥拳` ("clenched a fist") are valid—do not over-correct them.
-- Banned words, system-perspective phrasing, and em-dashes produce checker errors (em-dashes inside original lines emit hints only). Cliché patterns emit hints per matched word. Exceeding length budgets emits hints. Full lists and budgets live under Wording Checks in the [Worldbook Reference (Chinese)](../参考/世界书.md). Remaining prose quality rules are judged during author review.
+- Banned words, system-perspective phrasing, and em-dashes produce checker errors (em-dashes inside original lines emit hints only). Cliché patterns emit hints per matched word. Exceeding length budgets emits hints. Full lists and budgets live under Wording Checks in the [Worldbook Reference](reference/worldbook.md). Remaining prose quality rules are judged during author review.
 
 ## Entries
 
@@ -62,7 +62,7 @@ Entries and library notes files describe shared objects: skills, equipment, loca
 
 ## Profiles
 
-The active profile of each present character enters context every turn as the model's guide for portraying that person. Profiles describe *how this person acts*, never *what their state is right now*. Field tables and suggested item counts live in the [Character Reference (Chinese)](../参考/角色.md).
+The active profile of each present character enters context every turn as the model's guide for portraying that person. Profiles describe *how this person acts*, never *what their state is right now*. Field tables and suggested item counts live in the [Character Reference](reference/characters.md).
 
 - For multi-stage characters, put facts shared across all stages into `角色/{groupID}/基本信息.txt`, and record only stage deltas in per-stage `基本信息.txt`. Omit the per-stage file entirely when nothing changes; write `[]` for optional lists to clear inherited values. Every stage is checked against the 500-character advisory budget on its merged form. Write `角色印象.txt` (Character Voice & Persona) fresh per stage. Initial abilities inherit along the `前置档案` chain (recording changes only); required initial equipment must be declared explicitly per stage.
 - Include only facts established by the current stage or earlier—never mention characters, identities, or events that appear later. Never write age; current age is derived from birth year and Current Time.
@@ -82,7 +82,7 @@ The active profile of each present character enters context every turn as the mo
 
 ## Events
 
-Events are the units of change in a session: source-work plots, author adaptations, and `if` lines are all written as events. Event structure determines whether `if` lines hold up; event text shapes how the model narrates them. Field tables live in the [Event Reference (Chinese)](../参考/事件.md).
+Events are the units of change in a session: source-work plots, author adaptations, and `if` lines are all written as events. Event structure determines whether `if` lines hold up; event text shapes how the model narrates them. Field tables live in the [Event Reference](reference/events.md).
 
 - Use neutral, in-world names for event IDs and titles based on the action, turning point, or outcome—no source prefixes like `原作·` and no single-character POV framing. Identity transitions (such as becoming a bodyguard or tutor) are branch outcomes written into mutation tables, not standalone events or event IDs.
 - Keep events atomic: one event represents one causal node that can independently happen or not happen. Never fuse unrelated events A and B into a composite event joined by `与` / `及` / `暨` / `并` / `兼` ("and") to pad chapter counts or quotas (such as merging a promotion with a marriage, or training with a banquet). Split two significant events into two atomic events, or demote a routine detail into a profile or drop it. Do not stuff unrelated new plotlines into branches of an existing event. Test splits using four mechanical veto checks (matching any one requires splitting):
@@ -137,7 +137,7 @@ Session State is written by events and commands and shown separately in context 
 
 ## Author Notes
 
-Author notes (`作者资料/`) sit outside `世界书/`, never enter context, and never run in the engine. Yggdrasill standardizes only the parts tools read or write; projects organize the rest as needed. Exact field schemas for provenance and staging manifests live in the [Worldbook Reference (Chinese)](../参考/世界书.md).
+Author notes (`作者资料/`) sit outside `世界书/`, never enter context, and never run in the engine. Yggdrasill standardizes only the parts tools read or write; projects organize the rest as needed. Exact field schemas for provenance and staging manifests live in the [Worldbook Reference](reference/worldbook.md).
 
 - `通读/`: Layer 0 reading coordinate ledgers, live glossary, and global ledgers (`init` creates `通读/分卷/`).
 - `出处/`: Event-level provenance (source chapter, author adaptation, or author original) and verbatim original-line provenance.
@@ -165,8 +165,8 @@ Layer 1 changes only by revising the Yggdrasill specification; cards cannot over
 - Never alter tests or the checker just to pass checks. When counts or snapshots change legitimately, report the exact assertion and confirm before updating.
 - Event IDs, profile IDs, and similar keys are saved-state references. Before renaming an ID, confirm no compatible saves exist or build an old-to-new migration table.
 - Never claim an unrun check passed. In handoffs, state what changed, which tier it belongs to, which checks ran, and their results.
-- When upgrading legacy Yggdrasill projects, first run `ygg migrate <worldbook-dir> --dry-run` to review the hoist and deduplication plan, run `ygg migrate <worldbook-dir>` on a copy once confirmed, and then run `ygg check` and `ygg format --check` on the same directory. Migration checks equivalence on merged effective basic info and initial abilities; see [`ygg migrate` (Chinese)](../参考/命令.md#migrate).
-- YAML formatting style (block vs flow lists, indentation, quotes) lies outside all five layers and never causes checker errors. Run `ygg format <worldbook-dir>` to normalize formatting and key order: check-only by default (lists differing files and exits non-zero); `--write` updates only files that differ. Run without `--write` first on real projects, and test only on copies for bundled `examples/`. See [`ygg format` (Chinese)](../参考/命令.md#format).
+- When upgrading legacy Yggdrasill projects, first run `ygg migrate <worldbook-dir> --dry-run` to review the hoist and deduplication plan, run `ygg migrate <worldbook-dir>` on a copy once confirmed, and then run `ygg check` and `ygg format --check` on the same directory. Migration checks equivalence on merged effective basic info and initial abilities; see [`ygg migrate`](reference/cli.md#migrate).
+- YAML formatting style (block vs flow lists, indentation, quotes) lies outside all five layers and never causes checker errors. Run `ygg format <worldbook-dir>` to normalize formatting and key order: check-only by default (lists differing files and exits non-zero); `--write` updates only files that differ. Run without `--write` first on real projects, and test only on copies for bundled `examples/`. See [`ygg format`](reference/cli.md#format).
 
 When building a full Worldbook from a source work or notes, proceed through Layers 0–5 in order (per-layer steps, *Three Kingdoms* examples, and gates live in the [Author Guide](authoring-guide.md); skill entry points live in [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/README.md)):
 

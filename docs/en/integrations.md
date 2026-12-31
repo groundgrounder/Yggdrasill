@@ -35,18 +35,18 @@ Convert my existing setting notes or SillyTavern character card into a standard 
 
 ## Connecting MCP
 
-Run [`ygg mcp`](../参考/命令.md#mcp) (or click **Copy MCP Config** in desktop **Settings** to reuse the bundled `yggdrasill-mcp`) to expose Worldbook read/write tools and read-only resources over stdio. The server supports `--read-only` isolation and deferred directory binding for external tools and review workflows.
+Run [`ygg mcp`](reference/cli.md#mcp) (or click **Copy MCP Config** in desktop **Settings** to reuse the bundled `yggdrasill-mcp`) to expose Worldbook read/write tools and read-only resources over stdio. The server supports `--read-only` isolation and deferred directory binding for external tools and review workflows.
 
 ## Common Commands
 
 | Command | Purpose |
 |---|---|
-| [`ygg play`](../参考/命令.md#play) | Start from scratch or load Worldbooks and Character Cards with multi-save and export support |
-| [`ygg novel`](../参考/命令.md#novel) | Manage volumes, chapters, branch storylines, Continuity Check, lore sync, and export |
-| [`ygg norms`](../参考/命令.md#norms) | Manage the `规范/` multi-preset pool and import SillyTavern presets |
-| [`ygg map`](../参考/命令.md#map) | Inspect location trees, compute distances and travel times, extract spatial slices, and validate SVGs |
-| [`ygg mcp`](../参考/命令.md#mcp) | Run the stdio MCP server with optional read-only isolation and deferred directory binding |
-| [`ygg check`](../参考/命令.md#check), [`ygg if`](../参考/命令.md#if), [`ygg context`](../参考/命令.md#context) | Validate Worldbooks, simulate branch impacts, and audit single-turn context budgets |
-| [`ygg pack`](../参考/命令.md#打包ygg-pack), [`ygg unpack`](../参考/命令.md#解包ygg-unpack) | Export or unpack enhanced SillyTavern Character Cards |
+| [`ygg play`](reference/cli.md#play) | Start from scratch or load Worldbooks and Character Cards with multi-save and export support |
+| [`ygg novel`](reference/cli.md#novel) | Manage volumes, chapters, branch storylines, Continuity Check, lore sync, and export |
+| [`ygg norms`](reference/cli.md#norms) | Manage the `规范/` multi-preset pool and import SillyTavern presets |
+| [`ygg map`](reference/cli.md#map) | Inspect location trees, compute distances and travel times, extract spatial slices, and validate SVGs |
+| [`ygg mcp`](reference/cli.md#mcp) | Run the stdio MCP server with optional read-only isolation and deferred directory binding |
+| [`ygg check`](reference/cli.md#check), [`ygg if`](reference/cli.md#if), [`ygg context`](reference/cli.md#context) | Validate Worldbooks, simulate branch impacts, and audit single-turn context budgets |
+| [`ygg pack`](reference/cli.md#pack), [`ygg unpack`](reference/cli.md#unpack) | Export or unpack enhanced SillyTavern Character Cards |
 
-See the [CLI Reference (Chinese)](../参考/命令.md) for the full parameter dictionary and [Creative Guide](creative-guide.md) for daily workflows.
+See the [CLI Reference](reference/cli.md) for the full parameter dictionary and [Creative Guide](creative-guide.md) for daily workflows.

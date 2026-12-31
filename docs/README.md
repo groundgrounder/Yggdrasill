@@ -63,7 +63,7 @@ Yggdrasill（世界树）是基于开放纯文本世界书和确定性世界状�
 
 | 文档 | 内容 |
 |---|---|
-| [客户端文档](../client/README.md) | Flutter 与 Rust 全平台工作台架构、内置 AI 助手与本地自检命令 |
+| [客户端文档](../client/README.zh-CN.md) | Flutter 与 Rust 全平台工作台架构、内置 AI 助手与本地自检命令 |
 | [设计规范](../client/DESIGN.md) | 桌面端与移动端色彩、排版、布局、交互规范与主题基线 |
-| [预设说明](../presets/README.md) | SillyTavern 可选对话补全预设 `presets/yggdrasill.json` 的核心提示与可选模块 |
+| [预设说明](../presets/README.zh-CN.md) | SillyTavern 可选对话补全预设 `presets/yggdrasill.json` 的核心提示与可选模块 |
 | [更新日志](../CHANGELOG.md) | 各版本公开变更、修复记录、兼容指纹与发布产物清单 |

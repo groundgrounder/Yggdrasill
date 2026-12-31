@@ -13,7 +13,7 @@ Download the package for your platform from [Releases](https://github.com/ground
 | Linux | `x64`, `arm64` `.deb`, `.rpm`, `.tar.gz` |
 | Android | `arm64` (phones and tablets), `x64` (emulators) `.apk` |
 
-For iOS builds and building from source, see the [Client README (Chinese)](../../client/README.md).
+For iOS builds and building from source, see the [Client README](../../client/README.md).
 
 <details>
 <summary>macOS first-launch prompt and Linux Nix Flake installation</summary>
@@ -62,8 +62,8 @@ The desktop client opens the public-domain sample with writing and roleplay pane
 - Learn daily writing, roleplay, creative guidelines, and spatial maps: [Creative Guide](creative-guide.md)
 - Check where projects, saves, and app data are stored: [Storage Locations](creative-guide.md#storage-locations)
 - Build your own Worldbook: [Author Guide](authoring-guide.md), [Writing Rules](writing-style-rules.md)
-- Look up CLI flags, writing directories, and guideline fields: [CLI Reference (Chinese)](../参考/命令.md), [Writing Directory Reference (Chinese)](../参考/%E5%B0%8F%E8%AF%B4.md), [Guidelines & Roleplay Reference (Chinese)](../参考/规范与扮演.md)
+- Look up CLI flags, writing directories, and guideline fields: [CLI Reference](reference/cli.md), [Writing Directory Reference](reference/novel.md), [Guidelines & Roleplay Reference](reference/guidelines-and-play.md)
 - Read the engine specifications: [Documentation Index](README.md), [Engine Overview](00-architecture.md)
-- Export a SillyTavern Character Card (optional): [SillyTavern Adapter](06-sillytavern-adapter.md), [Preset Notes (Chinese)](../../presets/README.md)
-- Build from source and run local tests: [Client README (Chinese)](../../client/README.md)
+- Export a SillyTavern Character Card (optional): [SillyTavern Adapter](06-sillytavern-adapter.md), [Preset Notes](../../presets/README.md)
+- Build from source and run local tests: [Client README](../../client/README.md)
 - Work from a terminal or external editor without the GUI: [External Integrations](integrations.md)

@@ -1,6 +1,6 @@
 # Creative Guide
 
-This guide covers daily writing, interactive roleplay, creative guideline presets, and spatial maps in the Yggdrasill client and CLI. For installation see [Quickstart](quickstart.md). For layered Worldbook authoring see the [Author Guide](authoring-guide.md). For exact field schemas see the [Writing Directory Reference (Chinese)](../参考/%E5%B0%8F%E8%AF%B4.md) and [Guidelines & Roleplay Reference (Chinese)](../参考/规范与扮演.md).
+This guide covers daily writing, interactive roleplay, creative guideline presets, and spatial maps in the Yggdrasill client and CLI. For installation see [Quickstart](quickstart.md). For layered Worldbook authoring see the [Author Guide](authoring-guide.md). For exact field schemas see the [Writing Directory Reference](reference/novel.md) and [Guidelines & Roleplay Reference](reference/guidelines-and-play.md).
 
 ## Project Layout
 
@@ -57,7 +57,7 @@ Application data directories vary by platform:
 
 ## Writing Workflow
 
-Open a project on desktop or mobile and switch to **Writing** to draft by storyline and chapter. The CLI equivalent is [`ygg novel`](../参考/命令.md#novel).
+Open a project on desktop or mobile and switch to **Writing** to draft by storyline and chapter. The CLI equivalent is [`ygg novel`](reference/cli.md#novel).
 
 ### Equal-Footed Storylines
 
@@ -105,7 +105,7 @@ ygg novel export <project> --format epub --scope main --out dist/book.epub
 
 ## Roleplay Workflow
 
-Open **Roleplay** in the client to start interactive storytelling. The CLI equivalent is [`ygg play`](../参考/命令.md#play).
+Open **Roleplay** in the client to start interactive storytelling. The CLI equivalent is [`ygg play`](reference/cli.md#play).
 
 ### Three Opening Paths
 
@@ -143,7 +143,7 @@ Bindings cascade with explicit fallback:
 - **Writing**: Project default `规范/配置.yaml` → book config `小说/书目.yaml` → storyline `番外/<branch-id>/支线.yaml`.
 - **Roleplay**: Project default `规范/配置.yaml` → save preferences inside `session.json` (`preferences`).
 
-Setting any binding to `inherit` (shown as **Follow project default**) falls back to the parent level. See [Guidelines & Roleplay Reference (Chinese)](../参考/规范与扮演.md) for all keys and values.
+Setting any binding to `inherit` (shown as **Follow project default**) falls back to the parent level. See [Guidelines & Roleplay Reference](reference/guidelines-and-play.md) for all keys and values.
 
 ### Co-Authoring Presets
 
@@ -185,7 +185,7 @@ The screenshot shows the layered `天下.svg` base map from *Romance of the Thre
 
 ### Spatial Queries
 
-[`ygg map`](../参考/命令.md#map) provides five read-only subcommands:
+[`ygg map`](reference/cli.md#map) provides five read-only subcommands:
 
 ```sh
 ygg map tree <worldbook-dir>
