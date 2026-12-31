@@ -411,3 +411,40 @@ test('MCP-7：ygg_check 包装层返回非阻断创作防呆提示', async t => 
   assert.ok(payload.hints.some(h => h.规则 === '扮演准则.疑似人设或开局' && h.文件 === '扮演准则/主角人设.txt'));
   assert.equal(payload.summary.提示, payload.hints.length);
 });
+
+test('MCP-8：tools/list 与 resources/list 全部 description 非空且不含中文字符', async t => {
+  const workDir = await makeTempDir(t, 'ygg-mcp-i18n-');
+  const session = await runMcpSession([], [
+    {jsonrpc: '2.0', id: 1, method: 'tools/list'},
+    {jsonrpc: '2.0', id: 2, method: 'resources/list'},
+  ], {cwd: workDir});
+
+  assert.equal(session.code, 0, session.stderr);
+  const responses = parseJsonlResponses(session.stdout);
+  assert.equal(responses.length, 2);
+
+  const cjkRe = /[\u4e00-\u9fff]/u;
+  const walkDescriptions = (node, loc, out) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach((item, idx) => walkDescriptions(item, `${loc}[${idx}]`, out));
+      return;
+    }
+    for (const [key, val] of Object.entries(node)) {
+      const nextLoc = `${loc}.${key}`;
+      if (key === 'description') {
+        assert.equal(typeof val, 'string', `${nextLoc} must be a string`);
+        assert.ok(val.trim().length > 0, `${nextLoc} must be non-empty`);
+        assert.equal(cjkRe.test(val), false, `${nextLoc} contains CJK characters: ${val}`);
+        out.push(nextLoc);
+      } else {
+        walkDescriptions(val, nextLoc, out);
+      }
+    }
+  };
+
+  const checked = [];
+  walkDescriptions(responses[0].result.tools, 'tools', checked);
+  walkDescriptions(responses[1].result.resources, 'resources', checked);
+  assert.ok(checked.length >= responses[0].result.tools.length + responses[1].result.resources.length);
+});

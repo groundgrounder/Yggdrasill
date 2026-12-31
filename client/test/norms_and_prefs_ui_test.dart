@@ -252,6 +252,13 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
           '标题': '内置默认',
           '简介': '标点、套话禁区与视角收束规范。',
         },
+        'i18n': <String, dynamic>{
+          'en': <String, String>{
+            'title': 'Built-in Default',
+            'summary': 'Punctuation, anti-cliche, and closing-perspective rules.',
+            'body': 'Avoid em dashes and vague hedging.',
+          },
+        },
         'body': '不用破折号；不用虚指模糊词与八股微表情。',
       },
       ...projectTextPresets,
@@ -264,6 +271,13 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
         'source': 'builtin',
         'readonly': true,
         'meta': <String, dynamic>{'标题': '冷峻简练', '简介': '短句白描，少铺陈。'},
+        'i18n': <String, dynamic>{
+          'en': <String, String>{
+            'title': 'Crisp & Minimal',
+            'summary': 'Lean sentences driven by strong verbs.',
+            'body': 'Drive prose with short sentences and strong verbs.',
+          },
+        },
         'body': '以短句和动词驱动叙事。',
       },
       <String, dynamic>{
@@ -273,6 +287,13 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
         'source': 'builtin',
         'readonly': true,
         'meta': <String, dynamic>{'标题': '古风古典', '简介': '半文半白，端雅节制。'},
+        'i18n': <String, dynamic>{
+          'en': <String, String>{
+            'title': 'Classical Literary',
+            'summary': 'Measured, classic register with restraint.',
+            'body': 'Adopt a poised, classical literary tone.',
+          },
+        },
         'body': '语词取法白话古典传统。',
       },
       ...globalStylePresets,
@@ -289,6 +310,17 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
           '身份': '旁观史官',
           '性格立场': '冷静克制',
           '口吻': '平实雅正',
+        },
+        'i18n': <String, dynamic>{
+          'en': <String, String>{
+            'title': 'Impartial Chronicler',
+            'summary': 'An observant historian recording events in order.',
+            'name': 'Chronicler',
+            'role': 'An observant historian',
+            'traits': 'Calm and restrained',
+            'voice': 'Plain and dignified',
+            'body': 'Frame background with the clarity of a chronicle.',
+          },
         },
         'body': '冷静交代局势背景。',
       },
@@ -1031,13 +1063,14 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
 Widget _wrapApp(
   Widget child, {
   Brightness brightness = Brightness.light,
+  Locale locale = const Locale('zh'),
 }) {
   return RepaintBoundary(
     key: _captureKey,
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
-      locale: const Locale('zh'),
-      supportedLocales: const <Locale>[Locale('zh')],
+      locale: locale,
+      supportedLocales: const <Locale>[Locale('zh'), Locale('en')],
       localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
         AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
@@ -2363,6 +2396,102 @@ void main() {
     expect(find.text('写作直导规范'), findsOneWidget);
     await tester.tap(find.text('写作直导规范').last);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('English UI displays English labels for built-in presets while persisting canonical keys', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 860);
+    addTearDown(tester.view.reset);
+
+    final gw = _NormsTestGateway();
+    final session = WorldSessionBundle.parse(gw._sessionJson());
+
+    await tester.pumpWidget(
+      _wrapApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext ctx) => Column(
+              children: <Widget>[
+                ElevatedButton(
+                  onPressed: () => showDialog<void>(
+                    context: ctx,
+                    builder: (_) => PlayPreferencesSheet(
+                      gateway: gw,
+                      appDataDir: '/tmp/app',
+                      worldId: 'w1',
+                      initialSession: session,
+                      onSessionUpdated: (_) {},
+                    ),
+                  ),
+                  child: const Text('open-play-prefs-en'),
+                ),
+                ElevatedButton(
+                  onPressed: () => showDialog<void>(
+                    context: ctx,
+                    builder: (_) => NormsPresetEditorDialog(
+                      gateway: gw,
+                      appDataDir: '/tmp/app',
+                      worldId: 'w1',
+                      initialCategory: kNormsCategoryText,
+                    ),
+                  ),
+                  child: const Text('open-norms-editor-en'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        locale: const Locale('en'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open-play-prefs-en'));
+    await tester.pumpAndSettle();
+
+    // Inherit label shows localized English name for the project default style
+    expect(find.textContaining('Crisp & Minimal'), findsOneWidget);
+
+    // Select Built-in Default text norms
+    await _tapVisible(tester, const Key('play-prefs-text-norms-dropdown'));
+    expect(find.text('Built-in Default'), findsWidgets);
+    await tester.tap(find.text('Built-in Default').last);
+    await tester.pumpAndSettle();
+
+    // Select Crisp & Minimal style preset
+    await _tapVisible(tester, const Key('play-prefs-style-preset-dropdown'));
+    expect(find.text('Crisp & Minimal'), findsWidgets);
+    await tester.tap(find.text('Crisp & Minimal').last);
+    await tester.pumpAndSettle();
+
+    // Enable narrator and select Impartial Chronicler
+    await _tapVisible(tester, const Key('play-prefs-narrator-switch'));
+    await _tapVisible(tester, const Key('play-prefs-narrator-preset-dropdown'));
+    expect(find.text('Impartial Chronicler'), findsWidgets);
+    await tester.tap(find.text('Impartial Chronicler').last);
+    await tester.pumpAndSettle();
+
+    // Save and confirm canonical persistence values are sent to the engine
+    await _tapVisible(tester, const Key('play-prefs-save-btn'));
+    expect(gw.lastPrefsPatch?['textNorms'], 'builtin');
+    expect(gw.lastPrefsPatch?['style']?['mode'], 'custom');
+    expect(gw.lastPrefsPatch?['style']?['preset'], '冷峻简练');
+    expect(gw.lastPrefsPatch?['narratorPersona']?['enabled'], isTrue);
+    expect(gw.lastPrefsPatch?['narratorPersona']?['preset'], '客观史官');
+
+    // Preset editor dialog renders English titles, summaries, and bodies for built-in presets
+    await tester.tap(find.text('open-norms-editor-en'));
+    await tester.pumpAndSettle();
+    expect(find.text('Built-in Default'), findsOneWidget);
+    expect(
+      find.text('Punctuation, anti-cliche, and closing-perspective rules.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Built-in Default'));
+    await tester.pumpAndSettle();
+    expect(find.text('Avoid em dashes and vague hedging.'), findsOneWidget);
   });
 }
 

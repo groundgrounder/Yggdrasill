@@ -2496,3 +2496,106 @@ fn test_mcp_source_materials_readonly_tools_and_write_exclusion() {
     drop(stdin);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn test_mcp_and_agent_descriptions_are_pure_english() {
+    fn has_cjk(s: &str) -> bool {
+        s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+    }
+
+    fn check_descriptions(value: &Value, path: &str, count: &mut usize) {
+        match value {
+            Value::Object(map) => {
+                for (k, v) in map {
+                    let next = format!("{path}.{k}");
+                    if k == "description" {
+                        let text = v
+                            .as_str()
+                            .unwrap_or_else(|| panic!("{next} must be a string"));
+                        assert!(!text.trim().is_empty(), "{next} must be non-empty");
+                        assert!(!has_cjk(text), "{next} contains CJK characters: {text}");
+                        *count += 1;
+                    } else {
+                        check_descriptions(v, &next, count);
+                    }
+                }
+            }
+            Value::Array(items) => {
+                for (idx, item) in items.iter().enumerate() {
+                    check_descriptions(item, &format!("{path}[{idx}]"), count);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let bin = env!("CARGO_BIN_EXE_yggdrasill-mcp");
+    let mut child = Command::new(bin)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+    );
+    let tools_resp = read_mcp_line(&mut stdout);
+    let tools_arr = tools_resp["result"]["tools"].as_array().unwrap();
+    assert!(!tools_arr.is_empty());
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "resources/list" }),
+    );
+    let res_resp = read_mcp_line(&mut stdout);
+    let res_arr = res_resp["result"]["resources"].as_array().unwrap();
+    assert_eq!(res_arr.len(), 3);
+
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+
+    let mut mcp_desc_count = 0usize;
+    check_descriptions(&tools_resp["result"]["tools"], "tools", &mut mcp_desc_count);
+    check_descriptions(
+        &res_resp["result"]["resources"],
+        "resources",
+        &mut mcp_desc_count,
+    );
+    assert!(mcp_desc_count >= tools_arr.len() + res_arr.len());
+
+    // Verify built-in agent tool definitions and parameter descriptions contain zero CJK
+    let agent_src = include_str!("../src/agent/tools.rs");
+    let start = agent_src
+        .find("const TOOLS: &[Tool] = &[")
+        .expect("TOOLS table not found");
+    let end = agent_src[start..]
+        .find("pub(super) fn native_definitions()")
+        .expect("native_definitions not found");
+    let section = &agent_src[start..start + end];
+    for (idx, line) in section.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.contains("\"description\"") {
+            assert!(
+                !has_cjk(trimmed),
+                "agent/tools.rs description line contains CJK (+{idx}): {trimmed}"
+            );
+        }
+    }
+    let tools_array_end = section.find("];").expect("TOOLS end not found");
+    assert!(
+        !has_cjk(&section[..tools_array_end]),
+        "agent/tools.rs TOOLS array contains CJK characters"
+    );
+    assert!(
+        !has_cjk(
+            agent_src
+                .lines()
+                .find(|l| l.contains("schema[\"description\"]"))
+                .unwrap_or("")
+        ),
+        "agent/tools.rs runtime description override contains CJK characters"
+    );
+}

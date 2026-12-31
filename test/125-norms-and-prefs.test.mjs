@@ -730,3 +730,94 @@ test('NORMS-GLOBAL-CONFIG：作品未建 规范/配置.yaml 时自动继承全�
   assert.deepEqual(overridePool.globalConfig, {文本规范: '内置默认', 文风: '冷峻简练'});
   assert.deepEqual(overridePool.config, {文本规范: '关闭', 文风: '古风古典'});
 });
+
+test('NORMS-I18N：内置 9 套预设具英文 i18n 元数据与别名查找，且支持剥离英文行动选项', async () => {
+  const expected = [
+    ['文本规范', '内置默认', 'Built-in Default'],
+    ['文风', '冷峻简练', 'Crisp & Minimal'],
+    ['文风', '轻对话感', 'Dialogue-Driven'],
+    ['文风', '电影感慢节奏', 'Cinematic Slow Burn'],
+    ['文风', '古风古典', 'Classical Literary'],
+    ['文风', '克制悬疑', 'Restrained Suspense'],
+    ['文风', '轻松群像', 'Lively Ensemble'],
+    ['旁白', '客观史官', 'Impartial Chronicler'],
+    ['旁白', '场外吐槽役', 'Wry Commentator'],
+  ];
+  const pool = pure.scanNormsPool({});
+  for (const [category, zhName, enTitle] of expected) {
+    const foundByZh = pure.findNormPreset(pool, category, zhName);
+    const foundByEn = pure.findNormPreset(pool, category, enTitle);
+    assert.ok(foundByZh, `missing built-in ${category}/${zhName}`);
+    assert.equal(foundByEn?.name, zhName, `alias lookup failed for ${enTitle}`);
+    assert.equal(foundByZh.i18n?.en?.title, enTitle);
+    assert.ok(foundByZh.i18n?.en?.summary?.trim());
+    assert.ok(foundByZh.i18n?.en?.body?.trim());
+    if (category === '旁白') {
+      assert.ok(foundByZh.i18n?.en?.name?.trim());
+      assert.ok(foundByZh.i18n?.en?.role?.trim());
+      assert.ok(foundByZh.i18n?.en?.traits?.trim());
+      assert.ok(foundByZh.i18n?.en?.voice?.trim());
+    }
+  }
+
+  // Positive: English Suggested actions & What do you do?
+  const enTurn1 = [
+    'Rain hammers the harbor lanterns.',
+    '',
+    '---',
+    'Suggested actions:',
+    '1. Step onto the wet pier',
+    '2. Signal the watchtower',
+    '3. Wait under the eaves',
+  ].join('\n');
+  const parsed1 = pure.extractPlayTurnOptions(enTurn1);
+  assert.equal(parsed1.extracted, true);
+  assert.equal(parsed1.cleanNarration, 'Rain hammers the harbor lanterns.');
+  assert.deepEqual(parsed1.options, [
+    'Step onto the wet pier',
+    'Signal the watchtower',
+    'Wait under the eaves',
+  ]);
+
+  const enTurn2 = [
+    'A lantern swings above the alley.',
+    '---',
+    'What do you do?',
+    '1. Follow the footsteps',
+    '2. Knock on the shuttered door',
+  ].join('\n');
+  const parsed2 = pure.extractPlayTurnOptions(enTurn2);
+  assert.equal(parsed2.extracted, true);
+  assert.equal(parsed2.cleanNarration, 'A lantern swings above the alley.');
+  assert.deepEqual(parsed2.options, [
+    'Follow the footsteps',
+    'Knock on the shuttered door',
+  ]);
+
+  // Negative: ordinary English prose without divider or trailing prose after numbers must not strip
+  const proseNoDivider = [
+    'You can choose your own path through the fog.',
+    '1. Walk north.',
+    '2. Walk south.',
+  ].join('\n');
+  assert.equal(pure.extractPlayTurnOptions(proseNoDivider).extracted, false);
+
+  const proseAfterList = [
+    'The door creaks open.',
+    '---',
+    'Choices:',
+    '1. Enter quietly',
+    '2. Call out',
+    '',
+    'Somewhere upstairs, footsteps answer.',
+  ].join('\n');
+  assert.equal(pure.extractPlayTurnOptions(proseAfterList).extracted, false);
+
+  // Confirm 66-file SillyTavern program fingerprint invariant
+  const programEntries = await collectProgram(repo);
+  assert.equal(programEntries.length, 66);
+  assert.equal(
+    digestEntries(programEntries),
+    'de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd',
+  );
+});

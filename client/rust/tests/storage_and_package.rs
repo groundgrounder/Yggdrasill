@@ -2112,3 +2112,63 @@ fn test_creative_prefs_auto_approve_accept_all_and_post_accept_edit_discard() {
         }
     }
 }
+
+#[test]
+fn prepare_opening_prompt_adapts_to_english_works() {
+    let tmp = TempGuard(temp_test_dir("opening-prompt-en"));
+    let app_dir = tmp.0.to_str().unwrap();
+    let world = storage::create_sandbox_world(
+        app_dir,
+        "Lantern Harbor".to_string(),
+        "A foggy coastal town lit by old brass beacons.".to_string(),
+        "Rowan".to_string(),
+        String::new(),
+    )
+    .unwrap();
+
+    let raw = storage::prepare_opening_prompt(
+        app_dir,
+        &world.id,
+        "Begin on the rainy pier at midnight.".to_string(),
+    )
+    .unwrap();
+    let parsed: Value = serde_json::from_str(&raw).unwrap();
+    let user_prompt = parsed["user"].as_str().unwrap();
+    assert!(
+        user_prompt.contains("Write the opening scene (Act I) directly"),
+        "expected English opening prompt, got: {user_prompt}"
+    );
+    assert!(user_prompt.contains("Creator opening hint: Begin on the rainy pier at midnight."));
+    assert!(user_prompt.contains("Output the opening scene prose directly in English"));
+    for line in user_prompt.lines() {
+        if line.starts_with("Current time:") {
+            continue;
+        }
+        assert!(
+            !line
+                .chars()
+                .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+            "English opening prompt instruction line should not contain CJK: {line}"
+        );
+    }
+
+    // Chinese works keep the existing Chinese opening instruction
+    let zh_world = storage::create_sandbox_world(
+        app_dir,
+        "雾港灯塔".to_string(),
+        "海雾笼罩的旧港口。".to_string(),
+        "林岚".to_string(),
+        String::new(),
+    )
+    .unwrap();
+    let zh_raw = storage::prepare_opening_prompt(
+        app_dir,
+        &zh_world.id,
+        "从雨夜入城写起".to_string(),
+    )
+    .unwrap();
+    let zh_parsed: Value = serde_json::from_str(&zh_raw).unwrap();
+    let zh_user = zh_parsed["user"].as_str().unwrap();
+    assert!(zh_user.contains("请直接描写第一幕开场场景正文。"));
+    assert!(zh_user.contains("创作者开场提示：从雨夜入城写起"));
+}
