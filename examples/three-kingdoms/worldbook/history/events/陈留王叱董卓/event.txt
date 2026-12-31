@@ -1,0 +1,41 @@
+event_id: 陈留王叱董卓
+summary: 还京不到数里，遇董卓大军；百官失色，少帝战栗不能言；陈留王勒马向前，三问叱董卓下马，董卓拜于道左，以言抚慰，暗奇其应对。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月09日
+  latest: 中平006年06月09日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 陈留王刘协
+  - 董卓
+  - 少帝刘辩
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 斩段圭迎驾
+    - event_confirmed:
+        event_id: 渑池按兵
+narrative_conditions: 车驾还京不到数里，董卓大军迎面而来。
+public_info:
+  - 旌旗蔽日，尘土遮天，一枝人马到来，百官失色。
+  - 少帝战栗不能言；陈留王勒马向前，问来者何人。
+  - 董卓自报西凉刺史，陈留王三问其来意，叱其下马。
+  - 董卓慌忙下马，拜于道左，以言抚慰。
+secret_info:
+  - 董卓暗奇陈留王应对，已怀废立之意。
+  - 百官见董卓兵势，已知朝廷将受其制。
+default_branch: 叱卓
+branches:
+  - branch_id: 叱卓
+    branch_conditions: 陈留王三问叱董卓下马，董卓拜于道左。
+    branch_outcomes: 董卓暗奇陈留王，百官得还。
+    changes:
+      - path: character.董卓.location
+        op: set
+        value: 洛阳

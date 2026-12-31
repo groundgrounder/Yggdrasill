@@ -1,0 +1,10 @@
+event_id: 长社火攻之计
+character_group_id: 皇甫嵩
+character_summary: 见贼依草结营，与朱隽计火攻，令军士束草暗伏。
+character_role:
+  - 火攻之谋主
+trigger_dialogue:
+  - situation: 见贼依草结营，与同列计议破敌之策。
+    lines:
+      - 贼依草结营，当用火攻之。
+    purpose: 计议火攻。

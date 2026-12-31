@@ -1,0 +1,11 @@
+event_id: 急止杀卓投朱隽
+character_group_id: 朱隽
+character_summary: 厚待来投之刘关张，合兵进讨张宝。
+character_role:
+  - 纳降来投者
+  - 合兵进讨者
+knowledge:
+  - 知刘关张自董卓营来投，与董卓不睦。
+  - 知三人有战功，可用为先锋。
+subjective_memory:
+  - 记三人连夜来投之事。

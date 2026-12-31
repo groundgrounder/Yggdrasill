@@ -1,0 +1,31 @@
+main_types:
+  - 天下
+  - 人物
+  - 结交
+world_event: 天下
+tags:
+  - 朝政
+  - 灾异
+  - 密谋
+  - 聚众
+  - 军旅
+  - 结义
+  - 身世
+  - 异兆
+  - 品鉴
+  - 悬置
+outcomes:
+  身份变化:
+    - 身份
+    - 职位
+    - profile_transition
+  关系变化:
+    - 关系
+  知识变化:
+    - 知识
+  能力变化:
+    - 勇力
+    - equipment
+  剧情条件变化:
+    - plot_flags
+  史笔存照: []

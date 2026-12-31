@@ -1,0 +1,11 @@
+event_id: 董太后垂帘
+character_group_id: 陈留王刘协
+character_summary: 受封为陈留王。
+character_role:
+  - 受封者
+  - 皇弟
+knowledge:
+  - 知自己受封是董太后与何太后争权之果。
+  - 知宫中两宫并立，自己处境微妙。
+subjective_memory:
+  - 记设朝受封之状。

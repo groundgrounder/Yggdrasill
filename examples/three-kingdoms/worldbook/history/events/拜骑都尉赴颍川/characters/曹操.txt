@@ -1,0 +1,5 @@
+event_id: 拜骑都尉赴颍川
+character_group_id: 曹操
+character_summary: 因黄巾起，拜骑都尉，引马步军五千，前来颍川助战。
+character_role:
+  - 赴援之尉

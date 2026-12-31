@@ -1,0 +1,9 @@
+id: 南阳
+类型: 州郡
+概况: 荆州北面的州郡。
+coords:
+  - -90里
+  - 480里
+channels:
+  - target: 江夏竟陵
+    terrain: 官道

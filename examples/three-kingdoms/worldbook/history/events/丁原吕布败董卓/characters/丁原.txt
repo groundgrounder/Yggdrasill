@@ -1,0 +1,17 @@
+event_id: 丁原吕布败董卓
+character_group_id: 丁原
+character_summary: 引军城外搦战，指骂董卓。
+character_role:
+  - 搦战者
+  - 荆州刺史
+knowledge:
+  - 知董卓野战非己之敌。
+  - 知吕布可当董卓全军。
+subjective_memory:
+  - 记董卓败退三十余里之状。
+trigger_dialogue:
+  - situation: 两阵对圆
+    lines:
+      - 国家不幸，阉官弄权，以致万民涂炭。尔无尺寸之功，焉敢妄言废立，欲乱朝廷？
+    purpose: 当阵数其罪。
+    emotion: 指骂。

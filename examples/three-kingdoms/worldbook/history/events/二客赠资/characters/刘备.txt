@@ -1,0 +1,6 @@
+event_id: 二客赠资
+character_group_id: 刘备
+character_summary: 置酒管待二客，诉说讨贼安民之意，得赠马资。
+character_role:
+  - 受赠之主
+  - 诉志之人

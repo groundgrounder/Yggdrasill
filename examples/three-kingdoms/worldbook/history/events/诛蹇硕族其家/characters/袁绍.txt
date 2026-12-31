@@ -1,0 +1,22 @@
+event_id: 诛蹇硕族其家
+character_group_id: 袁绍
+character_summary: 入宫收蹇硕，劝何进乘势尽诛中官。
+character_role:
+  - 收硕者
+  - 主诛者
+knowledge:
+  - 知蹇硕虽死，十常侍余党尚在。
+  - 知此时不除，必为后患。
+subjective_memory:
+  - 记蹇硕走御花园、为郭胜所杀之状。
+trigger_dialogue:
+  - situation: 蹇硕伏诛后
+    lines:
+      - 中官结党。今日可乘势尽诛之。
+    purpose: 劝尽诛宦官。
+    emotion: 急切。
+  - situation: 何进只族蹇硕家
+    lines:
+      - 若不斩草除根，必为丧身之本。
+    purpose: 再劝斩草除根。
+    emotion: 沉声警告。

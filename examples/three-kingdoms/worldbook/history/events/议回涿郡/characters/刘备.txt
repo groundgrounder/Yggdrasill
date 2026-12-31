@@ -1,0 +1,5 @@
+event_id: 议回涿郡
+character_group_id: 刘备
+character_summary: 从关公之言引军北行。
+character_role:
+  - 从言之将

@@ -1,0 +1,5 @@
+event_id: 夜风纵火
+character_group_id: 朱隽
+character_summary: 同纵火攻寨。
+character_role:
+  - 纵火之将

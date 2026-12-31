@@ -1,0 +1,29 @@
+display_name: 刘备
+aliases:
+  - 玄德
+pack: 第一回群像
+category: 结义兄弟
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 涿县
+profiles:
+  - profile_id: 刘备·白身期
+    default: true
+    initial_abilities:
+      勇力: 骁勇
+  - profile_id: 刘备·结义起兵期
+    parent_profile: 刘备·白身期
+    condition:
+      event_confirmed:
+        event_id: 桃园结义
+        branch_id: 结义
+  - profile_id: 刘备·安喜县尉期
+    parent_profile: 刘备·结义起兵期
+    condition:
+      event_confirmed:
+        event_id: 微铨安喜县尉
+  - profile_id: 刘备·平原县令期
+    parent_profile: 刘备·安喜县尉期
+    condition:
+      event_confirmed:
+        event_id: 赦罪守平原

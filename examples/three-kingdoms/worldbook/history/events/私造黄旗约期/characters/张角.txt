@@ -1,0 +1,6 @@
+event_id: 私造黄旗约期
+character_group_id: 张角
+character_summary: 决意既定，私造黄旗约期举事，遣弟子唐周持书报封胥（亦作封谞）。
+character_role:
+  - 密谋之主
+  - 遣书之人

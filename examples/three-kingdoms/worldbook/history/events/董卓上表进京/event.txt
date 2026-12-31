@@ -1,0 +1,34 @@
+event_id: 董卓上表进京
+summary: 董卓上表，请鸣钟鼓入洛阳，除张让等；表文以「扬汤止沸，不如去薪；溃痈虽痛，胜于养毒」为喻。
+main_type: 人物
+tags:
+  - 朝政
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月06日
+  latest: 中平006年06月06日
+location:
+  - 洛阳
+  - 渑池
+confirmation_policy: auto
+core_participants:
+  - 董卓
+  - 李儒
+prerequisites:
+  event_confirmed:
+    event_id: 董卓应诏起兵
+narrative_conditions: 董卓军东来途中，遣使奉表入京。
+public_info:
+  - 董卓上表，请鸣钟鼓入洛阳，除张让等。
+  - 表文以扬汤止沸、去薪、溃痈养毒为喻。
+  - 表至京师，朝臣皆知外兵将入。
+secret_info:
+  - 表文名为除宦官，实为董卓入京张目。
+  - 朝臣多看出董卓来意不善，却无人能止。
+default_branch: 上表
+branches:
+  - branch_id: 上表
+    branch_conditions: 董卓上表请除张让等。
+    branch_outcomes: 表至京师，朝臣皆知外兵将入。

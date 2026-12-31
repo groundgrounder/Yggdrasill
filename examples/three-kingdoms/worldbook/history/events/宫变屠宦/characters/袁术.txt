@@ -1,0 +1,11 @@
+event_id: 宫变屠宦
+character_group_id: 袁术
+character_summary: 引兵突入宫庭，见阉官不谕大小尽皆杀之。
+character_role:
+  - 突入者
+  - 屠宦者
+knowledge:
+  - 知何进已死，攻宫之名已正。
+  - 知宫中阉官不分大小，皆可杀。
+subjective_memory:
+  - 记宫中火起、阉官奔逃之状。

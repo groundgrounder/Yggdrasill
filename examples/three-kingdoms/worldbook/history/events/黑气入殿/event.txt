@@ -1,0 +1,19 @@
+event_id: 黑气入殿
+summary: 光和元年六月朔，黑气十余丈飞入温德殿中。
+main_type: 天下
+tags:
+  - 灾异
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月03日
+  latest: 中平000年01月03日
+location:
+  - 温德殿
+confirmation_policy: auto
+core_participants: []
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 黑气飞入宫禁。
+    branch_outcomes: 温德殿中黑气弥漫。

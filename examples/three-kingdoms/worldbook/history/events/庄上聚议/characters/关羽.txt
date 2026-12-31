@@ -1,0 +1,10 @@
+event_id: 庄上聚议
+character_group_id: 关羽
+character_summary: 同到张飞庄上共议大事，闻结义之议而应之。
+character_role:
+  - 聚议之人
+trigger_dialogue:
+  - situation: 闻结义之倡议，齐声应诺。
+    lines:
+      - 如此甚好。
+    purpose: 齐声应诺结义之议。

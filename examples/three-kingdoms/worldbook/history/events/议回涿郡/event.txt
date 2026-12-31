@@ -1,0 +1,25 @@
+event_id: 议回涿郡
+summary: 关公言卢中郎已被逮，别人领兵，我等去无所依，不如且回涿郡；玄德从其言，遂引军北行。
+main_type: 结交
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月14日
+  latest: 中平001年05月14日
+location:
+  - 半路（未名）
+confirmation_policy: auto
+core_participants:
+  - 关羽
+  - 刘备
+prerequisites:
+  event_confirmed:
+    event_id: 阻救卢植
+    branch_id: 止救
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 师门被逮，依凭尽失。
+    branch_outcomes: 三人引军北行。

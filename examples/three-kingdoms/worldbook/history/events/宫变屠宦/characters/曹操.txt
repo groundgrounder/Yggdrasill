@@ -1,0 +1,11 @@
+event_id: 宫变屠宦
+character_group_id: 曹操
+character_summary: 与袁绍斩关入内，救灭宫中火，请何太后权摄，遣兵寻帝。
+character_role:
+  - 斩关者
+  - 救火者
+knowledge:
+  - 知宫中火起，若不先救则宫室尽毁。
+  - 知帝被劫出宫，须先定宫中秩序。
+subjective_memory:
+  - 记翠花楼前阉官被剁之状。

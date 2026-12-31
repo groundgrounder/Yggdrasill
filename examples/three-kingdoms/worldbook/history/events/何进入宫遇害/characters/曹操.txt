@@ -1,0 +1,17 @@
+event_id: 何进入宫遇害
+character_group_id: 曹操
+character_summary: 与袁绍选兵护何进，被阻于宫门外。
+character_role:
+  - 护行者
+  - 典军校尉
+knowledge:
+  - 知宫中伏甲未可知，先召十常侍出方稳。
+  - 知何进自恃兵权，必不肯听。
+subjective_memory:
+  - 记何进叱「小儿之见」之语。
+trigger_dialogue:
+  - situation: 何进欲入宫
+    lines:
+      - 先召十常侍出，然后可入。
+    purpose: 献稳便之策。
+    emotion: 冷静。

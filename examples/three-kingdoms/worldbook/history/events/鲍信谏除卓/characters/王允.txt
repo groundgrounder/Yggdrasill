@@ -1,0 +1,17 @@
+event_id: 鲍信谏除卓
+character_group_id: 王允
+character_summary: 以且容商议答鲍信。
+character_role:
+  - 持重者
+  - 司徒
+knowledge:
+  - 知董卓势大，未可轻举。
+  - 知鲍信所言有理，却不愿先出头。
+subjective_memory:
+  - 记鲍信密言之状。
+trigger_dialogue:
+  - situation: 鲍信劝速除董卓
+    lines:
+      - 且容商议。
+    purpose: 暂且按下。
+    emotion: 平和。

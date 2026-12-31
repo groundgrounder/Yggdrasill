@@ -1,0 +1,33 @@
+event_id: 长社火攻之计
+summary: 时皇甫嵩朱隽领军拒贼，贼战不利退入长社，依草结营；嵩与隽计议破敌，定火攻之策，遂令军士每人束草一把，暗地埋伏。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月10日
+  latest: 中平001年05月10日
+location:
+  - 长社
+confirmation_policy: auto
+core_participants:
+  - 皇甫嵩
+  - 朱隽
+  - 张梁
+  - 张宝
+prerequisites:
+  event_confirmed:
+    event_id: 三路讨贼之诏
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 贼依草结营，其隙可乘。
+    branch_outcomes: 束草暗伏，火攻之局设成。
+    changes:
+      - path: character.张梁.location
+        op: set
+        value: 长社
+      - path: character.张宝.location
+        op: set
+        value: 长社

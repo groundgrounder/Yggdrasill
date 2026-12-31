@@ -1,0 +1,11 @@
+event_id: 张钧直谏
+character_group_id: 刘备
+character_summary: 于京师遇张钧，自陈战功。
+character_role:
+  - 陈功者
+  - 听谏者
+knowledge:
+  - 知自己听候日久不得除授。
+  - 知张钧是朝中肯为功臣说话之人。
+subjective_memory:
+  - 记张钧闻功绩而大惊之状。

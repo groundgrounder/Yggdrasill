@@ -1,0 +1,11 @@
+event_id: 灵帝病笃
+character_group_id: 汉灵帝
+character_summary: 病笃，欲立皇子协，宣何进入宫。
+character_role:
+  - 病笃之帝
+  - 属意皇子协者
+knowledge:
+  - 知自己病重，储位未定。
+  - 知何进以外戚掌兵，未必肯立皇子协。
+subjective_memory:
+  - 记蹇硕奏请先诛何进之语。

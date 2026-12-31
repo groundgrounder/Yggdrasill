@@ -1,0 +1,17 @@
+event_id: 雌鸡化雄
+summary: 光和元年，雌鸡化雄。
+main_type: 天下
+tags:
+  - 灾异
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月03日
+  latest: 中平000年01月03日
+confirmation_policy: auto
+core_participants: []
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 雌鸡化雄。
+    branch_outcomes: 雌鸡化雄，不祥之兆。

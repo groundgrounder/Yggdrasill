@@ -1,0 +1,5 @@
+event_id: 桃园聚勇
+character_group_id: 刘备
+character_summary: 聚乡中勇士三百余，桃园痛饮。
+character_role:
+  - 聚勇之首

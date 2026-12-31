@@ -1,0 +1,11 @@
+event_id: 吕布弑丁原
+character_group_id: 李肃
+character_summary: 引吕布持丁原首级见董卓。
+character_role:
+  - 引见者
+  - 说客
+knowledge:
+  - 知吕布已弑丁原，事成。
+  - 知自己说降之功已成。
+subjective_memory:
+  - 记吕布持首来见之状。

@@ -1,0 +1,17 @@
+event_id: 袁绍再劝诛宦
+character_group_id: 袁绍
+character_summary: 引窦武故事，再劝何进速诛宦官。
+character_role:
+  - 劝诛者
+  - 司隶校尉
+knowledge:
+  - 知十常侍流言中伤何进，局势已迫。
+  - 知何进寡断，须以成败利害相激。
+subjective_memory:
+  - 记何进答且容商议之状。
+trigger_dialogue:
+  - situation: 入见何进
+    lines:
+      - 张让、段珪等流言于外，言公酖杀董后，欲谋大事。乘此时不诛阉宦，后必为大祸。昔窦武欲诛内竖，机谋不密，反受其殃。今公兄弟部曲将吏，皆英俊之士；若使尽力，事在掌握。此天赞之时，不可失也。
+    purpose: 以流言与窦武故事激其速断。
+    emotion: 恳切。

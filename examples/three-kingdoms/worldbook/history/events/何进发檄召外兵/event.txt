@@ -1,0 +1,47 @@
+event_id: 何进发檄召外兵
+summary: 何进白太后欲诛中涓，太后以汉家故事不允；袁绍献召四方外兵勒兵入京以胁太后之策，陈琳极谏「倒持干戈，授人以柄」，曹操鼓掌大笑；何进择计而行。
+main_type: 天下
+tags:
+  - 密谋
+  - 朝政
+outcomes:
+  - 剧情条件变化
+trigger_time:
+  earliest: 中平006年06月03日
+  latest: 中平006年06月03日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 何进
+  - 袁绍
+  - 陈琳
+  - 曹操
+prerequisites:
+  event_confirmed:
+    event_id: 袁绍再劝诛宦
+narrative_conditions: 何进入宫白太后，请诛中涓，被太后驳回。
+public_info:
+  - 何进白太后欲诛中涓，太后以中官统领禁省是汉家故事，不许。
+  - 袁绍献召四方外兵勒兵入京、以胁太后之策。
+  - 陈琳极谏，谓倒持干戈、授人以柄，功必不成。
+  - 曹操鼓掌大笑，谓此事易如反掌；何进择计而行。
+secret_info:
+  - 召外兵是借刀逼宫，非真欲尽诛宦官。
+  - 陈琳、曹操都看出外兵一入，朝廷反受其制。
+default_branch: 发檄召兵
+branches:
+  - branch_id: 发檄召兵
+    branch_conditions: 何进从袁绍之策，发檄召四方外兵入京。
+    branch_outcomes: 檄文发往各镇，外兵应召。
+    changes:
+      - path: world.plot_flags.外兵之召
+        op: set
+        value: 已发
+  - branch_id: 纳谏止召
+    branch_conditions: 何进纳陈琳、曹操之谏，止外兵之召。
+    branch_outcomes: 外兵之召遂止，朝中另议除宦。
+    changes:
+      - path: world.plot_flags.外兵之召
+        op: set
+        value: 已止

@@ -1,0 +1,19 @@
+event_id: 青蛇惊驾
+summary: 建宁二年四月望日，帝御温德殿，方升座，一条大青蛇自梁上飞下蟠于椅上，帝惊倒，左右急救入宫，百官俱奔避，须臾蛇不见。
+main_type: 天下
+tags:
+  - 灾异
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月01日
+  latest: 中平000年01月01日
+location:
+  - 温德殿
+confirmation_policy: auto
+core_participants: []
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 大青蛇自梁上飞下。
+    branch_outcomes: 帝惊倒，宫中大乱。

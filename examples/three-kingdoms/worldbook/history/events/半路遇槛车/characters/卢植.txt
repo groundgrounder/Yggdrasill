@@ -1,0 +1,5 @@
+event_id: 半路遇槛车
+character_group_id: 卢植
+character_summary: 槛车中被问缘故。
+character_role:
+  - 槛车之囚

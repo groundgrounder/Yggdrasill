@@ -1,0 +1,17 @@
+event_id: 何进入宫遇害
+character_group_id: 张让
+character_summary: 于嘉德殿门围出何进，历数其罪，令伏甲齐出。
+character_role:
+  - 主谋者
+  - 中常侍
+knowledge:
+  - 知何进已入伏中，护兵被阻门外。
+  - 知须先数其罪，使伏甲有名。
+subjective_memory:
+  - 记何进昂然直入之状。
+trigger_dialogue:
+  - situation: 何进入嘉德殿门
+    lines:
+      - 董后何罪，妄以酖死？国母丧葬，托疾不出！汝本屠沽小辈，我等荐之天子，以致荣贵：不思报效，欲相谋害！汝言我等甚浊，其清者是谁？
+    purpose: 历数其罪，令伏甲动手。
+    emotion: 厉声切齿。

@@ -1,0 +1,10 @@
+event_id: 张钧直谏
+character_group_id: 关羽
+character_summary: 随刘备入京，侍立左右。
+character_role:
+  - 从行者
+knowledge:
+  - 知刘备有功不得除授，心中不平。
+  - 知京中权柄尽在十常侍。
+subjective_memory:
+  - 记街市闲行之状。

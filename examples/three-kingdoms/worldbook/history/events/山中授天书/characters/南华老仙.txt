@@ -1,0 +1,12 @@
+event_id: 山中授天书
+character_group_id: 南华老仙
+character_summary: 碧眼童颜老人于洞中授书三卷并诫语。
+character_role:
+  - 授书仙翁
+  - 诫世之人
+trigger_dialogue:
+  - situation: 于洞中以天书三卷授采药之人。
+    lines:
+      - 此名太平要术。汝得之，当代天宣化，普救世人。若萌异心，必获恶报。
+    purpose: 授书并垂诫语。
+    emotion: 诫语郑重。

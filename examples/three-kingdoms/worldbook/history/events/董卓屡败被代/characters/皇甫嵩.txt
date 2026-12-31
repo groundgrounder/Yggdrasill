@@ -1,0 +1,10 @@
+event_id: 董卓屡败被代
+character_group_id: 皇甫嵩
+character_summary: 受命代董卓领兵。
+character_role:
+  - 代将者
+knowledge:
+  - 知董卓屡败，军心已怠。
+  - 知自己接手的是一支久战无功之军。
+subjective_memory:
+  - 记受命代将之时。

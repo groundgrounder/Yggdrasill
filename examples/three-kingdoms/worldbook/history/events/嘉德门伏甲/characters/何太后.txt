@@ -1,0 +1,17 @@
+event_id: 嘉德门伏甲
+character_group_id: 何太后
+character_summary: 受张让等入告，未知伏甲之事。
+character_role:
+  - 被请者
+  - 太后
+knowledge:
+  - 知外兵是何进所召，来势汹汹。
+  - 不知张让等已在嘉德门内伏甲。
+subjective_memory:
+  - 记张让等伏地哀求之状。
+trigger_dialogue:
+  - situation: 张让等求宣何进入宫
+    lines:
+      - 汝等可诣大将军府谢罪。
+    purpose: 以常理处之。
+    emotion: 平和。

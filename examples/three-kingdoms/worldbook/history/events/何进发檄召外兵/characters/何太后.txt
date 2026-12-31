@@ -1,0 +1,15 @@
+event_id: 何进发檄召外兵
+character_group_id: 何太后
+character_summary: 以汉家故事驳回何进诛中涓之请。
+character_role:
+  - 驳议者
+  - 太后
+knowledge:
+  - 知何进欲尽诛宦官。
+  - 知宦官统领禁省是汉家旧制，可据此拒之。
+trigger_dialogue:
+  - situation: 何进白请诛中涓
+    lines:
+      - 中官统领禁省，汉家故事。先帝新弃天下，尔欲诛杀旧臣，非重宗庙也。
+    purpose: 以旧制驳回。
+    emotion: 严正。

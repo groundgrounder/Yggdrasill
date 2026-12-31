@@ -1,0 +1,35 @@
+event_id: 张宝妖法败玄德
+summary: 张宝就马上披发仗剑作妖法，风雷大作，飞砂走石，黑气漫天，似有无限人马自天而下；玄德军大败而回。
+main_type: 人物
+tags:
+  - 异兆
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月16日
+  latest: 中平001年05月16日
+location:
+  - 山后（未名）
+confirmation_policy: auto
+core_participants:
+  - 张宝
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 刺高升
+narrative_conditions: 高升败死后，张宝亲出阵前作法。
+public_info:
+  - 张宝披发仗剑作法，风雷大作，飞砂走石，黑气漫天。
+  - 黑气中似有无限人马自天而下，玄德军不能抵敌，败归本寨。
+  - 朱隽谓妖术可用猪羊狗血并秽物破之。
+secret_info:
+  - 黑气中的人马并非实数，乃妖术所化，纸人草马而已。
+  - 张宝军见法起，士气复振，欲乘势追掩。
+default_branch: 败归
+branches:
+  - branch_id: 败归
+    branch_conditions: 张宝作妖法，风雷黑气并起。
+    branch_outcomes: 玄德军不能抵敌，败归本寨。

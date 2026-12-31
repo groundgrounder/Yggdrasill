@@ -1,0 +1,23 @@
+event_id: 朝政日非
+summary: 朝政日非，以致天下人心思乱，盗贼蜂起。
+main_type: 天下
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月04日
+  latest: 中平000年01月04日
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 蔡邕上疏被陷
+    - event_confirmed:
+        event_id: 十常侍立号
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 直言被逐而近侍用事。
+    branch_outcomes: 人心思乱，盗贼蜂起。

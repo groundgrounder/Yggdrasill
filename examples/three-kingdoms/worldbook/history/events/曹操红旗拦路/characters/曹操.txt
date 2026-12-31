@@ -1,0 +1,5 @@
+event_id: 曹操红旗拦路
+character_group_id: 曹操
+character_summary: 红旗军截住梁宝去路。
+character_role:
+  - 拦路之将

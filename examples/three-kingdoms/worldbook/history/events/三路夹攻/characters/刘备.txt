@@ -1,0 +1,5 @@
+event_id: 三路夹攻
+character_group_id: 刘备
+character_summary: 引军鼓噪而进佯退，鸣金回身复杀。
+character_role:
+  - 诱敌之将

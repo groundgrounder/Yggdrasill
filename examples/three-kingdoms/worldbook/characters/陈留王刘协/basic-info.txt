@@ -1,0 +1,9 @@
+name: 陈留王刘协
+gender: 男
+species: 汉人
+origin: 汉室宗亲，灵帝少子。
+appearance:
+  build: 少年身形。
+abilities:
+  traits: []
+  skill_notes: []

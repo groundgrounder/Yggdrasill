@@ -1,0 +1,22 @@
+event_id: 省中强废立
+character_group_id: 袁绍
+character_summary: 挺身斥董卓废嫡立庶，拔剑对敌。
+character_role:
+  - 反对者
+  - 中军校尉
+knowledge:
+  - 知董卓甲士在侧，退让则名分尽失。
+  - 知自己拔剑，或死或生，皆在此举。
+subjective_memory:
+  - 记董卓拔剑宣言废立之状。
+trigger_dialogue:
+  - situation: 董卓宣言废立
+    lines:
+      - 今上即位未几，并无失德；汝欲废嫡立庶，非反而何？
+    purpose: 斥其谋反。
+    emotion: 挺身厉声。
+  - situation: 董卓以剑相胁
+    lines:
+      - 汝剑利，吾剑未尝不利！
+    purpose: 以剑对剑。
+    emotion: 强硬。

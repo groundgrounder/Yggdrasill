@@ -1,0 +1,11 @@
+id: 颍川
+类型: 州郡
+概况: 郡名，境内有长社之地。
+coords:
+  - -60里
+  - -20里
+channels:
+  - target: 沛国谯郡
+    terrain: 官道
+  - target: 南阳
+    terrain: 官道

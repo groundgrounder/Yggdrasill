@@ -1,0 +1,11 @@
+event_id: 还宫失玉玺
+character_group_id: 少帝刘辩
+character_summary: 还宫见母后痛哭，检点宫中失玉玺。
+character_role:
+  - 还宫之帝
+  - 失玺者
+knowledge:
+  - 知宫变之后宫中散乱。
+  - 知传国玉玺不见，却不知去向。
+subjective_memory:
+  - 记母子相见痛哭之状。

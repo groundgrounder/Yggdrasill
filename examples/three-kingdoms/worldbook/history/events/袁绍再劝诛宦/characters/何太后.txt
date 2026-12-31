@@ -1,0 +1,11 @@
+event_id: 袁绍再劝诛宦
+character_group_id: 何太后
+character_summary: 纳何苗之言，愈护十常侍。
+character_role:
+  - 护宦者
+  - 太后
+knowledge:
+  - 知何苗所言是何进专务杀伐。
+  - 知十常侍于己有旧恩，不愿尽诛。
+subjective_memory:
+  - 记何苗入奏之语。

@@ -1,0 +1,36 @@
+event_id: 高冈望败
+summary: 行无二日，忽闻山后喊声大震；玄德引关张纵马上高冈望之，见汉军大败，后面漫山塞野黄巾盖地而来，旗上大书「天公将军」；玄德望旗知敌帅为张角。
+main_type: 人物
+tags:
+  - 军旅
+  - 悬置
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月15日
+  latest: 中平001年05月15日
+location:
+  - 山后高冈（未名）
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 议回涿郡
+default_branch: 望阵
+branches:
+  - branch_id: 望阵
+    branch_conditions: 北行途中闻喊声而登冈。
+    branch_outcomes: 撞见张角追杀汉军之局。
+    changes:
+      - path: character.刘备.location
+        op: set
+        value: 山后高冈（未名）
+      - path: character.关羽.location
+        op: set
+        value: 山后高冈（未名）
+      - path: character.张飞.location
+        op: set
+        value: 山后高冈（未名）

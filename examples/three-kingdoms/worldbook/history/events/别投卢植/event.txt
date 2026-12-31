@@ -1,0 +1,24 @@
+event_id: 别投卢植
+summary: 龚景犒军毕，邹靖欲回；玄德言近闻中郎将卢植与贼首张角战于广宗，昔曾师事卢植，欲往助之；于是邹靖引军自回，玄德与关张引本部五百人投广宗来。
+main_type: 结交
+tags:
+  - 结义
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月07日
+  latest: 中平001年05月07日
+location:
+  - 青州城
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 邹靖
+prerequisites:
+  event_confirmed:
+    event_id: 解青州之围
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 犒军既毕，邹靖欲回。
+    branch_outcomes: 玄德引本部五百投广宗。

@@ -1,0 +1,35 @@
+event_id: 贼犯涿郡
+summary: 不数日，人报黄巾贼将程远志统兵五万来犯涿郡；刘焉令邹靖引玄德等三人统兵五百前去破敌；玄德等欣然领军前进，直至大兴山下与贼相见，贼众皆披发以黄巾抹额。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年05月01日
+  latest: 中平001年05月01日
+location:
+  - 大兴山
+confirmation_policy: auto
+core_participants:
+  - 程远志
+  - 刘焉
+  - 邹靖
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 四方裹巾从反
+default_branch: 来犯
+branches:
+  - branch_id: 来犯
+    branch_conditions: 黄巾偏师犯境，州府遣新募之义勇迎敌。
+    branch_outcomes: 首战对阵于大兴山。
+    changes:
+      - path: character.程远志.职位.黄巾
+        op: set
+        value: 将军（统兵五万犯涿郡）
+      - path: character.程远志.location
+        op: set
+        value: 大兴山

@@ -1,0 +1,17 @@
+event_id: 吕布弑丁原
+character_group_id: 董卓
+character_summary: 先下拜迎吕布，赐金甲锦袍，封都亭侯。
+character_role:
+  - 受降者
+  - 西凉军主
+knowledge:
+  - 知吕布弑主来投，勇则可用的，心不可信。
+  - 知以义父子之名可结其心。
+subjective_memory:
+  - 记吕布持丁原首级来见之状。
+trigger_dialogue:
+  - situation: 吕布来降
+    lines:
+      - 卓今得将军，如旱苗之得甘雨也。
+    purpose: 屈礼相结。
+    emotion: 大喜。

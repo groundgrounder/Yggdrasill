@@ -1,0 +1,24 @@
+event_id: 梁宝溃走
+summary: 杀到天明，张梁、张宝引败残军士夺路而走。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月11日
+  latest: 中平001年05月11日
+location:
+  - 长社
+confirmation_policy: auto
+core_participants:
+  - 张梁
+  - 张宝
+prerequisites:
+  event_confirmed:
+    event_id: 夜风纵火
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 火攻杀到天明。
+    branch_outcomes: 张梁张宝引败军夺路而走。

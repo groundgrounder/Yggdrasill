@@ -1,0 +1,9 @@
+display_name: 龚景
+pack: 第一回群像
+category: 汉廷将帅
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 青州城
+profiles:
+  - profile_id: 龚景·守土青州期
+    default: true

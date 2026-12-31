@@ -1,0 +1,5 @@
+event_id: 投效认侄
+character_group_id: 张飞
+character_summary: 同赴州府投效。
+character_role:
+  - 投效之人

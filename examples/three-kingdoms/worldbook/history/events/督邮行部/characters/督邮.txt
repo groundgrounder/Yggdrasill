@@ -1,0 +1,22 @@
+event_id: 督邮行部
+character_group_id: 督邮
+character_summary: 行部至安喜，南面高坐，斥玄德诈称皇亲，逼吏诬指。
+character_role:
+  - 行部者
+  - 索贿者
+knowledge:
+  - 知朝廷有沙汰之诏，可借以索贿。
+  - 知刘备自守清廉，无财物可送。
+subjective_memory:
+  - 记刘备侍立阶下、唯唯而退之状。
+trigger_dialogue:
+  - situation: 馆驿中问县尉出身
+    lines:
+      - 刘县尉是何出身？
+    purpose: 先问出身，寻其短处。
+    emotion: 居高临下。
+  - situation: 刘备自陈宗亲与战功
+    lines:
+      - 汝诈称皇亲，虚报功绩！目今朝廷降诏，正要沙汰这等滥官污吏！
+    purpose: 以沙汰相胁，逼其行贿。
+    emotion: 大喝。

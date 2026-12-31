@@ -1,0 +1,50 @@
+event_id: 挂印弃官投代州
+summary: 玄德闻报往视，喝止张飞；关公劝杀督邮、弃官另图；玄德取印绶挂于督邮之颈，责而饶之，弃官去；督邮归告定州太守，太守申文捕捉，三人往代州投刘恢留匿。
+main_type: 人物
+tags:
+  - 朝政
+outcomes:
+  - 身份变化
+  - 能力变化
+trigger_time:
+  earliest: 中平001年07月04日
+  latest: 中平001年07月04日
+location:
+  - 安喜县
+  - 代州
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+  - 督邮
+prerequisites:
+  event_confirmed:
+    event_id: 张飞怒鞭督邮
+narrative_conditions: 张飞于县前鞭打督邮，刘备闻喧闹赶来。
+public_info:
+  - 刘备喝止张飞，取印绶挂于督邮之颈，责其害民而饶其命。
+  - 刘备弃官，与关张往代州投刘恢。
+  - 督邮归告定州太守，太守申文省府，差人捕捉。
+secret_info:
+  - 刘备饶督邮一命，是不愿以私忿杀朝廷命官。
+  - 刘恢留匿三人，是看刘备汉室宗亲身份。
+default_branch: 挂印饶命
+branches:
+  - branch_id: 挂印饶命
+    branch_conditions: 玄德止张飞，取印绶挂督邮之颈，饶其性命。
+    branch_outcomes: 玄德弃官，三人往代州投刘恢。
+    changes:
+      - path: character.刘备.职位.汉廷
+        op: remove
+      - path: character.刘备.equipment.印绶
+        op: remove
+      - path: character.刘备.location
+        op: set
+        value: 代州
+      - path: character.关羽.location
+        op: set
+        value: 代州
+      - path: character.张飞.location
+        op: set
+        value: 代州

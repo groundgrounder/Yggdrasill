@@ -1,0 +1,26 @@
+event_id: 私造黄旗约期
+summary: 一面私造黄旗，约期举事；一面使弟子唐周持书报封胥（亦作封谞）。
+main_type: 天下
+tags:
+  - 密谋
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年02月06日
+  latest: 中平001年02月06日
+location:
+  - 巨鹿郡
+confirmation_policy: auto
+core_participants:
+  - 张角
+prerequisites:
+  event_confirmed:
+    event_id: 三张决意取天下
+    branch_id: 乘势取天下
+secret_info:
+  - 私造黄旗与约期举事皆暗中行事，外间未泄。
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 决意既定，举事有期。
+    branch_outcomes: 黄旗私造，约期已立。

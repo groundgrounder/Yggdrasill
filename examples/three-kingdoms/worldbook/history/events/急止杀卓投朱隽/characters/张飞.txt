@@ -1,0 +1,22 @@
+event_id: 急止杀卓投朱隽
+character_group_id: 张飞
+character_summary: 怒董卓无礼，欲提刀杀之，被二兄止住，随同投朱隽。
+character_role:
+  - 怒而欲杀者
+  - 从兄行者
+knowledge:
+  - 知董卓轻慢，自感受辱。
+  - 知二兄不肯相离，故以自投别处相激。
+subjective_memory:
+  - 记董卓军前无礼之态。
+trigger_dialogue:
+  - situation: 被董卓轻慢之后
+    lines:
+      - 若不杀这厮，反要在他部下听令，其实不甘！二兄要便住在此，我自投别处去也！
+    purpose: 发泄不甘，逼二兄表态。
+    emotion: 怒气冲冲。
+  - situation: 二兄劝同投别处
+    lines:
+      - 若如此，稍解吾恨。
+    purpose: 应允同行。
+    emotion: 余怒未消。

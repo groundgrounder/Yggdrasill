@@ -1,0 +1,9 @@
+display_name: 邹靖
+pack: 第一回群像
+category: 汉廷将帅
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 幽州府（未名）
+profiles:
+  - profile_id: 邹靖·听调州府期
+    default: true

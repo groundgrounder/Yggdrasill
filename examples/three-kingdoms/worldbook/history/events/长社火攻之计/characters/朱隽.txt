@@ -1,0 +1,10 @@
+event_id: 长社火攻之计
+character_group_id: 朱隽
+character_summary: 与皇甫嵩同计火攻，束草暗伏。
+character_role:
+  - 同谋之将
+trigger_dialogue:
+  - situation: 见贼依草结营，与同列计议破敌之策。
+    lines:
+      - 贼依草结营，当用火攻之。
+    purpose: 计议火攻。

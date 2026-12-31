@@ -1,0 +1,17 @@
+event_id: 张飞怒鞭督邮
+character_group_id: 张飞
+character_summary: 闻老人哭诉，迳入馆驿揪出督邮，缚于马桩痛打。
+character_role:
+  - 怒鞭者
+  - 缚人者
+knowledge:
+  - 知督邮逼吏害刘备，怒不可遏。
+  - 知此举会连累刘备，仍不肯忍。
+subjective_memory:
+  - 记老人门前痛哭之状。
+trigger_dialogue:
+  - situation: 揪住督邮
+    lines:
+      - 害民贼！认得我么？
+    purpose: 先声夺人。
+    emotion: 暴怒。

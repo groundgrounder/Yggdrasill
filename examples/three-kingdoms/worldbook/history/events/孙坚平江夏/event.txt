@@ -1,0 +1,37 @@
+event_id: 孙坚平江夏
+summary: 孙坚至长沙，不五十日平江夏，诏封乌程侯。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年08月10日
+  latest: 中平001年08月10日
+location:
+  - 江夏竟陵
+confirmation_policy: auto
+core_participants:
+  - 孙坚
+prerequisites:
+  event_confirmed:
+    event_id: 假诏封孙坚
+narrative_conditions: 孙坚受长沙太守之命，引兵讨区星。
+public_info:
+  - 孙坚至长沙，不五十日即平江夏。
+  - 诏封孙坚为乌程侯。
+secret_info:
+  - 平乱之速使朝廷不得不酬其功。
+  - 孙坚自此兼有长沙兵柄。
+default_branch: 平贼
+branches:
+  - branch_id: 平贼
+    branch_conditions: 孙坚讨区星，不五十日而平。
+    branch_outcomes: 江夏平，孙坚封乌程侯。
+    changes:
+      - path: character.孙坚.身份
+        op: add
+        value: 乌程侯
+      - path: character.孙坚.location
+        op: set
+        value: 江夏竟陵

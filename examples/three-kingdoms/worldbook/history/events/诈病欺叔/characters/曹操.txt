@@ -1,0 +1,13 @@
+event_id: 诈病欺叔
+character_group_id: 曹操
+character_summary: 诈倒于地作中风之状，自辩无病，令叔父之言不复见信。
+character_role:
+  - 诈病之少年
+  - 机变首证者
+subjective_memory:
+  - 叔父惊告父之前，见己诈倒于地作中风之状；父急视之，见己故无恙，问曰「叔言汝中风，今已愈乎？」
+trigger_dialogue:
+  - situation: 父视其病，问叔父所言之真假。
+    lines:
+      - 儿自来无此病；因失爱于叔父，故见罔耳。
+    purpose: 自辩无病，归因失爱见罔。

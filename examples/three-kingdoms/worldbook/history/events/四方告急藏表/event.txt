@@ -1,0 +1,32 @@
+event_id: 四方告急藏表
+summary: 朝政愈坏，长沙贼区星作乱，渔阳张举称天子、张纯称大将军；四方告急表章雪片而至，十常侍皆藏匿不奏。
+main_type: 天下
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年07月10日
+  latest: 中平001年07月10日
+location:
+  - 洛阳
+  - 长沙
+  - 渔阳
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  event_confirmed:
+    event_id: 十常侍索贿罢将
+narrative_conditions: 十常侍既罢功臣，四方告急文书相继入京。
+public_info:
+  - 长沙贼区星作乱；渔阳张举称天子、张纯称大将军。
+  - 四方告急表章雪片而至。
+  - 十常侍皆藏匿不奏，朝廷不闻地方之乱。
+secret_info:
+  - 十常侍匿表是恐帝知乱而起用功臣。
+  - 地方之乱因无朝命，久不得平。
+default_branch: 藏表
+branches:
+  - branch_id: 藏表
+    branch_conditions: 四方告急，十常侍匿表不奏。
+    branch_outcomes: 朝廷不闻地方之乱。

@@ -1,0 +1,5 @@
+event_id: 贼犯涿郡
+character_group_id: 刘备
+character_summary: 奉令统兵五百欣然迎敌。
+character_role:
+  - 受命破贼者

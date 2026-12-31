@@ -1,0 +1,11 @@
+event_id: 张宝妖法败玄德
+character_group_id: 关羽
+character_summary: 随兄出阵，见妖法而退。
+character_role:
+  - 随军者
+  - 退保者
+knowledge:
+  - 知妖法一起，阵脚已乱，不可硬撑。
+  - 知退回本寨方能重整。
+subjective_memory:
+  - 记黑气中似有无限人马。

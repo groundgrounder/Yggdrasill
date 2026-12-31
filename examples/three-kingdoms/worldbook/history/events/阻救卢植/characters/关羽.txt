@@ -1,0 +1,5 @@
+event_id: 阻救卢植
+character_group_id: 关羽
+character_summary: 与玄德张飞同遇槛车于半路，在旁观之。
+character_role:
+  - 同遇槛车之将

@@ -1,0 +1,11 @@
+event_id: 张让贿何苗
+character_group_id: 段圭
+character_summary: 与张让同贿何苗母子。
+character_role:
+  - 行贿者
+  - 中常侍
+knowledge:
+  - 知董太后既迁，十常侍在宫中失一靠山。
+  - 知何苗母子可在何太后前代为遮蔽。
+subjective_memory:
+  - 记张让分派金珠之状。

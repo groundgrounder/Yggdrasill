@@ -1,0 +1,6 @@
+event_id: 斩程远志
+character_group_id: 关羽
+character_summary: 舞动大刀纵马飞迎，刀起处挥程远志为两段。
+character_role:
+  - 斩将之人
+  - 首功之得者

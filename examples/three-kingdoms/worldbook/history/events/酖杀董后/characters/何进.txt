@@ -1,0 +1,11 @@
+event_id: 酖杀董后
+character_group_id: 何进
+character_summary: 暗使人酖杀董后，托病不出。
+character_role:
+  - 主使者
+  - 大将军
+knowledge:
+  - 知董太后在河间仍有复位之望。
+  - 知此事须密，不可露于外。
+subjective_memory:
+  - 记举柩回京、葬于文陵之状。

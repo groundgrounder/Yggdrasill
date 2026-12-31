@@ -1,0 +1,11 @@
+event_id: 董卓上表进京
+character_group_id: 李儒
+character_summary: 为董卓草表，以除宦为名。
+character_role:
+  - 草表者
+  - 谋士
+knowledge:
+  - 知表文须以除宦官为名，方能塞朝臣之口。
+  - 知朝臣见表面上不敢拒，心里必疑。
+subjective_memory:
+  - 记草表时斟酌字句之状。

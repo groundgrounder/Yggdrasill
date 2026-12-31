@@ -1,0 +1,11 @@
+event_id: 闵贡追贼
+character_group_id: 段圭
+character_summary: 弃帝而走，独身逃去。
+character_role:
+  - 弃帝者
+  - 中常侍
+knowledge:
+  - 知张让投河，自己若留必死。
+  - 知帝与陈留王藏于草中，弃之可轻身脱走。
+subjective_memory:
+  - 记张让投河之状。

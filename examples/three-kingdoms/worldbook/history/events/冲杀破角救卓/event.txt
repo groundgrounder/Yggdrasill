@@ -1,0 +1,34 @@
+event_id: 冲杀破角救卓
+summary: 玄德望旗知敌帅为张角，三人飞马引军而出；张角正杀败董卓乘势赶来，忽遇三人冲杀，角军大乱，败走五十余里。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年05月15日
+  latest: 中平001年05月15日
+location:
+  - 山后高冈（未名）
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+  - 张角
+  - 董卓
+prerequisites:
+  event_confirmed:
+    event_id: 高冈望败
+default_branch: 冲杀
+branches:
+  - branch_id: 冲杀
+    branch_conditions: 高冈望旗，判断敌帅而速战。
+    branch_outcomes: 张角军溃，董卓得救。
+    changes:
+      - path: character.董卓.职位.汉廷
+        op: set
+        value: 中郎将（代将广宗之兵）
+      - path: character.董卓.location
+        op: set
+        value: 山后高冈（未名）

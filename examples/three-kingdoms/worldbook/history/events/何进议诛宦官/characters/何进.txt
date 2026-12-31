@@ -1,0 +1,17 @@
+event_id: 何进议诛宦官
+character_group_id: 何进
+character_summary: 得潘隐密报，归宅召大臣议尽诛宦官；叱曹操为小辈。
+character_role:
+  - 主议者
+  - 大将军
+knowledge:
+  - 知蹇硕欲谋杀己，怒不可遏。
+  - 知朝臣多附己意，唯曹操敢逆其议。
+subjective_memory:
+  - 记潘隐宫门密报之语。
+trigger_dialogue:
+  - situation: 曹操谏不宜尽诛宦官
+    lines:
+      - 汝小辈安知朝廷大事！
+    purpose: 叱退异议。
+    emotion: 怒斥。

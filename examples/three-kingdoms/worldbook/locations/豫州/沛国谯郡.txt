@@ -1,0 +1,9 @@
+id: 沛国谯郡
+类型: 州郡
+概况: 曹操籍贯之郡。
+coords:
+  - 330里
+  - -60里
+channels:
+  - target: 顿丘
+    terrain: 官道

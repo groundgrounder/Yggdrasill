@@ -1,0 +1,6 @@
+event_id: 山中授天书
+character_group_id: 张角
+character_summary: 采药入山，遇仙者授书受诫。
+character_role:
+  - 受书之人
+  - 采药者

@@ -1,0 +1,6 @@
+event_id: 斩程远志
+character_group_id: 程远志
+character_summary: 见折邓茂拍马舞刀直取张飞，措手不及被斩。
+character_role:
+  - 复仇之将
+  - 阵亡之将

@@ -1,0 +1,5 @@
+event_id: 投效认侄
+character_group_id: 邹靖
+character_summary: 引三人见太守。
+character_role:
+  - 引见之人

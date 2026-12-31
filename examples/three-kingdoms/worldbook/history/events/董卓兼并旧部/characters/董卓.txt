@@ -1,0 +1,17 @@
+event_id: 董卓兼并旧部
+character_group_id: 董卓
+character_summary: 兼并何进旧部，与李儒私议废立。
+character_role:
+  - 兼并者
+  - 西凉军主
+knowledge:
+  - 知京中兵权已尽归己手。
+  - 知废立只须择时行之。
+subjective_memory:
+  - 记招诱何进旧部之状。
+trigger_dialogue:
+  - situation: 与李儒私议
+    lines:
+      - 吾欲废帝立陈留王，何如？
+    purpose: 问废立之可否。
+    emotion: 试探。

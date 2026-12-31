@@ -1,0 +1,17 @@
+event_id: 卢植救何太后
+character_group_id: 卢植
+character_summary: 擐甲持戈立阁下，喝退劫太后的段圭。
+character_role:
+  - 救驾者
+  - 尚书
+knowledge:
+  - 知段圭拥逼太后，是要挟之而走。
+  - 知自己已弃官，仍当护太后。
+subjective_memory:
+  - 记太后从窗中跳出之状。
+trigger_dialogue:
+  - situation: 见段圭拥逼何太后
+    lines:
+      - 段圭逆贼，安敢劫太后！
+    purpose: 喝退段圭。
+    emotion: 大呼。

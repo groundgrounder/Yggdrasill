@@ -1,0 +1,11 @@
+event_id: 十常侍索贿罢将
+character_group_id: 皇甫嵩
+character_summary: 不肯向十常侍行贿，被奏罢官。
+character_role:
+  - 拒贿者
+  - 罢官者
+knowledge:
+  - 知赵忠、张让差人是借功赏索贿。
+  - 知拒不输金必遭奏罢。
+subjective_memory:
+  - 记差人索金帛之状。

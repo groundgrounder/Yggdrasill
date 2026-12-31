@@ -1,0 +1,11 @@
+event_id: 董卓入京专权
+character_group_id: 何太后
+character_summary: 在宫中目睹董卓出入无忌。
+character_role:
+  - 太后
+  - 被制者
+knowledge:
+  - 知董卓兵势在城外，自己已不能主政。
+  - 知何进既死，何氏门户已失倚仗。
+subjective_memory:
+  - 记董卓带甲入宫之状。

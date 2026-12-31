@@ -1,0 +1,8 @@
+display_name: 南华老仙
+pack: 第一回群像
+category: 世外奇人
+enabled_by_default: true
+init_mode: on_appearance
+profiles:
+  - profile_id: 南华老仙·授书期
+    default: true

@@ -1,0 +1,62 @@
+event_id: 宫变屠宦
+summary: 袁绍在宫门外大叫，张让等掷出何进首级，宣谕赦免胁从；袁绍厉声呼战，吴匡于青琐门外放火，袁术引兵突入，见阉官不谕大小尽皆杀之；袁绍、曹操斩关入内，赵忠、程旷、夏恽、郭胜被赶至翠花楼前剁为肉泥；张让、段圭、曹节、侯览劫何太后及少帝、陈留王从后道走北宫；袁绍尽诛十常侍家属；曹操救灭宫中火，请何太后权摄大事，遣兵追袭张让等，寻觅少帝。
+main_type: 天下
+tags:
+  - 军旅
+  - 朝政
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平006年06月08日
+  latest: 中平006年06月08日
+location:
+  - 青琐门
+  - 翠花楼
+  - 北宫
+confirmation_policy: auto
+core_participants:
+  - 袁绍
+  - 袁术
+  - 曹操
+  - 张让
+  - 段圭
+  - 何太后
+  - 少帝刘辩
+  - 陈留王刘协
+prerequisites:
+  event_confirmed:
+    event_id: 何进入宫遇害
+narrative_conditions: 何进既死，宫门外兵将闻变。
+public_info:
+  - 袁绍在宫门外大叫，张让等掷出何进首级，宣谕赦免胁从。
+  - 袁绍厉声呼战，吴匡于青琐门外放火，袁术引兵突入，见阉官尽皆杀之。
+  - 袁绍、曹操斩关入内，赵忠、程旷、夏恽、郭胜被剁为肉泥。
+  - 张让、段圭、曹节、侯览劫何太后及少帝、陈留王从后道走北宫。
+  - 袁绍尽诛十常侍家属；曹操救灭宫中火，请何太后权摄大事，遣兵追袭张让等。
+secret_info:
+  - 宫中火起，屠戮不分大小，多有误杀。
+  - 曹操先救火定序，是要在乱中抢得拥立之功。
+default_branch: 屠宦
+branches:
+  - branch_id: 屠宦
+    branch_conditions: 袁绍等引兵入宫，尽诛阉官。
+    branch_outcomes: 十常侍主力覆灭，少帝与陈留王被劫走北宫。
+    changes:
+      - path: character.袁绍.职位.汉廷
+        op: set
+        value: 中军校尉
+      - path: character.何太后.location
+        op: set
+        value: 北宫
+      - path: character.少帝刘辩.location
+        op: set
+        value: 北宫
+      - path: character.陈留王刘协.location
+        op: set
+        value: 北宫
+      - path: character.张让.location
+        op: set
+        value: 北宫
+      - path: character.段圭.location
+        op: set
+        value: 北宫

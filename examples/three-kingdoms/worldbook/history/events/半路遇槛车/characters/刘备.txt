@@ -1,0 +1,5 @@
+event_id: 半路遇槛车
+character_group_id: 刘备
+character_summary: 见槛车大惊滚鞍下马问故。
+character_role:
+  - 问故之门生

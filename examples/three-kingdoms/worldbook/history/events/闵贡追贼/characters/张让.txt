@@ -1,0 +1,11 @@
+event_id: 闵贡追贼
+character_group_id: 张让
+character_summary: 见追兵至，投河而死。
+character_role:
+  - 投河者
+  - 中常侍
+knowledge:
+  - 知追兵已至，难以脱身。
+  - 知若被擒必受辱，宁投河自尽。
+subjective_memory:
+  - 记三更喊声大举之状。

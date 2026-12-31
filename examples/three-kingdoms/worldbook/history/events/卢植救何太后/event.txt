@@ -1,0 +1,37 @@
+event_id: 卢植救何太后
+summary: 卢植弃官未去，值宫中事变，擐甲持戈立于阁下；段圭拥逼何太后，卢植大呼喝退段圭，何太后从窗中跳出，得免。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月08日
+  latest: 中平006年06月08日
+location:
+  - 北宫
+confirmation_policy: auto
+core_participants:
+  - 卢植
+  - 何太后
+  - 段圭
+prerequisites:
+  event_confirmed:
+    event_id: 宫变屠宦
+narrative_conditions: 宫中大乱，段圭拥逼何太后过阁下。
+public_info:
+  - 卢植弃官未去，见宫中事变，擐甲持戈立于阁下。
+  - 段圭拥逼何太后过来，卢植大呼喝退段圭。
+  - 何太后从窗中跳出，卢植急救得免。
+secret_info:
+  - 卢植已弃官，仍留宫中护驾，是不忍坐视。
+  - 段圭被喝退，是怕卢植海内人望，不敢加害。
+default_branch: 救太后
+branches:
+  - branch_id: 救太后
+    branch_conditions: 卢植擐甲立阁下，喝退段圭，救免何太后。
+    branch_outcomes: 何太后跳窗得免。
+    changes:
+      - path: character.何太后.location
+        op: set
+        value: 洛阳

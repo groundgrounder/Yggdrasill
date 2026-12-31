@@ -1,0 +1,47 @@
+event_id: 省中强废立
+summary: 李儒劝董卓早定废立；董卓于省中设宴，令吕布将甲士千余侍卫，太傅袁隗与百官皆到；董卓拔剑宣言废帝为弘农王、立陈留王，有不从者斩；袁绍挺身斥其废嫡立庶，二人筵上拔剑对敌，局至回末未决。
+main_type: 天下
+tags:
+  - 朝政
+  - 悬置
+outcomes:
+  - 剧情条件变化
+trigger_time:
+  earliest: 中平006年06月17日
+  latest: 中平006年06月17日
+location:
+  - 省中
+confirmation_policy: auto
+core_participants:
+  - 董卓
+  - 袁绍
+  - 李儒
+  - 吕布
+prerequisites:
+  event_confirmed:
+    event_id: 吕布弑丁原
+narrative_conditions: 吕布既归董卓，李儒劝其早定废立，董卓于省中设宴。
+public_info:
+  - 董卓于省中设宴，令吕布将甲士千余侍卫左右。
+  - 太傅袁隗与百官皆到，酒行数巡。
+  - 董卓拔剑宣言废帝为弘农王、立陈留王为帝，有不从者斩。
+  - 袁绍挺身斥其废嫡立庶，二人筵上拔剑对敌。
+secret_info:
+  - 董卓挟吕布甲士之威，故敢在省中强废立。
+  - 袁绍拔剑，是知今日退让则名分尽失。
+default_branch: 拔剑对峙
+branches:
+  - branch_id: 拔剑对峙
+    branch_conditions: 袁绍拔剑对敌，二人相持于筵上。
+    branch_outcomes: 筵上剑拔弩张，胜负未分，局至回末悬置。
+    changes:
+      - path: world.plot_flags.省中之局
+        op: set
+        value: 拔剑对峙
+  - branch_id: 筵上血斗
+    branch_conditions: 席间有人动手，筵上顿成血斗。
+    branch_outcomes: 袁绍与董卓当场拼杀，局至回末仍未收束。
+    changes:
+      - path: world.plot_flags.省中之局
+        op: set
+        value: 筵上血斗

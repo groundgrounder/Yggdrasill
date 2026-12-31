@@ -1,0 +1,22 @@
+event_id: 张钧直谏
+character_group_id: 张让
+character_summary: 闻张钧直谏，与同党反奏其欺主。
+character_role:
+  - 反奏者
+  - 宦官之首
+knowledge:
+  - 知张钧所谏直指十常侍。
+  - 知帝不肯尽信朝臣，可借帝怒逐之。
+subjective_memory:
+  - 记张钧入朝陈辞之状。
+trigger_dialogue:
+  - situation: 张钧于帝前请斩十常侍
+    lines:
+      - 张钧欺主。
+    purpose: 反诬张钧以激帝怒。
+    emotion: 急而含怒。
+  - situation: 退朝后与同党议功臣怨望
+    lines:
+      - 此必破黄巾有功者，不得除授，故生怨言。权且教省家铨注微名，待后却再理会未晚。
+    purpose: 议以微官塞功臣之口。
+    emotion: 阴柔而笃定。

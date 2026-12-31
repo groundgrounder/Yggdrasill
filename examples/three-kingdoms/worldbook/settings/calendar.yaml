@@ -1,0 +1,5 @@
+prefix: 中平
+year_digits: 3
+months: 12
+days_per_month: 30
+format: cjk

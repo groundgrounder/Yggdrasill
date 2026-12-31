@@ -1,0 +1,5 @@
+event_id: 卢植遣助颍川
+character_group_id: 刘备
+character_summary: 领命引军星夜投颍川。
+character_role:
+  - 奉遣之将

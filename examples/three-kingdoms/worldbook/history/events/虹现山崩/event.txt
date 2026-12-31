@@ -1,0 +1,20 @@
+event_id: 虹现山崩
+summary: 光和元年秋七月，有虹现于玉堂，五原山岸尽皆崩裂，种种不祥非止一端。
+main_type: 天下
+tags:
+  - 灾异
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月03日
+  latest: 中平000年01月03日
+location:
+  - 玉堂
+  - 五原
+confirmation_policy: auto
+core_participants: []
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 虹现而山岸崩。
+    branch_outcomes: 玉堂虹现，五原山岸尽裂。

@@ -1,0 +1,6 @@
+event_id: 斩程远志
+character_group_id: 张飞
+character_summary: 被程远志直取，引出斩将之机。
+character_role:
+  - 被取之将
+  - 引战机者

@@ -1,0 +1,11 @@
+id: 董卓军寨（未名）
+类型: 军营
+概况: 北境前线的汉军营寨。
+coords:
+  - -140里
+  - 30里
+channels:
+  - target: 洛阳
+    terrain: 官道
+  - target: 渑池
+    terrain: 官道

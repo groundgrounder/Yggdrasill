@@ -1,0 +1,5 @@
+event_id: 梁宝溃走
+character_group_id: 张宝
+character_summary: 同引败军夺路而走。
+character_role:
+  - 溃走之帅

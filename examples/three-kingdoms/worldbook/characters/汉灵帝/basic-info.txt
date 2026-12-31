@@ -1,0 +1,9 @@
+name: 汉灵帝
+gender: 男
+species: 汉人
+origin: 汉室皇帝，解渎亭侯之子，入继大统。
+appearance:
+  build: 天子身形。
+abilities:
+  traits: []
+  skill_notes: []

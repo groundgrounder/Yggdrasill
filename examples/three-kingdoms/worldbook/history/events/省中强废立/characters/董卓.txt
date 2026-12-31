@@ -1,0 +1,22 @@
+event_id: 省中强废立
+character_group_id: 董卓
+character_summary: 于省中设宴，拔剑宣言废帝立陈留王。
+character_role:
+  - 主议者
+  - 西凉军主
+knowledge:
+  - 知吕布甲士千余在侧，百官不敢不从。
+  - 知袁绍可能当筵反对。
+subjective_memory:
+  - 记百官惶怖莫敢对之状。
+trigger_dialogue:
+  - situation: 酒行数巡，拔剑宣言
+    lines:
+      - 今上暗弱，不可以奉宗庙；吾将依伊尹、霍光故事，废帝为弘农王，立陈留王为帝。有不从者斩！
+    purpose: 强定废立。
+    emotion: 厉声。
+  - situation: 袁绍挺身反对
+    lines:
+      - 天下事在我！我今为之，谁敢不从？汝视我之剑不利否？
+    purpose: 以剑势压之。
+    emotion: 怒。

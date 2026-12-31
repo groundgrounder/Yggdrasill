@@ -1,0 +1,39 @@
+event_id: 秘丧矫诏
+summary: 灵帝崩，蹇硕与十常侍秘不发丧，矫诏宣何进入宫，欲立皇子协。
+main_type: 天下
+tags:
+  - 密谋
+  - 朝政
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平006年04月03日
+  latest: 中平006年04月03日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 汉灵帝
+  - 何进
+prerequisites:
+  event_confirmed:
+    event_id: 灵帝病笃
+narrative_conditions: 灵帝崩于宫中，蹇硕与十常侍闭宫秘议。
+public_info:
+  - 灵帝崩。
+  - 蹇硕与十常侍秘不发丧，矫诏宣何进入宫。
+  - 何进得潘隐之报，未入宫。
+secret_info:
+  - 秘丧矫诏是要先立皇子协，再除何进。
+  - 宫中诏书已出，外廷尚不知帝崩。
+default_branch: 秘丧
+branches:
+  - branch_id: 秘丧
+    branch_conditions: 帝崩，蹇硕等秘不发丧，矫诏宣进。
+    branch_outcomes: 何进未入宫，储位之谋暗行。
+    changes:
+      - path: character.汉灵帝.身份
+        op: add
+        value: 已崩
+      - path: character.汉灵帝.职位.汉廷
+        op: remove

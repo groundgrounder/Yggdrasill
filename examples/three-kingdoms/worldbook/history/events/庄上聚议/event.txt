@@ -1,0 +1,25 @@
+event_id: 庄上聚议
+summary: 同到张飞庄上，共议大事。
+main_type: 结交
+tags:
+  - 结义
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年04月02日
+  latest: 中平001年04月02日
+location:
+  - 张飞庄
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 村店遇关羽
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 三人既合，同至庄上。
+    branch_outcomes: 共议大事之局既开。

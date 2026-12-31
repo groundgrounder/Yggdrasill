@@ -1,0 +1,12 @@
+event_id: 张飞怒欲杀卓
+character_group_id: 张飞
+character_summary: 救卓反遭轻慢，大怒声言欲杀，便要提刀入帐。
+character_role:
+  - 怒而欲杀者
+  - 提刀之人
+trigger_dialogue:
+  - situation: 救卓反遭轻慢，怒不可按。
+    lines:
+      - 我等亲赴血战，救了这厮，他却如此无礼！若不杀他，难消我气！
+    purpose: 怒声欲杀。
+    emotion: 大怒。

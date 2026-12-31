@@ -1,0 +1,22 @@
+event_id: 陈留王叱董卓
+character_group_id: 董卓
+character_summary: 自报西凉刺史，被陈留王三问叱下马，拜于道左。
+character_role:
+  - 被叱者
+  - 西凉刺史
+knowledge:
+  - 知车驾在道，正是挟天子之机。
+  - 不知陈留王如此年幼而应对有度。
+subjective_memory:
+  - 记陈留王三问之语。
+trigger_dialogue:
+  - situation: 被问来者何人
+    lines:
+      - 西凉刺史董卓也。
+    purpose: 自报身份。
+    emotion: 厉声。
+  - situation: 被问来保驾还是劫驾
+    lines:
+      - 特来保驾。
+    purpose: 以保驾为辞。
+    emotion: 收敛。

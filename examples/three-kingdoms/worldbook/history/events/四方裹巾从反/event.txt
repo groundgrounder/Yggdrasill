@@ -1,0 +1,25 @@
+event_id: 四方裹巾从反
+summary: 四方百姓裹黄巾从张角反者四五十万；贼势浩大，官军望风而靡。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 剧情条件变化
+trigger_time:
+  earliest: 中平001年03月02日
+  latest: 中平001年03月02日
+confirmation_policy: auto
+core_participants:
+  - 张角
+prerequisites:
+  event_confirmed:
+    event_id: 星夜举兵
+default_branch: 从反
+branches:
+  - branch_id: 从反
+    branch_conditions: 举兵之号既立，四方响应。
+    branch_outcomes: 天下性叛乱规模成立。
+    changes:
+      - path: world.plot_flags.黄巾之势
+        op: set
+        value: 席卷州郡

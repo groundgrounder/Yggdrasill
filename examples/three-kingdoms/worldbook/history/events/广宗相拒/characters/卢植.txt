@@ -1,0 +1,5 @@
+event_id: 广宗相拒
+character_group_id: 卢植
+character_summary: 引兵五万，与贼众十五万相拒于广宗，未见胜负。
+character_role:
+  - 围贼之将

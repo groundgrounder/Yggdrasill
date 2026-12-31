@@ -1,0 +1,26 @@
+event_id: 三路夹攻
+summary: 次日玄德与邹靖引军鼓噪而进；贼众迎战，玄德引军便退，贼众乘势追赶方过山岭，玄德军中一齐鸣金，左右两军齐出，玄德麾军回身复杀，三路夹攻，贼众大溃。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月06日
+  latest: 中平001年05月06日
+location:
+  - 青州城
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+  - 邹靖
+prerequisites:
+  event_confirmed:
+    event_id: 设伏议计
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 伏兵既设，诱敌过岭。
+    branch_outcomes: 三路夹攻，贼众大溃。

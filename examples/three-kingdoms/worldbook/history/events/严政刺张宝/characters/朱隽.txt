@@ -1,0 +1,11 @@
+event_id: 严政刺张宝
+character_group_id: 朱隽
+character_summary: 受严政之降，平数郡。
+character_role:
+  - 受降者
+  - 平郡者
+knowledge:
+  - 知张宝已死，阳城余众无心再战。
+  - 知严政杀主求降，不可倚为腹心。
+subjective_memory:
+  - 记严政献首之状。

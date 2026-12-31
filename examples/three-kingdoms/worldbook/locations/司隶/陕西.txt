@@ -1,0 +1,9 @@
+id: 陕西
+类型: 州郡
+概况: 西凉与洛阳之间的州郡。
+coords:
+  - -560里
+  - -40里
+channels:
+  - target: 渑池
+    terrain: 官道

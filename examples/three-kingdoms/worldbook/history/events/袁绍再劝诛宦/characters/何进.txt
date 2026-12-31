@@ -1,0 +1,17 @@
+event_id: 袁绍再劝诛宦
+character_group_id: 何进
+character_summary: 闻袁绍之劝，仍犹豫未决。
+character_role:
+  - 犹豫者
+  - 大将军
+knowledge:
+  - 知袁绍所言有理，然太后必不允。
+  - 知十常侍已在何太后处进言。
+subjective_memory:
+  - 记袁绍引窦武故事之语。
+trigger_dialogue:
+  - situation: 袁绍劝速诛宦官
+    lines:
+      - 且容商议。
+    purpose: 暂缓其议。
+    emotion: 迟疑。

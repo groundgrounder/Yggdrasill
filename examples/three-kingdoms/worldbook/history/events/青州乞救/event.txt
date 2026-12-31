@@ -1,0 +1,30 @@
+event_id: 青州乞救
+summary: 次日接得青州太守龚景牒文，言黄巾贼围城将陷乞赐救援；刘焉与玄德商议，玄德请往救之；刘焉令邹靖将兵五千，同玄德关张投青州来。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年05月03日
+  latest: 中平001年05月03日
+location:
+  - 幽州府（未名）
+confirmation_policy: auto
+core_participants:
+  - 龚景
+  - 刘备
+  - 刘焉
+  - 邹靖
+prerequisites:
+  event_confirmed:
+    event_id: 众贼倒戈大胜
+default_branch: 请援
+branches:
+  - branch_id: 请援
+    branch_conditions: 邻郡牒文乞援，州府议遣。
+    branch_outcomes: 二役出发，青州太守之名显于牒文。
+    changes:
+      - path: character.龚景.职位.汉廷
+        op: set
+        value: 青州太守

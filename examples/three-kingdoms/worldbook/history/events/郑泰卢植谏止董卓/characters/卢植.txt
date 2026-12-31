@@ -1,0 +1,17 @@
+event_id: 郑泰卢植谏止董卓
+character_group_id: 卢植
+character_summary: 谏董卓面善心狠，宜止之勿来；不听，弃官而去。
+character_role:
+  - 谏止者
+  - 尚书
+knowledge:
+  - 知董卓面善心狠，一入禁庭必生祸患。
+  - 知何进不肯听，朝中已无可与谋。
+subjective_memory:
+  - 记董卓表文之语。
+trigger_dialogue:
+  - situation: 何进出示董卓之表
+    lines:
+      - 植素知董卓为人，面善心狠；一入禁庭，必生祸患。不如止之勿来，免致生乱。
+    purpose: 谏止董卓入京。
+    emotion: 恳切。

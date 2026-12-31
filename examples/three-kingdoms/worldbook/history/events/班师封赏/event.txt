@@ -1,0 +1,46 @@
+event_id: 班师封赏
+summary: 朱隽班师回京，诏封车骑将军、河南尹；孙坚因有人情除别郡司马。
+main_type: 人物
+tags:
+  - 朝政
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年05月25日
+  latest: 中平001年05月25日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 朱隽
+  - 孙坚
+prerequisites:
+  event_confirmed:
+    event_id: 三面破宛城
+narrative_conditions: 南阳既平，朱隽班师回京，朝廷论功行赏。
+public_info:
+  - 朱隽班师回京，诏封车骑将军、河南尹。
+  - 朱隽表奏孙坚、刘备等功。
+  - 孙坚因有人情，除别郡司马；刘备听候日久，不得除授。
+secret_info:
+  - 赏功之权已为十常侍把持，非有门路不得除授。
+  - 刘备之功被压，三人因此郁郁不乐。
+default_branch: 班师
+branches:
+  - branch_id: 班师
+    branch_conditions: 南阳既平，朱隽班师回京。
+    branch_outcomes: 朱隽、孙坚受封。
+    changes:
+      - path: character.朱隽.职位.汉廷
+        op: set
+        value: 车骑将军，领河南尹
+      - path: character.孙坚.职位.汉廷
+        op: set
+        value: 别郡司马
+      - path: character.朱隽.location
+        op: set
+        value: 洛阳
+      - path: character.孙坚.location
+        op: set
+        value: 洛阳

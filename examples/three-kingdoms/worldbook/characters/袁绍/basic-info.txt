@@ -1,0 +1,11 @@
+name: 袁绍
+gender: 男
+species: 汉人
+origin: 司徒袁逢之子，袁隗之姪，公卿之家。
+appearance:
+  build: 将门身形。
+attire:
+  - 领兵入宫时全身披挂，以便临变即战。
+abilities:
+  traits: []
+  skill_notes: []

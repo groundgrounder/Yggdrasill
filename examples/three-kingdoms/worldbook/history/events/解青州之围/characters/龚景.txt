@@ -1,0 +1,5 @@
+event_id: 解青州之围
+character_group_id: 龚景
+character_summary: 率民兵出城助战。
+character_role:
+  - 出城之守臣

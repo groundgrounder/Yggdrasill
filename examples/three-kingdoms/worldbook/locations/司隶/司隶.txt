@@ -1,0 +1,22 @@
+id: 司隶
+类型: 州郡
+概况: 京畿所辖之部，拱卫汉都洛阳与关洛要冲。
+coords:
+  - 0
+  - 0
+channels:
+  - target: 冀州
+    terrain: 官道
+  - target: 豫州
+    terrain: 官道
+  - target: 兖州
+    terrain: 官道
+  - target: 西凉
+    terrain: 山路
+basemap:
+  file: 司隶.svg
+  bounds:
+    - -675.5里
+    - -177.5里
+    - 325.5里
+    - 147.5里

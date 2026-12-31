@@ -1,0 +1,5 @@
+event_id: 阻救卢植
+character_group_id: 卢植
+character_summary: 被簇拥而去。
+character_role:
+  - 被押之囚

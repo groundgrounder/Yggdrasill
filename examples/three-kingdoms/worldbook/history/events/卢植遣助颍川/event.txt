@@ -1,0 +1,36 @@
+event_id: 卢植遣助颍川
+summary: 植谓玄德贼弟张梁张宝在颍川与皇甫嵩朱隽对垒，遣其引本部人马，并助一千官军，前去颍川打探消息约期剿捕；玄德领命，引军星夜投颍川来。
+main_type: 结交
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月09日
+  latest: 中平001年05月09日
+location:
+  - 广宗
+confirmation_policy: auto
+core_participants:
+  - 卢植
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 投卢植听调
+default_branch: 遣往
+branches:
+  - branch_id: 遣往
+    branch_conditions: 广宗相持，分兵探颍川。
+    branch_outcomes: 三人转场颍川。
+    changes:
+      - path: character.刘备.location
+        op: set
+        value: 颍川
+      - path: character.关羽.location
+        op: set
+        value: 颍川
+      - path: character.张飞.location
+        op: set
+        value: 颍川

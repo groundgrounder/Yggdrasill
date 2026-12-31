@@ -1,0 +1,11 @@
+event_id: 还宫失玉玺
+character_group_id: 陈留王刘协
+character_summary: 随兄还宫，同知玉玺失踪。
+character_role:
+  - 皇弟
+  - 知玺者
+knowledge:
+  - 知宫中经历大乱，玉玺可能已落他人之手。
+  - 知此事关系国本，不可轻言。
+subjective_memory:
+  - 记宫中检点之状。

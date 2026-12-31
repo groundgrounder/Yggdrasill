@@ -1,0 +1,17 @@
+event_id: 柩前立少帝
+character_group_id: 曹操
+character_summary: 定先正君位、后图贼之策。
+character_role:
+  - 定策者
+  - 典军校尉
+knowledge:
+  - 知秘丧矫诏是要立皇子协。
+  - 知先立太子辩，则名分在己。
+subjective_memory:
+  - 记潘隐报帝崩之状。
+trigger_dialogue:
+  - situation: 闻帝崩、蹇硕矫诏
+    lines:
+      - 今日之计，先宜正君位，然后图贼。
+    purpose: 定先立君之策。
+    emotion: 果断。

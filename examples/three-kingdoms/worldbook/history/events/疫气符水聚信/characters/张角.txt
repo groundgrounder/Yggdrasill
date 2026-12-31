@@ -1,0 +1,6 @@
+event_id: 疫气符水聚信
+character_group_id: 张角
+character_summary: 疫气流行之际散施符水，自称大贤良师。
+character_role:
+  - 施药之人
+  - 聚信之师

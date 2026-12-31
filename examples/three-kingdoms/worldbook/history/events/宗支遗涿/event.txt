@@ -1,0 +1,20 @@
+event_id: 宗支遗涿
+summary: 昔中山靖王之子刘贞，汉武时封涿鹿亭侯，后坐酌金失侯，因此遗这一支在涿县。
+main_type: 人物
+tags:
+  - 身世
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月05日
+  latest: 中平000年01月05日
+location:
+  - 涿县
+confirmation_policy: auto
+core_participants:
+  - 刘备
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 亭侯之后坐酌金失侯。
+    branch_outcomes: 宗支遗于涿县。

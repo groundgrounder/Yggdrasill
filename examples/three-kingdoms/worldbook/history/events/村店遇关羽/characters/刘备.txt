@@ -1,0 +1,8 @@
+event_id: 村店遇关羽
+character_group_id: 刘备
+character_summary: 邀大汉同坐叩其姓名，以己志告之。
+character_role:
+  - 识人之主
+  - 纳士之人
+knowledge:
+  - 其人自报姓关名羽，字长生后改云长，河东解良人；因本处势豪倚势凌人被杀，逃难江湖五六年，今来应募破贼。

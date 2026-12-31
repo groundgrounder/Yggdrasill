@@ -1,0 +1,28 @@
+event_id: 山中授天书
+summary: 张角入山采药，遇一老人碧眼童颜手执藜杖，唤角至一洞中，以天书三卷相授，告以书名太平要术，并垂诫语。
+main_type: 人物
+tags:
+  - 异兆
+outcomes:
+  - 知识变化
+trigger_time:
+  earliest: 中平000年02月02日
+  latest: 中平000年02月02日
+location:
+  - 采药山（未名）
+confirmation_policy: auto
+core_participants:
+  - 张角
+  - 南华老仙
+prerequisites:
+  event_confirmed:
+    event_id: 巨鹿三张登场
+default_branch: 授书
+branches:
+  - branch_id: 授书
+    branch_conditions: 采药入山，遇仙者授书。
+    branch_outcomes: 张角得天书三卷《太平要术》，并受诫语。
+    changes:
+      - path: character.张角.知识
+        op: add
+        value: 南华老仙于洞中授天书三卷《太平要术》，诫以代天宣化普救世人，若萌异心必获恶报

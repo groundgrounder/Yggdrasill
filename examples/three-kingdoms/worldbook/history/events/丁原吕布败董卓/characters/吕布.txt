@@ -1,0 +1,11 @@
+event_id: 丁原吕布败董卓
+character_group_id: 吕布
+character_summary: 纵马挺戟，飞杀董卓，追败三十余里。
+character_role:
+  - 冲阵者
+  - 骑将
+knowledge:
+  - 知董卓军中无人可挡己戟。
+  - 知此战要为丁原立威。
+subjective_memory:
+  - 记董卓慌走之状。

@@ -1,0 +1,37 @@
+event_id: 温明园议废立
+summary: 李儒献计：次日于温明园中召集百官，谕以废立，有不从者斩；董卓从之，大排筵会，带剑入席，厉声宣废立之议。
+main_type: 天下
+tags:
+  - 朝政
+  - 密谋
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月13日
+  latest: 中平006年06月14日
+location:
+  - 温明园
+confirmation_policy: auto
+core_participants:
+  - 董卓
+  - 李儒
+  - 丁原
+  - 吕布
+  - 卢植
+  - 王允
+prerequisites:
+  event_confirmed:
+    event_id: 董卓兼并旧部
+narrative_conditions: 董卓从李儒之计，于温明园大排筵会，遍请公卿。
+public_info:
+  - 董卓于温明园召集百官，大排筵会。
+  - 董卓待百官到齐，带剑入席，酒行数巡，厉声宣废立之议。
+  - 百官皆惧董卓，无人敢先应。
+secret_info:
+  - 筵会名为宴饮，实为逼百官表态。
+  - 董卓已伏甲士，有不从者即斩。
+default_branch: 议废立
+branches:
+  - branch_id: 议废立
+    branch_conditions: 董卓于温明园大宴百官，带剑宣废立。
+    branch_outcomes: 百官赴宴，废立之议已出。

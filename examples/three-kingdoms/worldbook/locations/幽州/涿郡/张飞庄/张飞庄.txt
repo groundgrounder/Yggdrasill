@@ -1,0 +1,9 @@
+id: 张飞庄
+类型: 庄园
+概况: 涿郡中的庄院，庄后有桃园。
+coords:
+  - 8里
+  - -6里
+channels:
+  - target: 桃园
+    terrain: 官道

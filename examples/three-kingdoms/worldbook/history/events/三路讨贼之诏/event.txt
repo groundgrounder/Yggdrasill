@@ -1,0 +1,45 @@
+event_id: 三路讨贼之诏
+summary: 何进奏帝火速降诏，令各处备御讨贼立功；一面遣中郎将卢植、皇甫嵩、朱隽，各引精兵，分三路讨之。
+main_type: 天下
+tags:
+  - 朝政
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年03月03日
+  latest: 中平001年03月03日
+location:
+  - 帝都（未名）
+confirmation_policy: auto
+core_participants:
+  - 卢植
+  - 皇甫嵩
+  - 朱隽
+prerequisites:
+  event_confirmed:
+    event_id: 四方裹巾从反
+default_branch: 分路
+branches:
+  - branch_id: 分路
+    branch_conditions: 贼势既大，朝廷分道进讨。
+    branch_outcomes: 三路讨贼格局立起。
+    changes:
+      - path: character.卢植.职位.汉廷
+        op: set
+        value: 中郎将（广宗路讨贼）
+      - path: character.卢植.location
+        op: set
+        value: 广宗
+      - path: character.皇甫嵩.职位.汉廷
+        op: set
+        value: 中郎将（颍川路讨贼）
+      - path: character.皇甫嵩.location
+        op: set
+        value: 颍川
+      - path: character.朱隽.职位.汉廷
+        op: set
+        value: 中郎将（颍川路讨贼）
+      - path: character.朱隽.location
+        op: set
+        value: 颍川

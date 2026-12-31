@@ -1,0 +1,17 @@
+event_id: 曹操评召外兵
+character_group_id: 何进
+character_summary: 怒疑曹操怀私意。
+character_role:
+  - 怒疑者
+  - 大将军
+knowledge:
+  - 知曹操出身宦官之门，故疑其言为私。
+  - 知自己已发檄，不肯因一言改计。
+subjective_memory:
+  - 记曹操评召外兵之语。
+trigger_dialogue:
+  - situation: 曹操评召外兵必败
+    lines:
+      - 孟德亦怀私意耶？
+    purpose: 反疑其动机。
+    emotion: 怒。

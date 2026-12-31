@@ -1,0 +1,5 @@
+event_id: 玄德扑空
+character_group_id: 朱隽
+character_summary: 同受玄德之见。
+character_role:
+  - 同见之将

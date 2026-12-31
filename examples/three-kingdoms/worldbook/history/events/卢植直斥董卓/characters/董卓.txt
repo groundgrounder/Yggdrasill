@@ -1,0 +1,17 @@
+event_id: 卢植直斥董卓
+character_group_id: 董卓
+character_summary: 问百官合公道否，被卢植直斥，拔剑欲杀。
+character_role:
+  - 被斥者
+  - 西凉军主
+knowledge:
+  - 知卢植海内人望，杀之恐失众心。
+  - 知自己名分不足，故被经义所折。
+subjective_memory:
+  - 记卢植引伊霍故事之语。
+trigger_dialogue:
+  - situation: 丁原既去，问百官
+    lines:
+      - 吾所言，合公道否？
+    purpose: 逼百官表态。
+    emotion: 沉声。

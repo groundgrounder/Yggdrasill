@@ -1,0 +1,17 @@
+event_id: 柩前立少帝
+character_group_id: 何进
+character_summary: 引众臣入宫，扶立太子辩。
+character_role:
+  - 主兵者
+  - 扶立者
+knowledge:
+  - 知蹇硕秘丧矫诏，若不先立君则己危。
+  - 知众臣多观望，须以兵势定之。
+subjective_memory:
+  - 记灵帝柩前百官呼拜之状。
+trigger_dialogue:
+  - situation: 曹操定策后问谁敢讨贼
+    lines:
+      - 谁敢与吾正君讨贼？
+    purpose: 号召众臣随己入宫。
+    emotion: 厉声。

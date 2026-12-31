@@ -1,0 +1,17 @@
+event_id: 卢植直斥董卓
+character_group_id: 卢植
+character_summary: 引伊尹、霍光故事直斥董卓，几为所杀。
+character_role:
+  - 直斥者
+  - 尚书
+knowledge:
+  - 知董卓无伊霍之才，强主废立是为篡。
+  - 知此言一出，必触其怒。
+subjective_memory:
+  - 记董卓拔剑向前之状。
+trigger_dialogue:
+  - situation: 董卓问百官合公道否
+    lines:
+      - 明公差矣：昔太甲不明，伊尹放之于桐宫。昌邑王登位方二十七日，造恶三千余条，故霍光告太庙而废之。今上虽幼，聪明仁智，并无分毫过失。公乃外郡刺史，素未参与国政，又无伊、霍之大才，何可强主废立之事？圣人云『有伊尹之志则可，无伊尹之志则篡也。』
+    purpose: 以经义名分折其废立。
+    emotion: 正色直陈。

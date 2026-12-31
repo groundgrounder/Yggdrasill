@@ -1,0 +1,9 @@
+name: 王允
+gender: 男
+species: 汉人
+origin: 汉廷朝臣。
+appearance:
+  build: 朝臣身形。
+abilities:
+  traits: []
+  skill_notes: []

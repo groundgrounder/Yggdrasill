@@ -1,0 +1,38 @@
+event_id: 郑泰卢植谏止董卓
+summary: 何进出示董卓之表；侍御史郑泰谏董卓乃豺狼，引入京城必食人；卢植亦谏董卓面善心狠，宜止之勿来；何进不听，郑泰、卢植皆弃官而去，朝臣去者大半。
+main_type: 人物
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+  - 身份变化
+trigger_time:
+  earliest: 中平006年06月07日
+  latest: 中平006年06月07日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 何进
+  - 卢植
+  - 董卓
+prerequisites:
+  event_confirmed:
+    event_id: 董卓上表进京
+narrative_conditions: 董卓表至，何进出示大臣。
+public_info:
+  - 何进得董卓之表，出示大臣。
+  - 侍御史郑泰谏董卓乃豺狼，引入京城必食人。
+  - 卢植谏董卓面善心狠，一入禁庭必生祸患。
+  - 何进不听，郑泰、卢植皆弃官而去，朝臣去者大半。
+secret_info:
+  - 何进只当董卓是可用之兵，不见其不臣之心。
+  - 郑泰、卢植弃官，是知祸将至而不愿同败。
+default_branch: 谏止
+branches:
+  - branch_id: 谏止
+    branch_conditions: 郑泰、卢植谏止董卓入京，何进不听。
+    branch_outcomes: 二臣弃官而去，朝臣去者大半。
+    changes:
+      - path: character.卢植.职位.汉廷
+        op: remove

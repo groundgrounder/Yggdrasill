@@ -1,0 +1,22 @@
+event_id: 督邮行部
+character_group_id: 刘备
+character_summary: 侍立阶下，自陈宗亲出身与战功；不肯行贿。
+character_role:
+  - 被辱者
+  - 守正者
+knowledge:
+  - 知督邮是借诏索贿，非按公论沙汰。
+  - 知自己与民秋毫无犯，无财物可送。
+subjective_memory:
+  - 记督邮坐马上以鞭指答之状。
+trigger_dialogue:
+  - situation: 督邮问出身
+    lines:
+      - 备乃中山靖王之后；自涿郡剿戮黄巾，大小三十余战，颇有微功，因得除今职。
+    purpose: 自陈出身战功，据理作答。
+    emotion: 恭而不卑。
+  - situation: 县吏劝送贿赂
+    lines:
+      - 我与民秋毫无犯，那得财物与他？
+    purpose: 表明不肯行贿。
+    emotion: 坦然。

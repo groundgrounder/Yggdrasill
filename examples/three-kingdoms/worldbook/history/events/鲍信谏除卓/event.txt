@@ -1,0 +1,34 @@
+event_id: 鲍信谏除卓
+summary: 鲍信见董卓横行，先后见袁绍、王允，言董卓必有异心，可速除之；袁绍以朝廷新定、未可轻动相答，王允答且容商议；鲍信自引本部军兵投泰山去了。
+main_type: 人物
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月11日
+  latest: 中平006年06月11日
+location:
+  - 洛阳
+  - 泰山
+confirmation_policy: auto
+core_participants:
+  - 袁绍
+  - 王允
+prerequisites:
+  event_confirmed:
+    event_id: 董卓入京专权
+narrative_conditions: 董卓横行街市，鲍信私见袁绍、王允。
+public_info:
+  - 鲍信见董卓横行，言其必有异心，可速除之。
+  - 袁绍以朝廷新定、未可轻动相答。
+  - 王允答且容商议。
+  - 鲍信自引本部军兵投泰山去了。
+secret_info:
+  - 袁绍、王允都知董卓难制，却不愿先出头。
+  - 鲍信离京，是看出朝中无人敢动手。
+default_branch: 谏除
+branches:
+  - branch_id: 谏除
+    branch_conditions: 鲍信劝袁绍、王允速除董卓，皆未听，遂投泰山。
+    branch_outcomes: 董卓未除，鲍信离京。

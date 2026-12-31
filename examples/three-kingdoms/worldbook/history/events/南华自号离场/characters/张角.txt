@@ -1,0 +1,5 @@
+event_id: 南华自号离场
+character_group_id: 张角
+character_summary: 拜问授书者姓名，闻其自报号，见其化阵清风而去。
+character_role:
+  - 受书之人

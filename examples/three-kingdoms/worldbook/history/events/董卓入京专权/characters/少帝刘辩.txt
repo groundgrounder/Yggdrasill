@@ -1,0 +1,11 @@
+event_id: 董卓入京专权
+character_group_id: 少帝刘辩
+character_summary: 在宫中目睹董卓出入无忌。
+character_role:
+  - 被制之帝
+  - 皇帝
+knowledge:
+  - 知董卓兵势在城外，自己不能制。
+  - 知朝政渐不由己。
+subjective_memory:
+  - 记董卓带甲入宫之状。

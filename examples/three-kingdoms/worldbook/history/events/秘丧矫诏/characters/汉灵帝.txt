@@ -1,0 +1,5 @@
+event_id: 秘丧矫诏
+character_group_id: 汉灵帝
+character_summary: 已崩，秘不发丧。
+character_role:
+  - 已崩之帝

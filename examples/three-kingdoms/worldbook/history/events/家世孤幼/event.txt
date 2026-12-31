@@ -1,0 +1,20 @@
+event_id: 家世孤幼
+summary: 玄德祖刘雄、父刘弘；弘曾举孝廉亦尝作吏，早丧；玄德孤幼，事母至孝，家贫，贩屦织席为业，家住本县楼桑村。
+main_type: 人物
+tags:
+  - 身世
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月06日
+  latest: 中平000年01月06日
+location:
+  - 楼桑村
+confirmation_policy: auto
+core_participants:
+  - 刘备
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 父早丧而家贫。
+    branch_outcomes: 玄德孤幼事母，贩屦织席为业。

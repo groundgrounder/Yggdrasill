@@ -1,0 +1,13 @@
+id: 顿丘
+类型: 城邑
+概况: 汉境之县。
+coords:
+  - -220里
+  - -50里
+channels:
+  - target: 广宗
+    terrain: 官道
+  - target: 平原
+    terrain: 官道
+  - target: 泰山
+    terrain: 官道

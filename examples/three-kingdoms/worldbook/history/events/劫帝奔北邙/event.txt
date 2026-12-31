@@ -1,0 +1,48 @@
+event_id: 劫帝奔北邙
+summary: 张让、段圭劫少帝与陈留王从后道走北宫，连夜奔走至北邙山；何太后得卢植救免，留于宫中。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月09日
+  latest: 中平006年06月09日
+location:
+  - 北宫
+  - 北邙山
+confirmation_policy: auto
+core_participants:
+  - 张让
+  - 段圭
+  - 少帝刘辩
+  - 陈留王刘协
+prerequisites:
+  event_confirmed:
+    event_id: 宫变屠宦
+narrative_conditions: 宫变之中，张让、段圭挟帝与陈留王出宫。
+public_info:
+  - 张让、段圭、曹节、侯览劫何太后及少帝、陈留王走北宫。
+  - 张让、段圭劫少帝与陈留王连夜奔走至北邙山。
+  - 何太后得卢植救免，留于宫中。
+secret_info:
+  - 劫帝是要以天子为质，求一线生路。
+  - 帝与陈留王一路不敢高声，怕被人发觉。
+default_branch: 奔北邙
+branches:
+  - branch_id: 奔北邙
+    branch_conditions: 张让、段圭劫帝与陈留王连夜奔北邙山。
+    branch_outcomes: 帝与陈留王被劫出京，何太后留宫。
+    changes:
+      - path: character.张让.location
+        op: set
+        value: 北邙山
+      - path: character.段圭.location
+        op: set
+        value: 北邙山
+      - path: character.少帝刘辩.location
+        op: set
+        value: 北邙山
+      - path: character.陈留王刘协.location
+        op: set
+        value: 北邙山

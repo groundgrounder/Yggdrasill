@@ -1,0 +1,11 @@
+event_id: 皇甫嵩破张梁
+character_group_id: 皇甫嵩
+character_summary: 与曹操合兵曲阳，连胜七阵斩张梁，发张角棺戮尸枭首。
+character_role:
+  - 统兵者
+  - 斩将者
+knowledge:
+  - 知张角已死，张梁所统乃其余众。
+  - 知此战须速决，以绝黄巾余望。
+subjective_memory:
+  - 记连胜七阵、斩张梁于曲阳之状。

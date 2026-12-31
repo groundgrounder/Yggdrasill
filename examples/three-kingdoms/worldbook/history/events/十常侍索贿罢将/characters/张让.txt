@@ -1,0 +1,11 @@
+event_id: 十常侍索贿罢将
+character_group_id: 张让
+character_summary: 差人向破黄巾将士索金帛，不从者奏罢其职。
+character_role:
+  - 索贿者
+  - 弄权者
+knowledge:
+  - 知功臣新还，府库与赏赐皆可染指。
+  - 知帝宠方盛，奏罢一二将不难。
+subjective_memory:
+  - 记皇甫嵩、朱隽不肯输金之状。

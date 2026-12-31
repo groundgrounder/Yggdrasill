@@ -1,0 +1,11 @@
+event_id: 班师封赏
+character_group_id: 朱隽
+character_summary: 班师回京，受车骑将军、河南尹之封。
+character_role:
+  - 班师者
+  - 受封者
+knowledge:
+  - 知自己受封是南阳平贼之功。
+  - 知表奏孙坚、刘备之功，刘备独不得除授。
+subjective_memory:
+  - 记南阳十数郡皆平之状。

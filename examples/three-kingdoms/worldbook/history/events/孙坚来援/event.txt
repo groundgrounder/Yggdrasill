@@ -1,0 +1,36 @@
+event_id: 孙坚来援
+summary: 朱隽围宛城未下，退十里下寨；孙坚自吴郡起兵，聚淮泗精兵一千五百余人来援。孙坚少时年十七，于钱塘提刀退海贼，后会稽斩许昌、许韶，历盐渎、盱眙、下邳三丞。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月22日
+  latest: 中平001年05月22日
+location:
+  - 宛城
+confirmation_policy: auto
+core_participants:
+  - 孙坚
+  - 朱隽
+prerequisites:
+  event_confirmed:
+    event_id: 朱隽讨张宝
+narrative_conditions: 朱隽攻宛城受阻，正东一彪人马到来。
+public_info:
+  - 朱隽围宛城未下，退十里下寨，正欲再攻。
+  - 孙坚聚淮泗精兵一千五百余人，自东而来接应。
+  - 孙坚少年时曾于钱塘提刀退海贼，后会稽破许昌，历盐渎、盱眙、下邳三丞。
+secret_info:
+  - 孙坚来援是为讨贼立功，别有所图。
+  - 其所聚之兵多乡中少年与商旅，非朝廷经制之军。
+default_branch: 来援
+branches:
+  - branch_id: 来援
+    branch_conditions: 朱隽攻宛城，孙坚引淮泗兵至。
+    branch_outcomes: 孙坚来援，朱隽得生力之军。
+    changes:
+      - path: character.孙坚.location
+        op: set
+        value: 宛城

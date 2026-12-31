@@ -1,0 +1,17 @@
+event_id: 郑泰卢植谏止董卓
+character_group_id: 何进
+character_summary: 不听郑泰、卢植之谏，仍迎董卓。
+character_role:
+  - 不听者
+  - 大将军
+knowledge:
+  - 知郑泰、卢植都言董卓不可引入。
+  - 知自己已发檄，若中途止之则失威。
+subjective_memory:
+  - 记郑泰、卢植弃官而去之状。
+trigger_dialogue:
+  - situation: 郑泰谏董卓是豺狼
+    lines:
+      - 汝多疑，不足谋大事。
+    purpose: 斥其多疑。
+    emotion: 不悦。

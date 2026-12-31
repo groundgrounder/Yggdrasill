@@ -1,0 +1,11 @@
+event_id: 赦罪守平原
+character_group_id: 刘备
+character_summary: 前罪既赦，受荐守平原县令，重整钱粮军马。
+character_role:
+  - 复起者
+  - 守县者
+knowledge:
+  - 知自己得赦复起，靠刘虞、公孙瓒两处表荐。
+  - 知平原钱粮军马可作日后根本。
+subjective_memory:
+  - 记下密丞、高堂尉、别部司马累迁之状。

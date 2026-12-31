@@ -1,0 +1,10 @@
+event_id: 卢植遣助颍川
+character_group_id: 卢植
+character_summary: 遣玄德引本部加一千官军赴颍川打探消息。
+character_role:
+  - 遣兵之将
+trigger_dialogue:
+  - situation: 玄德在帐，分兵遣往颍川。
+    lines:
+      - 我今围贼在此，贼弟张梁、张宝在颍川，与皇甫嵩、朱隽对垒。汝可引本部人马，我更助汝一千官军，前去颍川打探消息，约期剿捕。
+    purpose: 遣兵探颍川，约期剿捕。

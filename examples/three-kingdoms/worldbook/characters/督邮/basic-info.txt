@@ -1,0 +1,9 @@
+name: 督邮
+gender: 男
+species: 汉人
+origin: 州郡属吏。
+appearance:
+  build: 文吏身形。
+abilities:
+  traits: []
+  skill_notes: []

@@ -1,0 +1,5 @@
+event_id: 叔父管束
+character_group_id: 曹操
+character_summary: 幼好游猎歌舞，叔父怒之言于曹嵩，嵩责操。
+character_role:
+  - 受责之少年

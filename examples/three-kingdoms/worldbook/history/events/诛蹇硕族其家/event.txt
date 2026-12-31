@@ -1,0 +1,35 @@
+event_id: 诛蹇硕族其家
+summary: 袁绍入宫收蹇硕，蹇硕走御花园花阴下，为中常侍郭胜所杀，禁军投顺；袁绍劝何进乘势尽诛中官，张让等求何太后保全，太后密止何进；何进仅族蹇硕家，不从袁绍斩草除根之劝。
+main_type: 天下
+tags:
+  - 朝政
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年04月04日
+  latest: 中平006年04月04日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 袁绍
+  - 何太后
+  - 张让
+prerequisites:
+  event_confirmed:
+    event_id: 柩前立少帝
+narrative_conditions: 少帝即位后，袁绍入宫收蹇硕。
+public_info:
+  - 袁绍入宫收蹇硕，蹇硕走御花园花阴下，为中常侍郭胜所杀。
+  - 蹇硕所领禁军尽皆投顺。
+  - 袁绍劝何进乘势尽诛中官；张让等入告何太后求保全。
+  - 何进仅族灭蹇硕家，其余不加残害。
+secret_info:
+  - 郭胜杀蹇硕是弃车保帅，以安十常侍余党。
+  - 何太后护宦官，是要保留自己在宫中的耳目。
+default_branch: 族硕
+branches:
+  - branch_id: 族硕
+    branch_conditions: 蹇硕伏诛，何进仅族其家。
+    branch_outcomes: 十常侍余党借何太后保全。

@@ -1,0 +1,9 @@
+name: 何进
+gender: 男
+species: 汉人
+origin: 汉廷外戚，起身屠家，因妹入宫得贵而进用。
+appearance:
+  build: 外戚大臣身形。
+abilities:
+  traits: []
+  skill_notes: []

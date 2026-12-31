@@ -1,0 +1,5 @@
+event_id: 立三十六方
+character_group_id: 张角
+character_summary: 徒众日多，立三十六方各置渠帅。
+character_role:
+  - 立方之人

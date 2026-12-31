@@ -1,0 +1,37 @@
+event_id: 还宫失玉玺
+summary: 是日还宫，少帝见何太后，痛哭；检点宫中，不见了传国玉玺。
+main_type: 天下
+tags:
+  - 朝政
+  - 异兆
+outcomes:
+  - 剧情条件变化
+trigger_time:
+  earliest: 中平006年06月09日
+  latest: 中平006年06月09日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 少帝刘辩
+  - 何太后
+  - 陈留王刘协
+prerequisites:
+  event_confirmed:
+    event_id: 斩段圭迎驾
+narrative_conditions: 车驾还宫，少帝入见何太后。
+public_info:
+  - 少帝还宫，见何太后，母子痛哭。
+  - 检点宫中，不见了传国玉玺。
+secret_info:
+  - 玉玺失踪于宫变混乱之中，去向不明。
+  - 此事不敢张扬，恐动摇人心。
+default_branch: 失玺
+branches:
+  - branch_id: 失玺
+    branch_conditions: 少帝还宫，检点宫中，不见传国玉玺。
+    branch_outcomes: 传国玉玺失踪，去向不明。
+    changes:
+      - path: world.plot_flags.传国玉玺
+        op: set
+        value: 失踪

@@ -1,0 +1,6 @@
+event_id: 曹操颍川拦杀
+character_group_id: 曹操
+character_summary: 拦住大杀一阵斩首万余级，追袭梁宝而去。
+character_role:
+  - 拦杀之将
+  - 追袭之人

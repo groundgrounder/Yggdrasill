@@ -1,0 +1,37 @@
+event_id: 巨鹿三张登场
+summary: 时巨鹿郡有兄弟三人：一名张角，一名张宝，一名张梁；那张角本是个不第秀才。
+main_type: 人物
+tags:
+  - 聚众
+  - 身世
+outcomes:
+  - 身份变化
+  - 知识变化
+trigger_time:
+  earliest: 中平000年02月01日
+  latest: 中平000年02月01日
+location:
+  - 巨鹿郡
+confirmation_policy: auto
+core_participants:
+  - 张角
+  - 张宝
+  - 张梁
+prerequisites:
+  event_confirmed:
+    event_id: 朝政日非
+default_branch: 登场
+branches:
+  - branch_id: 登场
+    branch_conditions: 乱世间，巨鹿三兄弟见知于乡里。
+    branch_outcomes: 巨鹿三张见知于世。
+    changes:
+      - path: character.张角.身份
+        op: add
+        value: 不第秀才
+      - path: character.张宝.知识
+        op: add
+        value: 为张角之弟，兄弟三人同居巨鹿
+      - path: character.张梁.知识
+        op: add
+        value: 为张角幼弟，兄弟三人同居巨鹿

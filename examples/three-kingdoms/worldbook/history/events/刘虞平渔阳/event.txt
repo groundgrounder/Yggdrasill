@@ -1,0 +1,31 @@
+event_id: 刘虞平渔阳
+summary: 朝廷封刘虞为幽州牧，领兵往渔阳征张举、张纯；张纯为帐下头目刺杀献首，张举自缢，渔阳尽平；刘虞平寇有功，封太尉。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年07月20日
+  latest: 中平001年07月20日
+location:
+  - 幽州
+  - 渔阳
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  event_confirmed:
+    event_id: 四方告急藏表
+narrative_conditions: 朝廷封刘虞为幽州牧，引兵直抵渔阳贼巢。
+public_info:
+  - 朝廷封刘虞为幽州牧，领兵往渔阳征张举、张纯。
+  - 张纯为帐下头目刺杀献首，率众来降；张举见势败自缢。
+  - 渔阳尽平，刘虞以功封太尉。
+secret_info:
+  - 张纯之死出于内变，非战阵所获。
+  - 刘虞以恩信招降，故贼众自溃。
+default_branch: 平渔阳
+branches:
+  - branch_id: 平渔阳
+    branch_conditions: 刘虞受命征渔阳，引兵直抵贼巢。
+    branch_outcomes: 张纯被刺杀，张举自缢，渔阳平。

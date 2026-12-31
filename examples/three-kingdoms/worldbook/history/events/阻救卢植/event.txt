@@ -1,0 +1,43 @@
+event_id: 阻救卢植
+summary: 张飞听罢大怒，要斩护送军人以救卢植；玄德急止之，以朝廷公论相劝，言不可造次；军士簇拥卢植去了。
+main_type: 结交
+tags:
+  - 悬置
+outcomes:
+  - 史笔存照
+  - 身份变化
+trigger_time:
+  earliest: 中平001年05月13日
+  latest: 中平001年05月13日
+location:
+  - 半路（未名）
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+  - 卢植
+prerequisites:
+  event_confirmed:
+    event_id: 植自述落罪
+default_branch: 止救
+branches:
+  - branch_id: 止救
+    branch_conditions: 张飞怒欲劫囚，玄德以朝廷公论止之。
+    branch_outcomes: 救植未遂，卢植由军士簇拥而去。
+  - branch_id: 强救
+    branch_conditions: 张飞不听劝止，强斩护送军人救出卢植。
+    branch_outcomes: 三人成劫囚之军，卢植脱槛车。
+    changes:
+      - path: character.刘备.身份
+        op: add
+        value: 劫囚之军（朝廷问罪之身）
+      - path: character.关羽.身份
+        op: add
+        value: 劫囚之军（朝廷问罪之身）
+      - path: character.张飞.身份
+        op: add
+        value: 劫囚之军（朝廷问罪之身）
+      - path: character.卢植.身份
+        op: add
+        value: 被强救脱囚之将

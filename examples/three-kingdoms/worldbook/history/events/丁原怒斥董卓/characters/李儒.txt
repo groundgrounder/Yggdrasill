@@ -1,0 +1,17 @@
+event_id: 丁原怒斥董卓
+character_group_id: 李儒
+character_summary: 见吕布怒目，急进圆场。
+character_role:
+  - 圆场者
+  - 谋士
+knowledge:
+  - 知吕布勇不可当，当场动手董卓难保。
+  - 知须以礼数压下此事。
+subjective_memory:
+  - 记吕布持戟怒目之状。
+trigger_dialogue:
+  - situation: 董卓掣剑欲斩丁原
+    lines:
+      - 今日饮宴之处，不可谈国政；来日向都堂公论未迟。
+    purpose: 圆场，免当场血斗。
+    emotion: 急进。

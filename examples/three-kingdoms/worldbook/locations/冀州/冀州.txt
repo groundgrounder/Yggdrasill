@@ -1,0 +1,13 @@
+id: 冀州
+类型: 州郡
+概况: 黄河以北、太行以东之州，郡县殷阜。
+coords:
+  - 600里
+  - 860里
+channels:
+  - target: 幽州
+    terrain: 官道
+  - target: 青州
+    terrain: 官道
+  - target: 兖州
+    terrain: 官道

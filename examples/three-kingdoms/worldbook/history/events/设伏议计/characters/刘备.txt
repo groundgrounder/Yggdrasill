@@ -1,0 +1,10 @@
+event_id: 设伏议计
+character_group_id: 刘备
+character_summary: 兵寡退寨后与关张军议，陈敌众我寡之势，献奇兵之策。
+character_role:
+  - 设伏之谋主
+trigger_dialogue:
+  - situation: 兵寡退寨，与关张军议破敌之策。
+    lines:
+      - 贼众我寡；必出奇兵，方可取胜。
+    purpose: 献奇兵之策。

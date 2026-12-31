@@ -1,0 +1,22 @@
+event_id: 张钧直谏
+character_group_id: 段圭
+character_summary: 随张让同奏张钧欺主，共议以微官安置功臣。
+character_role:
+  - 同奏者
+  - 中常侍
+knowledge:
+  - 知张钧之谏若行，十常侍尽诛。
+  - 知帝宠未衰，可借帝手逐谏臣。
+subjective_memory:
+  - 记张钧入朝陈辞之状。
+trigger_dialogue:
+  - situation: 张钧于帝前请斩十常侍
+    lines:
+      - 张钧欺主。
+    purpose: 随张让同奏。
+    emotion: 随众附和。
+  - situation: 退朝后与同党议功臣怨望
+    lines:
+      - 此必破黄巾有功者，不得除授，故生怨言。权且教省家铨注微名，待后却再理会未晚。
+    purpose: 随众议以微官塞责。
+    emotion: 低缓附和。

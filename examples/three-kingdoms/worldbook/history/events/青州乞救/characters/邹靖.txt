@@ -1,0 +1,5 @@
+event_id: 青州乞救
+character_group_id: 邹靖
+character_summary: 奉令将兵五千同投青州。
+character_role:
+  - 领兵之人

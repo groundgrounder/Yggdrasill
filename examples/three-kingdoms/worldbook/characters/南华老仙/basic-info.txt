@@ -1,0 +1,11 @@
+name: 南华老仙
+gender: 男
+species: 仙人。
+origin: 山中碧眼童颜之老人，手执藜杖。
+appearance:
+  features:
+    - 碧眼童颜
+    - 手执藜杖
+abilities:
+  traits: []
+  skill_notes: []

@@ -1,0 +1,11 @@
+event_id: 高冈破妖法
+character_group_id: 张飞
+character_summary: 引军一千伏于高冈，与关公左右夹击。
+character_role:
+  - 伏军者
+  - 夹击者
+knowledge:
+  - 知伏于高冈须忍至号砲齐发。
+  - 知张宝中箭后必退守阳城。
+subjective_memory:
+  - 记秽物泼下、风雷顿息之状。

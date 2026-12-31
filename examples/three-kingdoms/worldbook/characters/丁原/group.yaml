@@ -1,0 +1,15 @@
+display_name: 丁原
+aliases:
+  - 丁建阳
+  - 建阳
+  - 丁刺史
+pack: 第二三回群像
+category: 地方官吏
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 洛阳
+profiles:
+  - profile_id: 丁原·荆州刺史期
+    default: true
+    initial_abilities:
+      勇力: 骁勇

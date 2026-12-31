@@ -1,0 +1,12 @@
+name: 曹操
+gender: 男
+species: 汉人
+origin: 沛国谯郡人，小字阿瞒，一名吉利。幼好游猎喜歌舞，有权谋多机变。
+appearance:
+  build: 身长七尺。
+  features:
+    - 细眼长髯
+abilities:
+  traits:
+    - 心生一计则径行不疑，诈伪作状亦面不改色。
+  skill_notes: []

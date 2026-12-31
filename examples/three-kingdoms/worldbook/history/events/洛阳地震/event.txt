@@ -1,0 +1,19 @@
+event_id: 洛阳地震
+summary: 建宁四年二月，洛阳地震。
+main_type: 天下
+tags:
+  - 灾异
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月02日
+  latest: 中平000年01月02日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants: []
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 地气失和。
+    branch_outcomes: 洛阳城地震动。

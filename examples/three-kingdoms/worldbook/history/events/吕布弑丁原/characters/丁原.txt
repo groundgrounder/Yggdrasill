@@ -1,0 +1,22 @@
+event_id: 吕布弑丁原
+character_group_id: 丁原
+character_summary: 夜坐帐中观书，被吕布一刀砍下首级。
+character_role:
+  - 被弑者
+  - 荆州刺史
+knowledge:
+  - 知吕布是自己帐下最倚重的骑将。
+  - 不知吕布已被董卓买通。
+subjective_memory:
+  - 记秉烛观书、吕布提刀入帐之状。
+trigger_dialogue:
+  - situation: 见吕布夜入帐中
+    lines:
+      - 吾儿来有何事故？
+    purpose: 问其来意。
+    emotion: 平和。
+  - situation: 吕布翻脸
+    lines:
+      - 奉先何故心变？
+    purpose: 惊问其变。
+    emotion: 惊愕。

@@ -1,0 +1,47 @@
+event_id: 破韩忠
+summary: 玄德献撤东南、独攻西北之策，使贼弃城无恋战之心；朱隽从之，破韩忠，韩忠弃城奔走，被射死。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月21日
+  latest: 中平001年05月21日
+location:
+  - 宛城
+confirmation_policy: auto
+core_participants:
+  - 朱隽
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 韩忠乞降
+narrative_conditions: 韩忠乞降被拒后，朱隽依玄德之策调整围城。
+public_info:
+  - 朱隽撤东南二面军马，一齐攻打西北。
+  - 韩忠引军弃城而奔，朱隽与玄德、关、张率三军掩杀，射死韩忠。
+  - 宛城遂破，余众四散。
+secret_info:
+  - 撤东南是故意留出生路，使贼无死战之心。
+  - 韩忠果然中计，出城即失城。
+default_branch: 破城
+branches:
+  - branch_id: 破城
+    branch_conditions: 朱隽从玄德之策，撤东南而攻西北。
+    branch_outcomes: 韩忠弃城奔走，被射死，宛城破。
+    changes:
+      - path: character.朱隽.location
+        op: set
+        value: 宛城
+      - path: character.刘备.location
+        op: set
+        value: 宛城
+      - path: character.关羽.location
+        op: set
+        value: 宛城
+      - path: character.张飞.location
+        op: set
+        value: 宛城

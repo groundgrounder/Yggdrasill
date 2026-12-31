@@ -1,0 +1,8 @@
+display_name: 张世平
+pack: 第一回群像
+category: 商旅义助
+enabled_by_default: true
+init_mode: on_appearance
+profiles:
+  - profile_id: 张世平·贩马资助期
+    default: true

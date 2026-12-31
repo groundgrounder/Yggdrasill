@@ -1,0 +1,27 @@
+event_id: 吕布弑丁原
+character_group_id: 吕布
+character_summary: 提刀入帐，砍下丁原首级，持首归董卓，拜为义父。
+character_role:
+  - 弑主者
+  - 归降者
+knowledge:
+  - 知丁原倚己为爪牙，不会防备。
+  - 知杀丁原可作进见之礼。
+subjective_memory:
+  - 记丁原秉烛观书、问「吾儿来有何事故」之状。
+trigger_dialogue:
+  - situation: 丁原问来意
+    lines:
+      - 吾堂堂丈夫，安肯为汝子乎！
+    purpose: 翻脸决绝。
+    emotion: 厉声。
+  - situation: 斩丁原后喝令军士
+    lines:
+      - 左右！丁原不仁，吾已杀之。肯从吾者在此，不从者自去！
+    purpose: 喝散不从者。
+    emotion: 大声。
+  - situation: 董卓下拜相迎
+    lines:
+      - 公若不弃，布请拜为义父。
+    purpose: 求为义父子。
+    emotion: 恭顺。

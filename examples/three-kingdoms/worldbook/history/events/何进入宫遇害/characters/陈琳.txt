@@ -1,0 +1,17 @@
+event_id: 何进入宫遇害
+character_group_id: 陈琳
+character_summary: 谏何进不可入宫，不听。
+character_role:
+  - 谏阻者
+  - 主簿
+knowledge:
+  - 知太后此诏必是十常侍之谋。
+  - 知何进若去，必有祸。
+subjective_memory:
+  - 记何进不听而去之状。
+trigger_dialogue:
+  - situation: 何进得太后诏
+    lines:
+      - 太后此诏，必是十常侍之谋，切不可去。去必有祸。
+    purpose: 谏其勿入宫。
+    emotion: 急切。

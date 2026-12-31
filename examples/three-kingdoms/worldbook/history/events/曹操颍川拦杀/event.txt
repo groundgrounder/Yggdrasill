@@ -1,0 +1,25 @@
+event_id: 曹操颍川拦杀
+summary: 正值张梁张宝败走，曹操拦住大杀一阵，斩首万余级，夺得旗旌金鼓马匹极多；张梁张宝死战得脱；操见过皇甫嵩朱隽，随即引兵追袭张梁张宝去了。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月11日
+  latest: 中平001年05月11日
+location:
+  - 颍川
+confirmation_policy: auto
+core_participants:
+  - 曹操
+  - 张梁
+  - 张宝
+prerequisites:
+  event_confirmed:
+    event_id: 曹操红旗拦路
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 败军与拦路之军相值。
+    branch_outcomes: 斩首万余级，梁宝死战得脱。

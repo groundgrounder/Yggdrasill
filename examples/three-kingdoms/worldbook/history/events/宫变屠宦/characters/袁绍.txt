@@ -1,0 +1,22 @@
+event_id: 宫变屠宦
+character_group_id: 袁绍
+character_summary: 厉声呼战，与曹操斩关入内，尽诛十常侍家属。
+character_role:
+  - 呼战者
+  - 斩关者
+knowledge:
+  - 知何进已死，宫中无主。
+  - 知此时不诛宦官，必被反噬。
+subjective_memory:
+  - 记何进首级从墙上掷出之状。
+trigger_dialogue:
+  - situation: 久不见何进出宫
+    lines:
+      - 请将军上车！
+    purpose: 探问何进下落。
+    emotion: 高声大叫。
+  - situation: 张让掷出何进首级
+    lines:
+      - 阉官谋杀大臣！诛恶党者前来助战！
+    purpose: 号召兵将攻宫。
+    emotion: 厉声。

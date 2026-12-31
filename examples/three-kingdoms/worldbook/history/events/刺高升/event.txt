@@ -1,0 +1,34 @@
+event_id: 刺高升
+summary: 张宝遣副将高升出马搦战，张飞挺矛出阵，不数合刺高升落马。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月16日
+  latest: 中平001年05月16日
+location:
+  - 山后（未名）
+confirmation_policy: auto
+core_participants:
+  - 张飞
+  - 朱隽
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 朱隽讨张宝
+    - event_confirmed:
+        event_id: 急止杀卓投朱隽
+narrative_conditions: 两军列阵，高升出马搦战。
+public_info:
+  - 高升出马搦战，张飞挺矛出阵，不数合将高升刺落马下。
+  - 刘备麾军直冲，张宝军退走。
+secret_info:
+  - 高升是张宝帐前副将，其败使贼众气夺。
+  - 张宝见高升败死，决意亲施妖法。
+default_branch: 刺落
+branches:
+  - branch_id: 刺落
+    branch_conditions: 高升出马，张飞出阵。
+    branch_outcomes: 高升被刺落马，贼众退走。

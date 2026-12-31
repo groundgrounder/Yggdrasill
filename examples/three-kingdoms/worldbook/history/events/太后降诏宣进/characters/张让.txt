@@ -1,0 +1,11 @@
+event_id: 太后降诏宣进
+character_group_id: 张让
+character_summary: 请得太后降诏，引何进独自入宫。
+character_role:
+  - 请诏者
+  - 中常侍
+knowledge:
+  - 知太后已准，何进必奉诏而来。
+  - 知只宣大将军一人，护兵不得入。
+subjective_memory:
+  - 记太后降诏之状。

@@ -1,0 +1,24 @@
+event_id: 嵩令回助广宗
+summary: 嵩言张梁张宝势穷力乏，必投广宗去依张角，令玄德即星夜往助；玄德领命遂引兵复回。
+main_type: 结交
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月12日
+  latest: 中平001年05月12日
+location:
+  - 颍川
+confirmation_policy: auto
+core_participants:
+  - 皇甫嵩
+  - 刘备
+prerequisites:
+  event_confirmed:
+    event_id: 玄德扑空
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 颍川之贼必投广宗。
+    branch_outcomes: 玄德领命引兵复回。

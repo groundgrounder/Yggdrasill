@@ -1,0 +1,24 @@
+event_id: 南华自号离场
+summary: 角拜问授书者姓名，老人自报南华老仙，言讫化阵清风而去。
+main_type: 人物
+tags:
+  - 异兆
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年02月02日
+  latest: 中平000年02月02日
+location:
+  - 采药山（未名）
+confirmation_policy: auto
+core_participants:
+  - 南华老仙
+  - 张角
+prerequisites:
+  event_confirmed:
+    event_id: 山中授天书
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 其人行止至此。
+    branch_outcomes: 其事既成。

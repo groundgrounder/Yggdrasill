@@ -1,0 +1,20 @@
+event_id: 榜前定交
+character_group_id: 张飞
+character_summary: 榜前厉声喝问长叹之人，自报家世，倡募勇之举。
+character_role:
+  - 厉声相问者
+  - 出资募勇之人
+trigger_dialogue:
+  - situation: 见有人看榜长叹。
+    lines:
+      - 大丈夫不与国家出力，何故长叹？
+    purpose: 厉声喝问其故。
+    emotion: 直斥其事，不作寒暄。
+  - situation: 被问姓名，应答自报。
+    lines:
+      - 某姓张，名飞，字翼德。世居涿郡，颇有庄田，卖酒屠猪，专好结交天下豪杰。适才见公看榜而叹，故此相问。
+    purpose: 自报家门与营生。
+  - situation: 闻其破贼之志，倡同举之事。
+    lines:
+      - 吾颇有资财，当招募乡勇，与公同举大事，如何？
+    purpose: 出资募勇之约。

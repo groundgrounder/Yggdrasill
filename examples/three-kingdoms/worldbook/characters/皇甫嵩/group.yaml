@@ -1,0 +1,13 @@
+display_name: 皇甫嵩
+aliases:
+  - 皇甫
+pack: 第一回群像
+category: 汉廷将帅
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 帝都（未名）
+profiles:
+  - profile_id: 皇甫嵩·中郎将期
+    default: true
+    initial_abilities:
+      勇力: 骁勇

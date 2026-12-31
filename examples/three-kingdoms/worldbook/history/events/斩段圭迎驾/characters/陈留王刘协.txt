@@ -1,0 +1,11 @@
+event_id: 斩段圭迎驾
+character_group_id: 陈留王刘协
+character_summary: 与兄同还京，随百官回洛阳。
+character_role:
+  - 还京之王
+  - 受迎者
+knowledge:
+  - 知段圭已死，自己与兄得脱。
+  - 知京中尚有强兵在外，未可安枕。
+subjective_memory:
+  - 记崔毅庄君臣痛哭之状。

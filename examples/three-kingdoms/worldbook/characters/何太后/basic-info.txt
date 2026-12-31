@@ -1,0 +1,9 @@
+name: 何太后
+gender: 女
+species: 汉人
+origin: 汉廷外戚，何进之妹，出身寒微。
+appearance:
+  build: 宫人身形。
+abilities:
+  traits: []
+  skill_notes: []

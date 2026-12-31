@@ -1,0 +1,15 @@
+core_identity:
+  - 巨鹿郡中奉道之人
+principles:
+  - 道门有大事则与闻其议，谋定而后行。
+  - 行止随道门之事，不自行其是。
+values:
+  - 道门之事
+  - 谋定而行
+speech:
+  self_and_address: 乡里以名相称。
+general_reactions:
+  - 道门有议: 与闻其议。
+  - 同议既定: 依议而行。
+taboos:
+  - 不弃道门之事而自图。

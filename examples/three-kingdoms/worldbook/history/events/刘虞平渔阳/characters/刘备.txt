@@ -1,0 +1,11 @@
+event_id: 刘虞平渔阳
+character_group_id: 刘备
+character_summary: 受刘虞之用为都尉，随军平渔阳。
+character_role:
+  - 都尉
+  - 从军者
+knowledge:
+  - 知刘虞以恩信招降，渔阳可平。
+  - 知此功可为自己洗去前罪。
+subjective_memory:
+  - 记张纯被刺杀、张举自缢之状。

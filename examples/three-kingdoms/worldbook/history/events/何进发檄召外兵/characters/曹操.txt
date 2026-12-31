@@ -1,0 +1,25 @@
+event_id: 何进发檄召外兵
+character_group_id: 曹操
+character_summary: 闻召外兵而鼓掌大笑。
+character_role:
+  - 笑议者
+  - 典军校尉
+applies_to_branches:
+  - 发檄召兵
+  - 纳谏止召
+knowledge:
+  - 知何进此举必败。
+  - 知宦官之祸当除元恶，不必召外兵。
+by_branch:
+  发檄召兵:
+    knowledge:
+      - 知何进必败于此举。
+  纳谏止召:
+    knowledge:
+      - 知何进能纳谏，事尚可为。
+trigger_dialogue:
+  - situation: 陈琳极谏之后
+    lines:
+      - 此事易如反掌，何必多议！
+    purpose: 笑何进谋事之拙。
+    emotion: 鼓掌大笑。

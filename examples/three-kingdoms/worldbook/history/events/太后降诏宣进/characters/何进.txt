@@ -1,0 +1,11 @@
+event_id: 太后降诏宣进
+character_group_id: 何进
+character_summary: 得太后宣召，将入宫。
+character_role:
+  - 奉诏者
+  - 大将军
+knowledge:
+  - 知太后宣己是为外兵之事。
+  - 知众官必谏阻，仍以为太后不会害己。
+subjective_memory:
+  - 记懿旨只宣大将军一人之语。

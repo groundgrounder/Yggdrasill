@@ -1,0 +1,9 @@
+name: 董卓
+gender: 男
+species: 汉人
+origin: 朝廷帐下的统兵之将。
+appearance:
+  build: 壮健之躯。
+abilities:
+  traits: []
+  skill_notes: []

@@ -1,0 +1,5 @@
+event_id: 何颙之评
+character_group_id: 曹操
+character_summary: 获何颙安天下者之断。
+character_role:
+  - 获评之少年

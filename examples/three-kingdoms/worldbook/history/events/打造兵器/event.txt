@@ -1,0 +1,57 @@
+event_id: 打造兵器
+summary: 玄德谢别二客，便命良匠打造双股剑；云长造青龙偃月刀，又名「冷艳锯」，重八十二斤；张飞造丈八点钢矛（战阵之中亦呼作丈八蛇矛）；各置全身铠甲。
+main_type: 人物
+tags:
+  - 聚众
+  - 军旅
+outcomes:
+  - 能力变化
+trigger_time:
+  earliest: 中平001年04月06日
+  latest: 中平001年04月06日
+location:
+  - 张飞庄
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 二客赠资
+default_branch: 造械
+branches:
+  - branch_id: 造械
+    branch_conditions: 镔铁金银既至，良匠开工。
+    branch_outcomes: 三人兵器铠甲齐备。
+    changes:
+      - path: character.刘备.equipment.双股剑
+        op: add
+        value:
+          state: 完好
+          position: 随身
+      - path: character.刘备.equipment.全身铠甲
+        op: add
+        value:
+          state: 完好
+          position: 披挂
+      - path: character.关羽.equipment.青龙偃月刀
+        op: add
+        value:
+          state: 完好
+          position: 随身
+      - path: character.关羽.equipment.全身铠甲
+        op: add
+        value:
+          state: 完好
+          position: 披挂
+      - path: character.张飞.equipment.丈八点钢矛
+        op: add
+        value:
+          state: 完好
+          position: 随身
+      - path: character.张飞.equipment.全身铠甲
+        op: add
+        value:
+          state: 完好
+          position: 披挂

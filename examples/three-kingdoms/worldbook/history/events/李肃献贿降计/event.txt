@@ -1,0 +1,33 @@
+event_id: 李肃献贿降计
+summary: 董卓退寨后叹吕布非常人，欲得之；虎贲中郎李肃自荐与吕布同乡，知其勇而无谋、见利忘义，请以赤兔马并金珠玉带说其来降；李儒赞同，董卓即与赤兔马、黄金一千两、明珠数十颗、玉带一条。
+main_type: 人物
+tags:
+  - 密谋
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月14日
+  latest: 中平006年06月14日
+location:
+  - 董卓军寨（未名）
+confirmation_policy: auto
+core_participants:
+  - 李肃
+  - 董卓
+  - 李儒
+prerequisites:
+  event_confirmed:
+    event_id: 丁原吕布败董卓
+narrative_conditions: 董卓退三十余里下寨，聚众商议。
+public_info:
+  - 董卓叹吕布非常人，若得此人，何虑天下。
+  - 李肃自荐与吕布同乡，请以赤兔马、金珠玉带说其来降。
+  - 李儒赞同，董卓即与赤兔马、黄金一千两、明珠数十颗、玉带一条。
+secret_info:
+  - 李肃知吕布勇而无谋、见利忘义，故敢以利动之。
+  - 董卓不惜重宝，是要买下吕布这员猛将。
+default_branch: 献计
+branches:
+  - branch_id: 献计
+    branch_conditions: 李肃自荐以赤兔马、金珠玉带说吕布，董卓从之。
+    branch_outcomes: 董卓以重礼遣李肃往说吕布。

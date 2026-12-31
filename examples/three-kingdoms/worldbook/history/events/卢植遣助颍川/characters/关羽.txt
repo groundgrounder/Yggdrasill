@@ -1,0 +1,5 @@
+event_id: 卢植遣助颍川
+character_group_id: 关羽
+character_summary: 同赴颍川。
+character_role:
+  - 同遣之人

@@ -1,0 +1,33 @@
+event_id: 两宫争竞
+summary: 何太后设宴，捧杯以吕后之祸劝董太后勿预朝政；董太后大怒，揭何太后鸩杀王美人之事，又以董重掌兵相胁；两宫互相争竞。
+main_type: 天下
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年04月06日
+  latest: 中平006年04月06日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 何太后
+  - 董太后
+prerequisites:
+  event_confirmed:
+    event_id: 董太后垂帘
+narrative_conditions: 董太后垂帘后，何太后于宫中设宴请其赴席。
+public_info:
+  - 何太后设宴请董太后，酒至半酣，起身捧杯相劝。
+  - 何太后以吕后故事劝董太后深居九重，勿预朝政。
+  - 董太后大怒，揭何太后鸩杀王美人旧事，又以董重掌兵相胁。
+  - 两宫互相争竞，张让等各劝归宫。
+secret_info:
+  - 何太后劝退是怕董太后分其权。
+  - 董太后以兵势相胁，已露除何进之意。
+default_branch: 争竞
+branches:
+  - branch_id: 争竞
+    branch_conditions: 两宫宴上相争，各不相下。
+    branch_outcomes: 何太后连夜召何进谋之。

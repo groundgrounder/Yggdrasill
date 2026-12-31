@@ -1,0 +1,11 @@
+event_id: 孙坚来援
+character_group_id: 朱隽
+character_summary: 退十里下寨，得孙坚来援。
+character_role:
+  - 退军者
+  - 受援者
+knowledge:
+  - 知孙坚所带是淮泗精兵，可补攻城之缺。
+  - 知孙坚来投是为功名，须以战功酬之。
+subjective_memory:
+  - 记宛城受阻、退军十里之状。

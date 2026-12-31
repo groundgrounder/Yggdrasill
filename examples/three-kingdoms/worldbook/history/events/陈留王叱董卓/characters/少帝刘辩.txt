@@ -1,0 +1,11 @@
+event_id: 陈留王叱董卓
+character_group_id: 少帝刘辩
+character_summary: 见董卓大军，战栗不能言。
+character_role:
+  - 失语之帝
+  - 被护者
+knowledge:
+  - 知来者兵势甚盛，心中恐惧。
+  - 知自己不能应对，由弟代答。
+subjective_memory:
+  - 记旌旗蔽日、尘土遮天之状。

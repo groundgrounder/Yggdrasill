@@ -1,0 +1,45 @@
+event_id: 董卓入京专权
+summary: 董卓屯兵城外，日带铁甲马军横行街市，出入宫庭，无忌惮；招诱何进兄弟部下之兵，尽归掌握。
+main_type: 天下
+tags:
+  - 朝政
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平006年06月10日
+  latest: 中平006年06月10日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 董卓
+  - 少帝刘辩
+  - 陈留王刘协
+  - 何太后
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 陈留王叱董卓
+    - event_confirmed:
+        event_id: 何进入宫遇害
+narrative_conditions: 董卓既入京，屯兵城外，每日入城。
+public_info:
+  - 董卓屯兵城外，每日带铁甲马军入城，横行街市。
+  - 百姓惶惶不安；董卓出入宫庭，略无忌惮。
+  - 董卓招诱何进兄弟部下之兵，尽归掌握。
+secret_info:
+  - 董卓以甲兵示威，是要朝臣不敢异议。
+  - 兼并何进旧部后，京中已无制卓之兵。
+default_branch: 专权
+branches:
+  - branch_id: 专权
+    branch_conditions: 董卓屯兵城外，横行街市，兼并何进旧部。
+    branch_outcomes: 董卓威势日盛，朝中无人能制。
+    changes:
+      - path: character.董卓.location
+        op: set
+        value: 洛阳
+      - path: character.董卓.身份
+        op: add
+        value: 专权京师

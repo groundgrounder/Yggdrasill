@@ -1,0 +1,36 @@
+event_id: 张让贿何苗
+summary: 张让、段圭以金珠玩好结纳何进之弟何苗并其母舞阳君，使其早晚入何太后处遮蔽；十常侍复得近幸。
+main_type: 天下
+tags:
+  - 密谋
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年04月07日
+  latest: 中平006年04月07日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 张让
+  - 段圭
+  - 何太后
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 诛蹇硕族其家
+    - event_confirmed:
+        event_id: 迁董后围董重
+narrative_conditions: 董太后一枝既废，张让、段圭转向何苗母子行贿。
+public_info:
+  - 张让、段圭以金珠玩好结纳何进之弟何苗并其母舞阳君。
+  - 何苗母子早晚入何太后处，为十常侍说好话。
+  - 十常侍因此复得何太后近幸。
+secret_info:
+  - 行贿是要在何太后身边另开一条言路。
+  - 何苗母子得贿，暗与十常侍相通。
+default_branch: 行贿
+branches:
+  - branch_id: 行贿
+    branch_conditions: 张让、段圭见董后一枝已废，贿结何苗母子。
+    branch_outcomes: 十常侍复得何太后近幸。

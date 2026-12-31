@@ -1,0 +1,9 @@
+name: 李肃
+gender: 男
+species: 汉人
+origin: 汉廷将校，与吕布同乡。
+appearance:
+  build: 武将身形。
+abilities:
+  traits: []
+  skill_notes: []

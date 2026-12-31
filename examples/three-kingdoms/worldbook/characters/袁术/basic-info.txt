@@ -1,0 +1,11 @@
+name: 袁术
+gender: 男
+species: 汉人
+origin: 汉廷公卿之家，袁绍之弟。
+appearance:
+  build: 将门身形。
+attire:
+  - 领兵时全身披挂，以便临阵。
+abilities:
+  traits: []
+  skill_notes: []

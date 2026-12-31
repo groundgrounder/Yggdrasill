@@ -1,0 +1,10 @@
+display_name: 邓茂
+pack: 第一回群像
+category: 黄巾首众
+enabled_by_default: true
+init_mode: on_appearance
+profiles:
+  - profile_id: 邓茂·副将出阵期
+    default: true
+    initial_abilities:
+      勇力: 骁勇

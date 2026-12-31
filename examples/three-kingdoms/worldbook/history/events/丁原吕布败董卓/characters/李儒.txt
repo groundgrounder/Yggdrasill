@@ -1,0 +1,17 @@
+event_id: 丁原吕布败董卓
+character_group_id: 李儒
+character_summary: 告以吕布身份，劝董卓暂避其锋。
+character_role:
+  - 告者
+  - 谋士
+knowledge:
+  - 知吕布是丁原义儿，勇冠一时。
+  - 知董卓若正面相持，必败。
+subjective_memory:
+  - 记吕布挺戟驰骤之状。
+trigger_dialogue:
+  - situation: 董卓问园门外何人
+    lines:
+      - 此丁原义儿：姓吕，名布，字奉先者也。主公且须避之。
+    purpose: 告其身份并劝避。
+    emotion: 急告。

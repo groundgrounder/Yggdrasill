@@ -1,0 +1,5 @@
+event_id: 冲杀破角救卓
+character_group_id: 张飞
+character_summary: 同引军冲杀角军。
+character_role:
+  - 冲杀之将

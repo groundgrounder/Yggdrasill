@@ -1,0 +1,5 @@
+event_id: 贼犯涿郡
+character_group_id: 邹靖
+character_summary: 奉令引军迎敌。
+character_role:
+  - 引兵之人

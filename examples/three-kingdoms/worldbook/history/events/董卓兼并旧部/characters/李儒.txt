@@ -1,0 +1,17 @@
+event_id: 董卓兼并旧部
+character_group_id: 李儒
+character_summary: 劝董卓趁朝廷无主早行废立。
+character_role:
+  - 献策者
+  - 谋士
+knowledge:
+  - 知朝廷无主，迟则生变。
+  - 知须以温明园会百官，逼其从命。
+subjective_memory:
+  - 记董卓问废立之语。
+trigger_dialogue:
+  - situation: 董卓问废立可否
+    lines:
+      - 今朝廷无主，不就此时行事，迟则有变矣。来日于温明园中，召集百官，谕以废立；有不从者斩之，则威权之行，正在今日。
+    purpose: 劝其早行废立。
+    emotion: 笃定。

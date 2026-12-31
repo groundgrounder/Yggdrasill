@@ -1,0 +1,11 @@
+event_id: 张让贿何苗
+character_group_id: 何太后
+character_summary: 受何苗母子遮蔽，复亲十常侍。
+character_role:
+  - 受蔽者
+  - 太后
+knowledge:
+  - 知何苗母子常在自己面前为十常侍说话。
+  - 不知二人已受张让金珠。
+subjective_memory:
+  - 记何苗入奏十常侍无罪之语。

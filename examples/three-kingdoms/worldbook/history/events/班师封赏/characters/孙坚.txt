@@ -1,0 +1,11 @@
+event_id: 班师封赏
+character_group_id: 孙坚
+character_summary: 以军功除别郡司马。
+character_role:
+  - 受封者
+  - 别郡司马
+knowledge:
+  - 知自己得官靠人情，非全由战功。
+  - 知刘备有功未得除授。
+subjective_memory:
+  - 记班师回京、受封之状。

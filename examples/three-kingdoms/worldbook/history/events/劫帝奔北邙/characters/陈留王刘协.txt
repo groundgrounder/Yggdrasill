@@ -1,0 +1,11 @@
+event_id: 劫帝奔北邙
+character_group_id: 陈留王刘协
+character_summary: 与兄同被劫出宫，奔北邙山。
+character_role:
+  - 被劫者
+  - 皇弟
+knowledge:
+  - 知自己被挟出宫，不知将往何处。
+  - 知身后有追兵，不敢高声。
+subjective_memory:
+  - 记冒烟突火、连夜奔走之状。

@@ -1,0 +1,17 @@
+event_id: 挂印弃官投代州
+character_group_id: 督邮
+character_summary: 受印绶于颈，得饶性命，归告定州太守。
+character_role:
+  - 被饶者
+  - 告状者
+knowledge:
+  - 知刘备饶己一命，是因不愿杀朝廷命官。
+  - 知自己理亏，归后仍要告状泄愤。
+subjective_memory:
+  - 记柳条加身、印绶挂颈之辱。
+trigger_dialogue:
+  - situation: 被张飞缚住痛打
+    lines:
+      - 玄德公救我性命！
+    purpose: 哀告求饶。
+    emotion: 惶急。

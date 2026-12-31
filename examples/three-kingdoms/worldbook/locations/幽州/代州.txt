@@ -1,0 +1,11 @@
+id: 代州
+类型: 州郡
+概况: 汉廷北面的州郡。
+coords:
+  - -520里
+  - -80里
+channels:
+  - target: 五原
+    terrain: 山路
+  - target: 涿郡
+    terrain: 山路

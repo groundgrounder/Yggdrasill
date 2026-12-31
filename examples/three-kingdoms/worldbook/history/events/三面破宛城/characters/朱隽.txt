@@ -1,0 +1,11 @@
+event_id: 三面破宛城
+character_group_id: 朱隽
+character_summary: 统三面之军，留东门不围。
+character_role:
+  - 主将
+  - 布阵者
+knowledge:
+  - 知留东门可使贼无死志。
+  - 知孙坚先登可鼓三军之气。
+subjective_memory:
+  - 记孙坚夺槊刺赵弘之状。

@@ -1,0 +1,14 @@
+name: 吕布
+gender: 男
+species: 汉人
+origin: 汉廷将校。
+appearance:
+  build: 武将身形。
+  features:
+    - 器宇轩昂
+    - 威风凛凛
+attire:
+  - 临阵顶束发金冠，披百花战袍，擐唐猊铠甲，系狮蛮宝带。
+abilities:
+  traits: []
+  skill_notes: []

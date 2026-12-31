@@ -1,0 +1,10 @@
+event_id: 嵩令回助广宗
+character_group_id: 皇甫嵩
+character_summary: 判颍川之贼必投广宗，令玄德星夜回助。
+character_role:
+  - 发令之将
+trigger_dialogue:
+  - situation: 玄德来见，判贼去从而发调遣之言。
+    lines:
+      - 张梁、张宝势穷力乏，必投广宗去依张角。玄德可即星夜往助。
+    purpose: 判贼向而调友军。

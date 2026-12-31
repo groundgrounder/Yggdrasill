@@ -1,0 +1,11 @@
+event_id: 首战对阵
+character_group_id: 刘备
+character_summary: 出马扬鞭骂贼劝降。
+character_role:
+  - 骂阵之人
+trigger_dialogue:
+  - situation: 两军相对，出马扬鞭骂贼。
+    lines:
+      - 反国逆贼，何不早降！
+    purpose: 骂阵劝降。
+    emotion: 扬鞭大骂。

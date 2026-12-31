@@ -1,0 +1,13 @@
+display_name: 李儒
+aliases:
+  - 谋士李儒
+pack: 第二三回群像
+category: 朝臣
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 西凉
+profiles:
+  - profile_id: 李儒·董卓谋士期
+    default: true
+    initial_abilities:
+      勇力: 常人

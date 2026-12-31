@@ -1,0 +1,16 @@
+name: 关羽
+gender: 男
+species: 汉人
+origin: 河东解良人，因本处势豪倚势凌人，杀了势豪，逃难江湖五六年。
+appearance:
+  build: 身长九尺，髯长二尺。
+  features:
+    - 面如重枣
+    - 唇如涂脂
+    - 丹凤眼
+    - 卧蚕眉
+    - 相貌堂堂
+    - 威风凛凛
+abilities:
+  traits: []
+  skill_notes: []

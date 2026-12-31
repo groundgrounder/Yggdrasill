@@ -1,0 +1,10 @@
+event_id: 阻救卢植
+character_group_id: 刘备
+character_summary: 急止张飞劫囚之怒，以朝廷公论相劝。
+character_role:
+  - 止怒之兄
+trigger_dialogue:
+  - situation: 张飞怒欲斩护送军人，急止之。
+    lines:
+      - 朝廷自有公论，汝岂可造次？
+    purpose: 以公论止怒。

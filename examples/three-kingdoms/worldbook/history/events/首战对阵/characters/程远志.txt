@@ -1,0 +1,5 @@
+event_id: 首战对阵
+character_group_id: 程远志
+character_summary: 大怒遣副将邓茂出战。
+character_role:
+  - 怒而遣将者

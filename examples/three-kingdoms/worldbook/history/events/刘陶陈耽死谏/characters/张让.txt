@@ -1,0 +1,17 @@
+event_id: 刘陶陈耽死谏
+character_group_id: 张让
+character_summary: 于帝前免冠跪伏乞怜，退后于狱中谋杀刘陶、陈耽。
+character_role:
+  - 泣诉求怜者
+  - 狱中主谋
+knowledge:
+  - 知刘陶所劾直指十常侍。
+  - 知帝护近侍，可借泣诉激帝怒。
+subjective_memory:
+  - 记刘陶大恸、陈耽撞阶之状。
+trigger_dialogue:
+  - situation: 刘陶于帝前切谏
+    lines:
+      - 大臣不相容，臣等不能活矣！愿乞性命归田里，尽将家产以助军资。
+    purpose: 以退为进，激帝怒。
+    emotion: 痛哭哀乞。

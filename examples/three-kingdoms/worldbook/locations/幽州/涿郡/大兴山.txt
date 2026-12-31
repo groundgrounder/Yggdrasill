@@ -1,0 +1,9 @@
+id: 大兴山
+类型: 山地
+概况: 涿郡境内之山。
+coords:
+  - -12里
+  - 8里
+channels:
+  - target: 张飞庄
+    terrain: 山路

@@ -1,0 +1,11 @@
+event_id: 还宫失玉玺
+character_group_id: 何太后
+character_summary: 与少帝相见痛哭，同知玉玺失踪。
+character_role:
+  - 太后
+  - 知玺者
+knowledge:
+  - 知宫中经历大乱，玉玺可能已落他人之手。
+  - 知此事不可声张，只能暗中查访。
+subjective_memory:
+  - 记宫中检点之状。

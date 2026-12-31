@@ -1,0 +1,46 @@
+event_id: 张钧直谏
+summary: 刘备班师回京后听候日久，不得除授；于京师遇郎中张钧，自陈功绩；张钧入朝请斩十常侍、悬首南郊以赏有功，十常侍反奏其欺主，帝令武士逐出。
+main_type: 人物
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年06月01日
+  latest: 中平001年06月01日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 班师封赏
+    - event_confirmed:
+        event_id: 急止杀卓投朱隽
+narrative_conditions: 刘备在京师候除授，于街上遇郎中张钧车到。
+public_info:
+  - 刘备听候日久不得除授，与关张郁郁不乐，上街闲行。
+  - 刘备向张钧自陈功绩；张钧入朝请斩十常侍、悬首南郊。
+  - 十常侍反奏张钧欺主，帝令武士逐出张钧。
+secret_info:
+  - 十常侍已知功臣怨望，议以微官塞责。
+  - 张钧之谏不为帝所纳，反使十常侍更忌功臣。
+default_branch: 直谏
+branches:
+  - branch_id: 直谏
+    branch_conditions: 张钧闻玄德陈功，入朝直谏。
+    branch_outcomes: 张钧请斩十常侍，反被逐出。
+    changes:
+      - path: character.刘备.location
+        op: set
+        value: 洛阳
+      - path: character.关羽.location
+        op: set
+        value: 洛阳
+      - path: character.张飞.location
+        op: set
+        value: 洛阳

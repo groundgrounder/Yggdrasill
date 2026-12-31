@@ -1,0 +1,47 @@
+event_id: 皇甫嵩破张梁
+summary: 皇甫嵩与曹操讨张梁，大战于曲阳；皇甫嵩连胜七阵，斩张梁于曲阳，发张角棺戮尸枭首送京师，余众俱降；朝廷加皇甫嵩为车骑将军领冀州牧，曹操除济南相。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年05月17日
+  latest: 中平001年05月17日
+location:
+  - 曲阳
+confirmation_policy: auto
+core_participants:
+  - 皇甫嵩
+  - 曹操
+  - 张梁
+  - 张角
+prerequisites:
+  event_confirmed:
+    event_id: 三路讨贼之诏
+narrative_conditions: 皇甫嵩与曹操合兵至曲阳，与张梁对阵。
+public_info:
+  - 皇甫嵩与曹操合兵讨张梁，大战于曲阳。
+  - 皇甫嵩连胜七阵，斩张梁于曲阳，发张角之棺戮尸枭首送京师。
+  - 张梁余众俱降；朝廷加皇甫嵩为车骑将军领冀州牧，曹操除济南相。
+secret_info:
+  - 张角在官军到时已死，其所称道法不能救其身。
+  - 张梁所统已是张角余众，军心本已不稳。
+default_branch: 破贼
+branches:
+  - branch_id: 破贼
+    branch_conditions: 皇甫嵩与曹操合兵讨张梁。
+    branch_outcomes: 张梁战死，张角遭戮尸，皇甫嵩、曹操各受封赏。
+    changes:
+      - path: character.张梁.身份
+        op: add
+        value: 阵亡于曲阳
+      - path: character.张角.身份
+        op: add
+        value: 已死，遭戮尸枭首
+      - path: character.皇甫嵩.职位.汉廷
+        op: set
+        value: 车骑将军，领冀州牧
+      - path: character.曹操.职位.汉廷
+        op: set
+        value: 济南相

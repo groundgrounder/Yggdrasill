@@ -1,0 +1,5 @@
+event_id: 青州乞救
+character_group_id: 龚景
+character_summary: 发牒文言黄巾围城将陷乞赐救援。
+character_role:
+  - 乞援之守臣

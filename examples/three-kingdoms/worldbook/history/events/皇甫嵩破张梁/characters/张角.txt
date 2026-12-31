@@ -1,0 +1,5 @@
+event_id: 皇甫嵩破张梁
+character_group_id: 张角
+character_summary: 已死，遭发棺戮尸枭首。
+character_role:
+  - 已死之首

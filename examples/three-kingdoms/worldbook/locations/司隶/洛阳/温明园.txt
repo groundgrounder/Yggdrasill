@@ -1,0 +1,9 @@
+id: 温明园
+类型: 庄园
+概况: 洛阳城中的园囿，可大排筵会。
+coords:
+  - -2里
+  - -1里
+channels:
+  - target: 何进私宅
+    terrain: 官道

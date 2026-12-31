@@ -1,0 +1,10 @@
+event_id: 破韩忠
+character_group_id: 张飞
+character_summary: 随军攻西北。
+character_role:
+  - 从攻者
+knowledge:
+  - 知东南留路是诱贼出城。
+  - 知破城在即，欲先登。
+subjective_memory:
+  - 记宛城破之状。

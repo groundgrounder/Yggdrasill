@@ -1,0 +1,11 @@
+event_id: 榜前定交
+character_group_id: 刘备
+character_summary: 见榜慨叹，答张飞之问，自陈宗亲与破贼之志。
+character_role:
+  - 见榜长叹之人
+  - 破贼有志者
+trigger_dialogue:
+  - situation: 被问何故长叹，自陈宗亲与志向。
+    lines:
+      - 我本汉室宗亲，姓刘，名备。今闻黄巾倡乱，有志欲破贼安民；恨力不能，故长叹耳。
+    purpose: 直陈破贼安民之志与力不能之恨。

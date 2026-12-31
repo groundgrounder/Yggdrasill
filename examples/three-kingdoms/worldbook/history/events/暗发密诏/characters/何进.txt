@@ -1,0 +1,11 @@
+event_id: 暗发密诏
+character_group_id: 何进
+character_summary: 暗差使命，赍密诏往各镇。
+character_role:
+  - 发诏者
+  - 大将军
+knowledge:
+  - 知太后不允，故绕开朝议暗发密诏。
+  - 知所召外兵各怀异志，仍以为可制。
+subjective_memory:
+  - 记使命星夜出京之状。

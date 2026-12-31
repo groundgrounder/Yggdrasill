@@ -1,0 +1,32 @@
+event_id: 韩忠乞降
+summary: 黄巾余党赵弘、韩忠、孙仲聚众数万据宛城；朱隽与玄德攻城，韩忠使人出城乞降，朱隽不许；玄德问其故，朱隽以海内一统、容降则长寇之志为对。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月20日
+  latest: 中平001年05月20日
+location:
+  - 宛城
+confirmation_policy: auto
+core_participants:
+  - 朱隽
+  - 刘备
+prerequisites:
+  event_confirmed:
+    event_id: 严政刺张宝
+narrative_conditions: 朱隽围宛城，城中断粮，韩忠遣人出城乞降。
+public_info:
+  - 赵弘、韩忠、孙仲聚众数万据宛城，朱隽引兵围之。
+  - 城中断粮，韩忠使人出城投降，朱隽不许。
+  - 刘备问其故，朱隽以容降则长寇之志为对。
+secret_info:
+  - 朱隽所虑不在韩忠一人，而在降而复叛者众。
+  - 刘备已另思一条使贼弃城之策，尚未出口。
+default_branch: 拒降
+branches:
+  - branch_id: 拒降
+    branch_conditions: 韩忠乞降，朱隽以容降长寇拒之。
+    branch_outcomes: 韩忠不得降，城中死守。

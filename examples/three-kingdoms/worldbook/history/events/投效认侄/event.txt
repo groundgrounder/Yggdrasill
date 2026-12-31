@@ -1,0 +1,37 @@
+event_id: 投效认侄
+summary: 共聚乡勇五百余人，来见邹靖，邹靖引见太守刘焉；三人参见毕各通姓名，玄德说起宗派，刘焉大喜，遂认玄德为侄。
+main_type: 结交
+tags:
+  - 结义
+outcomes:
+  - 关系变化
+trigger_time:
+  earliest: 中平001年04月07日
+  latest: 中平001年04月07日
+location:
+  - 幽州府（未名）
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+  - 刘焉
+  - 邹靖
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 桃园聚勇
+    - event_confirmed:
+        event_id: 打造兵器
+default_branch: 投效
+branches:
+  - branch_id: 投效
+    branch_conditions: 五百义勇既成，军械既备，赴州府投效。
+    branch_outcomes: 三人入幽州军序，刘焉认玄德为侄；三人仍无官职在身。
+    changes:
+      - path: character.刘备.关系.刘焉
+        op: set
+        value: 叔侄
+      - path: character.刘焉.关系.刘备
+        op: set
+        value: 叔侄

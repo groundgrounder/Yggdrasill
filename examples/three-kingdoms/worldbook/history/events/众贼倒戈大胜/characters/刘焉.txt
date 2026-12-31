@@ -1,0 +1,5 @@
+event_id: 众贼倒戈大胜
+character_group_id: 刘焉
+character_summary: 亲自迎接，赏劳军士。
+character_role:
+  - 迎赏之主

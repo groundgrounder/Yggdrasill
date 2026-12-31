@@ -1,0 +1,17 @@
+event_id: 破韩忠
+character_group_id: 刘备
+character_summary: 献撤东南、独攻西北之策。
+character_role:
+  - 献策者
+  - 从攻者
+knowledge:
+  - 知贼乞降不得必死战，围师必阙方可动其心。
+  - 知东南一开，韩忠必弃城而走。
+subjective_memory:
+  - 记朱隽从策、撤围之状。
+trigger_dialogue:
+  - situation: 朱隽拒降后议攻城之策
+    lines:
+      - 不容寇降是矣。今四面围如铁桶，贼乞降不得，必然死战，万人一心，尚不可当，况城中有数万死命之人乎？不若撤去东南，独攻西北。贼必弃城而走，无心恋战，可即擒也。
+    purpose: 献围师必阙之计。
+    emotion: 从容析理。

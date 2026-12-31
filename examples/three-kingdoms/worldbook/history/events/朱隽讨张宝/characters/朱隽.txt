@@ -1,0 +1,11 @@
+event_id: 朱隽讨张宝
+character_group_id: 朱隽
+character_summary: 受命进讨张宝，引军至山后，令刘备为先锋。
+character_role:
+  - 统兵进讨者
+  - 调遣先锋者
+knowledge:
+  - 知张宝兵众，不可轻进。
+  - 知刘关张新投，欲以战功试其锋。
+subjective_memory:
+  - 记张宝屯兵山后之数。

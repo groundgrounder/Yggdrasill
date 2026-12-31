@@ -1,0 +1,29 @@
+event_id: 游学师承
+summary: 年十五岁，母使游学，尝师事郑玄、卢植，与公孙瓒等为友；及刘焉发榜招军时，玄德年已二十八岁矣。
+main_type: 人物
+tags:
+  - 身世
+outcomes:
+  - 关系变化
+trigger_time:
+  earliest: 中平000年01月09日
+  latest: 中平000年01月09日
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 卢植
+prerequisites:
+  event_confirmed:
+    event_id: 童言异兆
+default_branch: 游学成行
+branches:
+  - branch_id: 游学成行
+    branch_conditions: 母命游学，玄德负笈从师。
+    branch_outcomes: 玄德师事卢植，师门之谊自此而结。
+    changes:
+      - path: character.刘备.关系.卢植
+        op: set
+        value: 师生
+      - path: character.卢植.关系.刘备
+        op: set
+        value: 师生

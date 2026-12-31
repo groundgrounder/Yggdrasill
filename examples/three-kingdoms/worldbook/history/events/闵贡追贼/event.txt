@@ -1,0 +1,40 @@
+event_id: 闵贡追贼
+summary: 三更时分，何南中部掾吏闵贡追至北邙山，大呼「逆贼休走」；张让见事急，投河而死；段圭弃帝而走。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平006年06月09日
+  latest: 中平006年06月09日
+location:
+  - 北邙山
+confirmation_policy: auto
+core_participants:
+  - 张让
+  - 段圭
+  - 少帝刘辩
+  - 陈留王刘协
+prerequisites:
+  event_confirmed:
+    event_id: 劫帝奔北邙
+narrative_conditions: 三更时分，追兵赶至北邙山。
+public_info:
+  - 闵贡追至北邙山，大呼逆贼休走。
+  - 张让见事急，投河而死。
+  - 段圭弃帝而走。
+secret_info:
+  - 帝与陈留王伏于河边乱草中，追兵不知其所在。
+  - 张让投河是知不能脱，宁死不落人手。
+default_branch: 追贼
+branches:
+  - branch_id: 追贼
+    branch_conditions: 闵贡追至，张让投河，段圭弃帝而走。
+    branch_outcomes: 张让死，帝与陈留王暂脱。
+    changes:
+      - path: character.张让.身份
+        op: add
+        value: 投河而死
+      - path: character.张让.职位.汉廷
+        op: remove

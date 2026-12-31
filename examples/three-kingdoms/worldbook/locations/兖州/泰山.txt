@@ -1,0 +1,9 @@
+id: 泰山
+类型: 山地
+概况: 兖州境内的山岭。
+coords:
+  - 220里
+  - 50里
+channels:
+  - target: 青州
+    terrain: 山路

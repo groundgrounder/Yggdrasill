@@ -1,0 +1,17 @@
+event_id: 韩忠乞降
+character_group_id: 朱隽
+character_summary: 拒韩忠之降，以容降长寇之志答玄德。
+character_role:
+  - 受降者
+  - 主战者
+knowledge:
+  - 知韩忠乞降是势穷，非真心归顺。
+  - 知若受降，四方余党将视降为得利之途。
+subjective_memory:
+  - 记城中断粮、使人出降之状。
+trigger_dialogue:
+  - situation: 刘备问何故拒韩忠之降
+    lines:
+      - 彼一时，此一时也。昔秦项之际，天下大乱，民无定主，故招降赏附，以劝来耳。今海内一统，惟黄巾造反；若容其降，无以劝善。使贼得利恣意劫掠，失利便投降：此长寇之志，非良策也。
+    purpose: 说明拒降之理。
+    emotion: 从容陈说，条理分明。

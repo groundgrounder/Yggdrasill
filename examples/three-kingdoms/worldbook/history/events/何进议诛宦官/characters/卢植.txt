@@ -1,0 +1,11 @@
+event_id: 何进议诛宦官
+character_group_id: 卢植
+character_summary: 以朝臣预议，主张审慎。
+character_role:
+  - 与议者
+  - 尚书
+knowledge:
+  - 知宦官久据宫禁，尽诛恐生大变。
+  - 知何进已决意诛宦，难以口舌回之。
+subjective_memory:
+  - 记座中曹操进谏被叱之状。

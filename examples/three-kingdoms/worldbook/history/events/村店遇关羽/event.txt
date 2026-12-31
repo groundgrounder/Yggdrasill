@@ -1,0 +1,35 @@
+event_id: 村店遇关羽
+summary: 正饮间，见一大汉推一辆车子到店门首歇了，入店坐下唤酒保速斟酒来，言明赶路投军之意；玄德看其人身长九尺髯长二尺，面如重枣唇如涂脂，丹凤眼卧蚕眉，邀他同坐叩其姓名；其人自报姓关名羽字长生后改云长，河东解良人，因杀势豪逃难江湖五六年，今闻此处招军破贼特来应募；玄德遂以己志告之，云长大喜。
+main_type: 结交
+tags:
+  - 结义
+outcomes:
+  - 关系变化
+  - 身份变化
+trigger_time:
+  earliest: 中平001年04月02日
+  latest: 中平001年04月02日
+location:
+  - 村店（未名）
+confirmation_policy: auto
+core_participants:
+  - 关羽
+  - 刘备
+prerequisites:
+  event_confirmed:
+    event_id: 榜前定交
+default_branch: 定交
+branches:
+  - branch_id: 定交
+    branch_conditions: 村店共饮，志向相投。
+    branch_outcomes: 刘关定交，关羽亡命前史自陈。
+    changes:
+      - path: character.关羽.身份
+        op: add
+        value: 江湖亡命者
+      - path: character.刘备.关系.关羽
+        op: set
+        value: 相识
+      - path: character.关羽.关系.刘备
+        op: set
+        value: 相识

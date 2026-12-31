@@ -1,0 +1,9 @@
+id: 曲阳
+类型: 城邑
+概况: 冀州境内的城邑。
+coords:
+  - -100里
+  - 100里
+channels:
+  - target: 中山
+    terrain: 官道

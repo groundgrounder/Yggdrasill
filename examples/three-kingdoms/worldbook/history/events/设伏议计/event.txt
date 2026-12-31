@@ -1,0 +1,25 @@
+event_id: 设伏议计
+summary: 玄德与关张军中计议，陈敌众我寡之势，献奇兵之策；乃分关公引一千军伏山左、张飞引一千军伏山右，鸣金为号齐出接应。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月05日
+  latest: 中平001年05月05日
+location:
+  - 青州城
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 兵寡退寨
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 兵寡受挫，奇谋乃起。
+    branch_outcomes: 两山伏兵既设，鸣金为号。

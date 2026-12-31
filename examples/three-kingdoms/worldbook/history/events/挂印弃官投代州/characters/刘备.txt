@@ -1,0 +1,17 @@
+event_id: 挂印弃官投代州
+character_group_id: 刘备
+character_summary: 喝止张飞，取印绶挂督邮之颈，责而饶之，弃官去。
+character_role:
+  - 止怒者
+  - 挂印者
+knowledge:
+  - 知张飞是为己抱不平，不可深责。
+  - 知鞭督邮已成大罪，唯弃官可了。
+subjective_memory:
+  - 记督邮哀告、印绶挂颈之状。
+trigger_dialogue:
+  - situation: 责督邮而饶其命
+    lines:
+      - 据汝害民，本当杀却；今姑饶汝命。吾缴还印绶，从此去矣！
+    purpose: 责其害民，宣告弃官。
+    emotion: 怒而不失分寸。

@@ -1,0 +1,9 @@
+id: 阳城
+类型: 城邑
+概况: 豫州境内的城邑。
+coords:
+  - 210里
+  - -140里
+channels:
+  - target: 颍川
+    terrain: 官道

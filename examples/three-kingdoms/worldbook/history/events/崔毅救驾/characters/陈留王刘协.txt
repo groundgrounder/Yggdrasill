@@ -1,0 +1,17 @@
+event_id: 崔毅救驾
+character_group_id: 陈留王刘协
+character_summary: 自报皇帝与皇弟身份，随崔毅入庄。
+character_role:
+  - 自报身份者
+  - 受救者
+knowledge:
+  - 知庄主未必识得帝与王。
+  - 知此时须借皇帝名分求食求宿。
+subjective_memory:
+  - 记庄主跪进酒食之状。
+trigger_dialogue:
+  - situation: 庄主问二少年谁家之子
+    lines:
+      - 此是当今皇帝，遭十常侍之乱，逃难到此。吾乃皇弟陈留王也。
+    purpose: 自报身份，求其收留。
+    emotion: 镇定。

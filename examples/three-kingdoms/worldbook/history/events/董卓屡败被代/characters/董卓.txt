@@ -1,0 +1,11 @@
+event_id: 董卓屡败被代
+character_group_id: 董卓
+character_summary: 屡败于黄巾，被皇甫嵩代领其军。
+character_role:
+  - 被代者
+  - 失兵者
+knowledge:
+  - 知朝廷已命皇甫嵩代之，自己再无前线兵权。
+  - 知此败出于黄巾势盛，非己之罪，心中不服。
+subjective_memory:
+  - 记广宗连败与交出兵符之状。

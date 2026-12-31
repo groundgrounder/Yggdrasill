@@ -1,0 +1,11 @@
+event_id: 太后降诏宣进
+character_group_id: 何太后
+character_summary: 降诏宣何进入宫，欲其止外兵。
+character_role:
+  - 降诏者
+  - 太后
+knowledge:
+  - 知何进召外兵是冲十常侍而来。
+  - 不知张让等已伏甲，只欲以诏止之。
+subjective_memory:
+  - 记张让等哀求之状。

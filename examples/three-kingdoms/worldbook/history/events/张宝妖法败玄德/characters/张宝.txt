@@ -1,0 +1,11 @@
+event_id: 张宝妖法败玄德
+character_group_id: 张宝
+character_summary: 披发仗剑作妖法，以风雷黑气败玄德。
+character_role:
+  - 作法者
+  - 乘势进击者
+knowledge:
+  - 知高升败死，官军锐气正盛。
+  - 知自己所恃者惟妖法，须趁官军未备速胜。
+subjective_memory:
+  - 记作法时风雷黑气并起之状。

@@ -1,0 +1,11 @@
+event_id: 破韩忠
+character_group_id: 朱隽
+character_summary: 从玄德之策，撤东南而攻西北，破韩忠。
+character_role:
+  - 主将
+  - 用策者
+knowledge:
+  - 知玄德之策可动贼心。
+  - 知东南一开须防贼从别路合势。
+subjective_memory:
+  - 记韩忠弃城被射死之状。

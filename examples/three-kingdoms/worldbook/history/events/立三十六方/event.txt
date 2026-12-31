@@ -1,0 +1,23 @@
+event_id: 立三十六方
+summary: 徒众日多，角乃立三十六方，大方万余人，小方六七千，各立渠帅，称为将军。
+main_type: 天下
+tags:
+  - 聚众
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年02月01日
+  latest: 中平001年02月01日
+location:
+  - 巨鹿郡
+confirmation_policy: auto
+core_participants:
+  - 张角
+prerequisites:
+  event_confirmed:
+    event_id: 徒众云游传教
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 其人行止至此。
+    branch_outcomes: 其事既成。

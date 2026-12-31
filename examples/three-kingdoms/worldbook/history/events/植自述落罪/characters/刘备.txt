@@ -1,0 +1,5 @@
+event_id: 植自述落罪
+character_group_id: 刘备
+character_summary: 听植自述始末。
+character_role:
+  - 听述之门生

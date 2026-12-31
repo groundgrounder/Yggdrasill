@@ -1,0 +1,23 @@
+event_id: 童言异兆
+summary: 玄德幼时与乡中小儿戏于树下，自言为天子当乘此车盖；叔父刘元起奇其言，因见玄德家贫常资给之。
+main_type: 人物
+tags:
+  - 异兆
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月08日
+  latest: 中平000年01月08日
+location:
+  - 楼桑村
+confirmation_policy: auto
+core_participants:
+  - 刘备
+prerequisites:
+  event_confirmed:
+    event_id: 桑树之兆
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 桑盖之下，童言惊人。
+    branch_outcomes: 叔父奇其言而常资给之。

@@ -1,0 +1,32 @@
+event_id: 流萤导路
+summary: 帝与陈留王伏于河边乱草之中，至四更，露水湿衣，腹中饥饿；陈留王定计以衣相结，爬上岸边；黑暗荆棘之中，忽有千百流萤成群，光芒照耀，只在帝前飞转，引路而行。
+main_type: 人物
+tags:
+  - 异兆
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月09日
+  latest: 中平006年06月09日
+location:
+  - 北邙山
+confirmation_policy: auto
+core_participants:
+  - 少帝刘辩
+  - 陈留王刘协
+prerequisites:
+  event_confirmed:
+    event_id: 劫帝奔北邙
+narrative_conditions: 帝与陈留王伏至四更，露水湿衣，腹中饥馁。
+public_info:
+  - 帝与陈留王伏于河边乱草中，相抱而哭，又怕人知觉，吞声忍泪。
+  - 陈留王定计以衣相结，二人爬上岸边。
+  - 满地荆棘，黑暗难行，忽有千百流萤成群，光芒照耀，只在帝前飞转。
+secret_info:
+  - 流萤导路是异兆，非常理可解。
+  - 陈留王在此夜代兄定计，胆识过于其年。
+default_branch: 流萤
+branches:
+  - branch_id: 流萤
+    branch_conditions: 陈留王定计爬岸，千百流萤引路。
+    branch_outcomes: 帝与陈留王随萤光而行。

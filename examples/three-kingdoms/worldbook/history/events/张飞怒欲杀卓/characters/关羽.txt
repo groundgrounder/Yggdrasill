@@ -1,0 +1,5 @@
+event_id: 张飞怒欲杀卓
+character_group_id: 关羽
+character_summary: 同救董卓回寨，在帐前。
+character_role:
+  - 帐前同回之将

@@ -1,0 +1,11 @@
+event_id: 柩前立少帝
+character_group_id: 少帝刘辩
+character_summary: 于灵帝柩前即皇帝位。
+character_role:
+  - 新君
+  - 柩前即位者
+knowledge:
+  - 知父帝已崩，自己仓促即位。
+  - 知宫中有蹇硕之党，心不能安。
+subjective_memory:
+  - 记柩前百官呼拜之状。

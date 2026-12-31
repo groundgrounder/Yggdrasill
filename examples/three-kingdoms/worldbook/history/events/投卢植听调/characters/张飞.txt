@@ -1,0 +1,5 @@
+event_id: 投卢植听调
+character_group_id: 张飞
+character_summary: 随兄投卢植军中。
+character_role:
+  - 随投之人

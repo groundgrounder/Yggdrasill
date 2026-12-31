@@ -1,0 +1,11 @@
+event_id: 三张决意取天下
+character_group_id: 张角
+character_summary: 与二弟密商乘民心取天下之议。
+character_role:
+  - 商议之主
+  - 乘势之倡议者
+trigger_dialogue:
+  - situation: 民心既顺，与二弟密商去就。
+    lines:
+      - 至难得者，民心也。今民心已顺，若不乘势取天下，诚为可惜。
+    purpose: 陈民心之难得，倡乘势之举。

@@ -1,0 +1,17 @@
+event_id: 海水泛滥
+summary: 又海水泛滥，沿海居民尽被大浪卷入海中。
+main_type: 天下
+tags:
+  - 灾异
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月02日
+  latest: 中平000年01月02日
+confirmation_policy: auto
+core_participants: []
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 海水倒灌沿海。
+    branch_outcomes: 沿海居民尽被大浪卷去。

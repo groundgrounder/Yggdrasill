@@ -1,0 +1,11 @@
+event_id: 斩段圭迎驾
+character_group_id: 王允
+character_summary: 随百官迎驾，簇帝还京。
+character_role:
+  - 迎驾者
+  - 司徒
+knowledge:
+  - 知帝在外日久，朝中无主。
+  - 知迎驾之后，强兵在侧，祸尚未已。
+subjective_memory:
+  - 记车驾还京之状。

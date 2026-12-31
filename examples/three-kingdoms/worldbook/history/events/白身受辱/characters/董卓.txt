@@ -1,0 +1,6 @@
+event_id: 白身受辱
+character_group_id: 董卓
+character_summary: 问三人现居何职，闻白身甚轻之不为礼。
+character_role:
+  - 问职之将
+  - 轻慢之人

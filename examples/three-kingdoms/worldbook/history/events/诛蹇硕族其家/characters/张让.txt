@@ -1,0 +1,17 @@
+event_id: 诛蹇硕族其家
+character_group_id: 张让
+character_summary: 求何太后怜悯，得保性命。
+character_role:
+  - 求保者
+  - 中常侍
+knowledge:
+  - 知蹇硕已死，下一个可能轮到自己。
+  - 知何太后念旧恩，可求其保全。
+subjective_memory:
+  - 记蹇硕被杀、禁军投顺之状。
+trigger_dialogue:
+  - situation: 入告何太后求保全
+    lines:
+      - 始初设谋陷害大将军者，止蹇硕一人，并不干臣等事。今大将军听袁绍之言，欲尽诛臣等，乞娘娘怜悯！
+    purpose: 撇清自己，求太后庇护。
+    emotion: 哀乞。

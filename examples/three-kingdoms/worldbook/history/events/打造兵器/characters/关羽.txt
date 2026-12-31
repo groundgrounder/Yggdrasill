@@ -1,0 +1,5 @@
+event_id: 打造兵器
+character_group_id: 关羽
+character_summary: 造青龙偃月刀又名冷艳锯，重八十二斤。
+character_role:
+  - 造刀之人

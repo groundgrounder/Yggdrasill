@@ -1,0 +1,5 @@
+event_id: 二客赶马投庄
+character_group_id: 苏双
+character_summary: 引伙伴儅赶马投庄。
+character_role:
+  - 赶马之客

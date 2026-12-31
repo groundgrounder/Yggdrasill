@@ -1,0 +1,5 @@
+event_id: 二客赠资
+character_group_id: 张世平
+character_summary: 闻讨贼安民之意大喜，赠良马五十金银五百镔铁千斤。
+character_role:
+  - 仗义赠资之商

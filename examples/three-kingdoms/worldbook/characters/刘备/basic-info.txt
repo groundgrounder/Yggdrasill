@@ -1,0 +1,15 @@
+name: 刘备
+gender: 男
+species: 汉人
+origin: 涿县楼桑村人，与母以贩屦织席起家。
+appearance:
+  build: 身长七尺五寸。
+  features:
+    - 两耳垂肩
+    - 双手过膝
+    - 目能自顾其耳
+    - 面如冠玉
+    - 唇如涂脂
+abilities:
+  traits: []
+  skill_notes: []

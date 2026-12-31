@@ -1,0 +1,11 @@
+event_id: 闵贡追贼
+character_group_id: 陈留王刘协
+character_summary: 与兄伏于草中，得脱张让之手。
+character_role:
+  - 被弃者
+  - 皇弟
+knowledge:
+  - 知追兵已至，张让投河。
+  - 知此时不可出声，须等追兵散去。
+subjective_memory:
+  - 记伏于河边乱草、吞声忍泪之状。

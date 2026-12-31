@@ -1,0 +1,11 @@
+event_id: 曹操迁典军校尉
+character_group_id: 曹操
+character_summary: 以典军校尉之职入朝议政。
+character_role:
+  - 典军校尉
+  - 朝议者
+knowledge:
+  - 知朝中大将军与宦官两势相争。
+  - 知自己虽出宦官之门，却不为十常侍所用。
+subjective_memory:
+  - 记入朝议政所见之状。

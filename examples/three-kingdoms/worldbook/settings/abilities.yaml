@@ -1,0 +1,6 @@
+dimensions:
+  勇力:
+    type: single_rank
+    rank: 勇力
+    overall_power: true
+skill_rules: []

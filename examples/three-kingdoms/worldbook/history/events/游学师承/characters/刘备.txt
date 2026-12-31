@@ -1,0 +1,6 @@
+event_id: 游学师承
+character_group_id: 刘备
+character_summary: 年十五母使游学，师事郑玄卢植，与公孙瓒等为友。
+character_role:
+  - 游学少年
+  - 卢植门下

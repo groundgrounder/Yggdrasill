@@ -1,0 +1,9 @@
+name: 卢植
+gender: 男
+species: 汉人
+origin: 以经义授徒的儒者。
+appearance:
+  build: 儒将身形。
+abilities:
+  traits: []
+  skill_notes: []

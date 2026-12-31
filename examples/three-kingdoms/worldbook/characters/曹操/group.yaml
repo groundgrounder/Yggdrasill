@@ -1,0 +1,19 @@
+display_name: 曹操
+aliases:
+  - 孟德
+  - 阿瞒
+  - 吉利
+pack: 第一回群像
+category: 汉廷将帅
+enabled_by_default: true
+init_mode: on_appearance
+profiles:
+  - profile_id: 曹操·骑都尉期
+    default: true
+    initial_abilities:
+      勇力: 骁勇
+  - profile_id: 曹操·典军校尉期
+    parent_profile: 曹操·骑都尉期
+    condition:
+      event_confirmed:
+        event_id: 曹操迁典军校尉

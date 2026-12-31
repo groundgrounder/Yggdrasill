@@ -1,0 +1,5 @@
+event_id: 三路讨贼之诏
+character_group_id: 卢植
+character_summary: 奉诏引精兵，分路讨贼。
+character_role:
+  - 奉诏之将

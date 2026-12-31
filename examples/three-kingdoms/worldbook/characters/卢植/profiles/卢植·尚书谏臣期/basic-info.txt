@@ -1,0 +1,2 @@
+appearance:
+  build: 儒臣身形。

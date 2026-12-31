@@ -1,0 +1,40 @@
+event_id: 假诏封孙坚
+summary: 长沙区星作乱，十常侍藏表不奏，假帝诏以孙坚为长沙太守，讨区星。
+main_type: 天下
+tags:
+  - 朝政
+  - 密谋
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年07月15日
+  latest: 中平001年07月15日
+location:
+  - 洛阳
+  - 长沙
+confirmation_policy: auto
+core_participants:
+  - 孙坚
+prerequisites:
+  event_confirmed:
+    event_id: 四方告急藏表
+narrative_conditions: 长沙告急，十常侍匿表不奏，另拟处置。
+public_info:
+  - 长沙区星作乱，十常侍藏表不奏。
+  - 十常侍假帝诏以孙坚为长沙太守，讨区星。
+  - 孙坚受诏赴长沙。
+secret_info:
+  - 此诏非帝亲出，是十常侍借刀平乱。
+  - 孙坚不知诏出十常侍之手，只以为朝命。
+default_branch: 假诏
+branches:
+  - branch_id: 假诏
+    branch_conditions: 十常侍假帝诏，以孙坚为长沙太守。
+    branch_outcomes: 孙坚受假诏赴长沙。
+    changes:
+      - path: character.孙坚.职位.汉廷
+        op: set
+        value: 长沙太守
+      - path: character.孙坚.location
+        op: set
+        value: 长沙

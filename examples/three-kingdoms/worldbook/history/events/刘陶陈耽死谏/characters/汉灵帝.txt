@@ -1,0 +1,32 @@
+event_id: 刘陶陈耽死谏
+character_group_id: 汉灵帝
+character_summary: 怒刘陶切谏，令下狱；陈耽撞阶入谏，亦下狱。
+character_role:
+  - 怒谏者
+  - 下狱者
+knowledge:
+  - 知刘陶、陈耽所言直指十常侍。
+  - 知二人以死相谏，仍不肯改其宠信。
+subjective_memory:
+  - 记刘陶大恸、陈耽撞阶之状。
+trigger_dialogue:
+  - situation: 刘陶言天下危在旦夕
+    lines:
+      - 国家承平，有何危急？
+    purpose: 反诘刘陶。
+    emotion: 不悦。
+  - situation: 十常侍跪伏乞怜
+    lines:
+      - 汝亦有近侍之人，何独不容朕耶？
+    purpose: 斥刘陶不容近侍。
+    emotion: 怒。
+  - situation: 陈耽问刘陶何罪
+    lines:
+      - 毁谤近臣，冒朕躬。
+    purpose: 定其罪。
+    emotion: 冷硬。
+  - situation: 陈耽言封谞结连黄巾
+    lines:
+      - 封谞作乱，其事不明。十常侍中，岂无一二忠臣？
+    purpose: 回护十常侍。
+    emotion: 强辩。

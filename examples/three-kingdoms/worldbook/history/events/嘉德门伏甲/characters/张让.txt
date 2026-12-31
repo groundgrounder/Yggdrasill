@@ -1,0 +1,27 @@
+event_id: 嘉德门伏甲
+character_group_id: 张让
+character_summary: 与十常侍密议先下手，伏刀斧手于嘉德门内，求太后宣何进入宫。
+character_role:
+  - 主谋者
+  - 中常侍
+knowledge:
+  - 知外兵是何进所召，来意不善。
+  - 知不先下手，十常侍皆灭族。
+subjective_memory:
+  - 记伏甲五十人于嘉德门内之状。
+trigger_dialogue:
+  - situation: 知外兵到，聚众密议
+    lines:
+      - 此何进之谋也；我等不先下手，皆灭族矣。
+    purpose: 定先下手之议。
+    emotion: 急而狠。
+  - situation: 入告何太后求救
+    lines:
+      - 今大将军矫诏召外兵至京师，欲灭臣等，望娘娘垂怜赐救。
+    purpose: 以危辞求太后宣何进入宫。
+    emotion: 哀告。
+  - situation: 太后令其往大将军府谢罪
+    lines:
+      - 若到相府，骨肉虀粉矣。望娘娘宣大将军入宫谕止之。如其不从，臣等只就娘娘前请死。
+    purpose: 求改宣何进入宫。
+    emotion: 哀切。

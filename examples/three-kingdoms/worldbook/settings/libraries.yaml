@@ -1,0 +1,56 @@
+locations:
+  organization: hierarchy
+  fields:
+    类型:
+      required: true
+      values:
+        - 州郡
+        - 城邑
+        - 宫殿
+        - 官署
+        - 村落
+        - 庄园
+        - 山地
+        - 战场
+        - 道路
+        - 军营
+        - 陵墓
+    概况:
+      required: true
+      shape: text
+equipment:
+  organization: category
+  levels:
+    - 类型
+  fields:
+    类型:
+      required: true
+      values:
+        - 兵器
+        - 甲胄
+        - 器物
+        - 坐骑
+    简介:
+      required: true
+      shape: text
+    特点:
+      shape: text_list
+势力:
+  organization: category
+  levels:
+    - 类型
+  fields:
+    类型:
+      required: true
+      values:
+        - 朝廷
+        - 宦官
+        - 教军
+        - 义军
+        - 商旅
+        - 外戚
+        - 诸侯
+    构成:
+      shape: text
+    行事特点:
+      shape: text_list

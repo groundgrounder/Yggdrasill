@@ -1,0 +1,11 @@
+event_id: 闵贡追贼
+character_group_id: 少帝刘辩
+character_summary: 与陈留王伏于草中，得脱张让之手。
+character_role:
+  - 被弃者
+  - 皇帝
+knowledge:
+  - 知追兵已至，张让投河。
+  - 不敢高声，怕被人知觉。
+subjective_memory:
+  - 记伏于河边乱草、相抱而哭之状。

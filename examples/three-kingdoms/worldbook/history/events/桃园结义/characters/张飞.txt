@@ -1,0 +1,11 @@
+event_id: 桃园结义
+character_group_id: 张飞
+character_summary: 桃园焚香再拜共誓，誓毕为弟。
+character_role:
+  - 结义之弟
+trigger_dialogue:
+  - situation: 桃园焚香再拜，三人共誓。
+    lines:
+      - 念刘备、关羽、张飞，虽然异姓，既结为兄弟，则同心协力，救困扶危；上报国家，下安黎庶；不求同年同月同日生，只愿同年同月同日死。皇天后土，实鉴此心。背义忘恩，天人共戮！
+    purpose: 结义盟誓。
+    emotion: 誓词庄重。

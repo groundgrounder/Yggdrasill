@@ -1,0 +1,17 @@
+event_id: 丁原怒斥董卓
+character_group_id: 董卓
+character_summary: 叱丁原，掣剑欲斩，因吕布在侧而暂忍。
+character_role:
+  - 怒叱者
+  - 西凉军主
+knowledge:
+  - 知丁原敢言是恃吕布之勇。
+  - 知当场动手未必能胜。
+subjective_memory:
+  - 记丁原推案直出之状。
+trigger_dialogue:
+  - situation: 丁原当筵斥其篡逆
+    lines:
+      - 顺我者生，逆我者死！
+    purpose: 以死相胁。
+    emotion: 怒叱。

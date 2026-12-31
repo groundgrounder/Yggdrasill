@@ -1,0 +1,43 @@
+event_id: 董卓应诏起兵
+summary: 董卓得密诏大喜，留婿牛辅守陕西，自带李傕、郭汜、张济、樊稠望洛阳进发；用李儒之计，先差人上表，以除张让等为名。
+main_type: 人物
+tags:
+  - 军旅
+  - 密谋
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平006年06月05日
+  latest: 中平006年06月05日
+location:
+  - 西凉
+  - 陕西
+confirmation_policy: auto
+core_participants:
+  - 董卓
+  - 李儒
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 暗发密诏
+    - none:
+        - event_confirmed:
+            event_id: 张飞怒欲杀卓
+            branch_id: 提刀杀卓
+narrative_conditions: 密诏至西凉，董卓点军将行。
+public_info:
+  - 董卓得密诏大喜，留婿牛辅守陕西，自引李傕、郭汜、张济、樊稠东来。
+  - 董卓用李儒之计，先差人上表，以除张让等为名。
+  - 董卓军望洛阳进发。
+secret_info:
+  - 董卓早有向京之意，密诏只是给了他名分。
+  - 上表是为名正言顺，不是真为除宦官。
+default_branch: 起兵
+branches:
+  - branch_id: 起兵
+    branch_conditions: 董卓得密诏，留牛辅守陕西，自引大军东来。
+    branch_outcomes: 董卓军望洛阳进发，先上表以正其名。
+    changes:
+      - path: character.董卓.职位.汉廷
+        op: set
+        value: 前将军、西凉刺史

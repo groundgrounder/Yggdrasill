@@ -1,0 +1,11 @@
+event_id: 皇甫嵩破张梁
+character_group_id: 曹操
+character_summary: 随皇甫嵩讨张梁，战后除济南相。
+character_role:
+  - 合兵者
+  - 受封者
+knowledge:
+  - 知张梁兵败在即，须防其死党突围。
+  - 知战后朝廷必论功行赏。
+subjective_memory:
+  - 记曲阳连战之捷。

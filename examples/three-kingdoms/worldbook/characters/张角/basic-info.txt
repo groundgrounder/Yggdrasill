@@ -1,0 +1,9 @@
+name: 张角
+gender: 男
+species: 汉人
+origin: 巨鹿郡人，本是个不第秀才。
+appearance:
+  build: 传教行医之人的身形。
+abilities:
+  traits: []
+  skill_notes: []

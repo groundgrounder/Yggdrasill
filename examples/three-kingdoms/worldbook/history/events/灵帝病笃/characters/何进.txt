@@ -1,0 +1,11 @@
+event_id: 灵帝病笃
+character_group_id: 何进
+character_summary: 奉宣入宫，未知蹇硕之谋。
+character_role:
+  - 奉宣者
+  - 被谋者
+knowledge:
+  - 知帝病笃，召己议后事。
+  - 尚不知蹇硕已请先诛己。
+subjective_memory:
+  - 记奉宣入宫之时。

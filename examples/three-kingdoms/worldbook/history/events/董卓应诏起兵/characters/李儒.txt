@@ -1,0 +1,17 @@
+event_id: 董卓应诏起兵
+character_group_id: 李儒
+character_summary: 献上表之计，使董卓名正言顺。
+character_role:
+  - 献策者
+  - 谋士
+knowledge:
+  - 知密诏中间多有暗昧，须另立名目。
+  - 知上表可正出师之名，亦可试朝中反应。
+subjective_memory:
+  - 记董卓从计上表之状。
+trigger_dialogue:
+  - situation: 董卓得诏将行
+    lines:
+      - 今虽奉诏，中间多有暗昧。何不差人上表，名正言顺，大事可图。
+    purpose: 献上表正名之计。
+    emotion: 从容。

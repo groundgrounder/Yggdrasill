@@ -1,0 +1,10 @@
+display_name: 程远志
+pack: 第一回群像
+category: 黄巾首众
+enabled_by_default: true
+init_mode: on_appearance
+profiles:
+  - profile_id: 程远志·统兵犯境期
+    default: true
+    initial_abilities:
+      勇力: 骁勇

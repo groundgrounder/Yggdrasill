@@ -1,0 +1,11 @@
+event_id: 宫变屠宦
+character_group_id: 陈留王刘协
+character_summary: 被张让等劫走北宫。
+character_role:
+  - 被劫者
+  - 皇弟
+knowledge:
+  - 知宫中大乱，自己与兄同被挟走。
+  - 知此时不可高声，须随人而行。
+subjective_memory:
+  - 记火光、喊声与奔逃之状。

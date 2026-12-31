@@ -1,0 +1,11 @@
+event_id: 卢植救何太后
+character_group_id: 段圭
+character_summary: 拥逼何太后，被卢植喝退。
+character_role:
+  - 劫持者
+  - 中常侍
+knowledge:
+  - 知卢植海内人望，不敢当众加害。
+  - 知太后既脱，挟质之计已失一半。
+subjective_memory:
+  - 记卢植擐甲大呼之状。

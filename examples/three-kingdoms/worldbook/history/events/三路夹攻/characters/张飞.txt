@@ -1,0 +1,5 @@
+event_id: 三路夹攻
+character_group_id: 张飞
+character_summary: 伏兵齐出夹攻。
+character_role:
+  - 夹攻之将

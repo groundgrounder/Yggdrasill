@@ -1,0 +1,22 @@
+event_id: 蔡邕上疏被陷
+summary: 议郎蔡邕上疏，以为霓堕鸡化乃妇寺干政之所致，言颇切直；帝览奏叹息因起更衣；曹节在后窃视，悉宣告左右，遂以他事陷邕于罪，放归田里。
+main_type: 天下
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年01月04日
+  latest: 中平000年01月04日
+location:
+  - 帝都（未名）
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  event_confirmed:
+    event_id: 帝诏问灾异
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 诏问既下，直言者上疏。
+    branch_outcomes: 蔡邕得罪放归田里。

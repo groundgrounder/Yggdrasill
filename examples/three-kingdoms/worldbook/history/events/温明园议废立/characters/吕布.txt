@@ -1,0 +1,11 @@
+event_id: 温明园议废立
+character_group_id: 吕布
+character_summary: 随丁原赴宴，持戟侍立。
+character_role:
+  - 随行者
+  - 侍戟者
+knowledge:
+  - 知董卓兵势盛，丁原只带少数随从。
+  - 知席间若有变，须先护丁原。
+subjective_memory:
+  - 记董卓带剑入席之状。

@@ -1,0 +1,11 @@
+event_id: 张让贿何苗
+character_group_id: 张让
+character_summary: 以金珠玩好贿结何苗母子，求复近幸。
+character_role:
+  - 行贿者
+  - 中常侍
+knowledge:
+  - 知董太后一枝已废，须另寻宫中内应。
+  - 知何苗母子贪财，可以金珠结之。
+subjective_memory:
+  - 记何苗母子受礼之状。

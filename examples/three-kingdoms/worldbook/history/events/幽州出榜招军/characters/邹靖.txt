@@ -1,0 +1,10 @@
+event_id: 幽州出榜招军
+character_group_id: 邹靖
+character_summary: 应召计议，献速招军应敌之策。
+character_role:
+  - 献策之校尉
+trigger_dialogue:
+  - situation: 太守召问御贼之策。
+    lines:
+      - 贼兵众，我兵寡，明公宜作速招军应敌。
+    purpose: 直陈兵势，献招军之策。

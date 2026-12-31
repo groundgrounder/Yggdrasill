@@ -1,0 +1,17 @@
+event_id: 李肃献贿降计
+character_group_id: 李儒
+character_summary: 赞同以赤兔马结吕布之心。
+character_role:
+  - 赞同者
+  - 谋士
+knowledge:
+  - 知吕布之勇值得一马。
+  - 知董卓欲取天下，不可惜此小费。
+subjective_memory:
+  - 记董卓迟疑之状。
+trigger_dialogue:
+  - situation: 董卓问以马相赠可否
+    lines:
+      - 主公欲取天下，何惜一马？
+    purpose: 劝其割爱。
+    emotion: 从容。

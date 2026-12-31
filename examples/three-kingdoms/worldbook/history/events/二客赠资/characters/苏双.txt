@@ -1,0 +1,5 @@
+event_id: 二客赠资
+character_group_id: 苏双
+character_summary: 与张世平同赠马资。
+character_role:
+  - 仗义赠资之商

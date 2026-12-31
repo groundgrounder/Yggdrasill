@@ -1,0 +1,40 @@
+event_id: 高冈破妖法
+summary: 朱隽献计：宰猪羊狗血并秽物，伏于高冈，候贼赶来放号砲齐泼；次日关张引军伏于高冈，贼至齐泼秽物，空中纸人草马纷纷坠地，风雷顿息，砂石不飞，玄德乘势掩杀，箭中张宝左臂，张宝走入阳城坚守。
+main_type: 人物
+tags:
+  - 异兆
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月17日
+  latest: 中平001年05月17日
+location:
+  - 山后高冈（未名）
+  - 阳城
+confirmation_policy: auto
+core_participants:
+  - 关羽
+  - 张飞
+  - 刘备
+  - 张宝
+prerequisites:
+  event_confirmed:
+    event_id: 张宝妖法败玄德
+narrative_conditions: 次日张宝再引军搦战，玄德出战诱敌，关张伏于高冈。
+public_info:
+  - 关张各引一千军伏于山后高冈，备猪羊狗血并秽物。
+  - 张宝再作法，关张放号砲齐泼秽物，空中纸人草马纷纷坠地，风雷顿息。
+  - 玄德乘势掩杀，箭中张宝左臂，张宝带箭走入阳城。
+secret_info:
+  - 秽物一泼，妖法即解，纸人草马现形坠地。
+  - 张宝虽中箭，仍能约束余众闭城坚守。
+default_branch: 破法
+branches:
+  - branch_id: 破法
+    branch_conditions: 关张依计伏于高冈，候贼至齐泼秽物。
+    branch_outcomes: 纸人草马坠地，风雷顿息；玄德掩杀，张宝中箭走入阳城。
+    changes:
+      - path: character.张宝.location
+        op: set
+        value: 阳城

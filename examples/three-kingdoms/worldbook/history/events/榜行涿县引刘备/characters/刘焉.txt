@@ -1,0 +1,5 @@
+event_id: 榜行涿县引刘备
+character_group_id: 刘焉
+character_summary: 所出招军榜文行达涿县。
+character_role:
+  - 出榜之主

@@ -1,0 +1,13 @@
+id: 中山
+类型: 州郡
+概况: 商旅贩马所经之郡，张世平、苏双为中山大商。
+coords:
+  - -20里
+  - 240里
+channels:
+  - target: 河间
+    terrain: 官道
+  - target: 涿郡
+    terrain: 官道
+  - target: 代州
+    terrain: 山路

@@ -1,0 +1,11 @@
+event_id: 庄上聚议
+character_group_id: 张飞
+character_summary: 引二人回庄共议大事，倡议桃园结义。
+character_role:
+  - 庄上主人
+  - 结义倡议者
+trigger_dialogue:
+  - situation: 三人既合，共议大事。
+    lines:
+      - 吾庄后有一桃园，花开正盛；明日当于园中祭告天地，我三人结为兄弟，协力同心，然后可图大事。
+    purpose: 倡议桃园结义。

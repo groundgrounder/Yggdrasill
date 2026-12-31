@@ -1,0 +1,5 @@
+event_id: 宗支遗涿
+character_group_id: 刘备
+character_summary: 宗支自涿鹿亭侯一支遗于涿县。
+character_role:
+  - 宗支后人

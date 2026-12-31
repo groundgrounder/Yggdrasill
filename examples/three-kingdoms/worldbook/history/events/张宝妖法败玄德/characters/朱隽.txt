@@ -1,0 +1,11 @@
+event_id: 张宝妖法败玄德
+character_group_id: 朱隽
+character_summary: 见玄德败归，议以猪羊狗血并秽物破其妖法。
+character_role:
+  - 主将
+  - 破法献策者
+knowledge:
+  - 知张宝所恃是妖术，非兵力。
+  - 知秽物可破幻象，须伏于高处待其赶来。
+subjective_memory:
+  - 记玄德败归时军中大乱。

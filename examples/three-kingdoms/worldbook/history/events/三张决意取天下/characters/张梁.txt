@@ -1,0 +1,5 @@
+event_id: 三张决意取天下
+character_group_id: 张梁
+character_summary: 与闻乘势取天下之议。
+character_role:
+  - 与议之人

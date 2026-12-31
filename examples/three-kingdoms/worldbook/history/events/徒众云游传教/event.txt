@@ -1,0 +1,21 @@
+event_id: 徒众云游传教
+summary: 角有徒弟五百余人，云游四方，皆能书符念咒。
+main_type: 人物
+tags:
+  - 聚众
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年01月06日
+  latest: 中平001年01月06日
+confirmation_policy: auto
+core_participants:
+  - 张角
+prerequisites:
+  event_confirmed:
+    event_id: 疫气符水聚信
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 大贤良师之名既立。
+    branch_outcomes: 徒众五百余云游四方。

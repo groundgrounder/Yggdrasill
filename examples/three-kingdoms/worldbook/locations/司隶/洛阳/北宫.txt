@@ -1,0 +1,15 @@
+id: 北宫
+类型: 宫殿
+概况: 汉宫北面的宫城。
+coords:
+  - 0
+  - 3里
+channels:
+  - target: 翠花楼
+    terrain: 官道
+  - target: 青琐门
+    terrain: 官道
+  - target: 长乐宫
+    terrain: 官道
+  - target: 文陵
+    terrain: 官道

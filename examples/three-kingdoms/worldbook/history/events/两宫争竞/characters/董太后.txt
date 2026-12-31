@@ -1,0 +1,22 @@
+event_id: 两宫争竞
+character_group_id: 董太后
+character_summary: 宴上大怒，揭何太后旧事，以董重掌兵相胁。
+character_role:
+  - 怒斥者
+  - 太后
+knowledge:
+  - 知何太后鸩杀王美人之事。
+  - 知董重掌兵，可制何进。
+subjective_memory:
+  - 记何太后捧杯相劝之状。
+trigger_dialogue:
+  - situation: 何太后劝其勿预朝政
+    lines:
+      - 汝鸩死王美人，设心嫉妒。今倚汝子为君，与汝兄何进之势，辄敢乱言！吾敕骠骑断汝兄首，如反掌耳！
+    purpose: 揭其旧事，以兵势相胁。
+    emotion: 大怒。
+  - situation: 何太后反问何故发怒
+    lines:
+      - 汝家屠沽小辈，有何见识！
+    purpose: 以出身相轻。
+    emotion: 轻蔑。

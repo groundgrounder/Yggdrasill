@@ -1,0 +1,22 @@
+event_id: 何进入宫遇害
+character_group_id: 何进
+character_summary: 不听谏阻，昂然直入嘉德殿门，被伏甲砍为两段。
+character_role:
+  - 遇害者
+  - 大将军
+knowledge:
+  - 知太后宣己入宫，众官皆言有诈。
+  - 自信掌天下兵权，十常侍不敢动手。
+subjective_memory:
+  - 记懿旨只宣大将军一人之语。
+trigger_dialogue:
+  - situation: 陈琳谏宫中有诈
+    lines:
+      - 太后诏我，有何祸事？
+    purpose: 不以谏言为意。
+    emotion: 不悦。
+  - situation: 袁绍、曹操请先召十常侍出
+    lines:
+      - 此小儿之见也。吾掌天下之权，十常侍敢待如何？
+    purpose: 自恃兵权，轻其言。
+    emotion: 傲然。

@@ -1,0 +1,27 @@
+event_id: 陈留王叱董卓
+character_group_id: 陈留王刘协
+character_summary: 勒马向前，三问叱董卓下马。
+character_role:
+  - 叱卓者
+  - 皇弟
+knowledge:
+  - 知来者兵势甚盛，百官皆惧。
+  - 知兄帝已不能言，唯己可出面。
+subjective_memory:
+  - 记董卓下马拜于道左之状。
+trigger_dialogue:
+  - situation: 问来者何人
+    lines:
+      - 来者何人？
+    purpose: 先问其身份。
+    emotion: 朗声。
+  - situation: 董卓自报西凉刺史
+    lines:
+      - 汝来保驾耶？汝来劫驾耶？
+    purpose: 逼问其来意。
+    emotion: 逼人。
+  - situation: 董卓答特来保驾
+    lines:
+      - 既来保驾，天子在此，何不下马？
+    purpose: 以君臣名分折之。
+    emotion: 严厉。

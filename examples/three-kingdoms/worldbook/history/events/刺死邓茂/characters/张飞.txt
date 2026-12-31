@@ -1,0 +1,6 @@
+event_id: 刺死邓茂
+character_group_id: 张飞
+character_summary: 挺丈八蛇矛直出，手起处刺中邓茂心窝。
+character_role:
+  - 刺将之人
+  - 首功之得者

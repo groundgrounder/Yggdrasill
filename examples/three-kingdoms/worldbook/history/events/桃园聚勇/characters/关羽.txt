@@ -1,0 +1,5 @@
+event_id: 桃园聚勇
+character_group_id: 关羽
+character_summary: 与乡勇同聚桃园。
+character_role:
+  - 聚勇之人

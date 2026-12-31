@@ -1,0 +1,31 @@
+event_id: 斩程远志
+summary: 程远志见折了邓茂，拍马舞刀直取张飞；云长舞动大刀纵马飞迎，程远志见了早吃一惊，措手不及，被云长刀起处挥为两段。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年05月01日
+  latest: 中平001年05月01日
+location:
+  - 大兴山
+confirmation_policy: auto
+core_participants:
+  - 关羽
+  - 程远志
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 刺死邓茂
+default_branch: 斩将
+branches:
+  - branch_id: 斩将
+    branch_conditions: 折将之怒引出战机。
+    branch_outcomes: 程远志阵亡，关羽得首功。
+    changes:
+      - path: character.程远志.职位.黄巾
+        op: remove
+      - path: character.程远志.身份
+        op: add
+        value: 阵亡之将（大兴山首战）

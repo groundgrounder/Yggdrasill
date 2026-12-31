@@ -1,0 +1,5 @@
+event_id: 刺死邓茂
+character_group_id: 邓茂
+character_summary: 出战即被刺中心窝，翻身落马。
+character_role:
+  - 阵亡之副将

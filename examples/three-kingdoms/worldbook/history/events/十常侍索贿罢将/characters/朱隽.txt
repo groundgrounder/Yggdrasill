@@ -1,0 +1,11 @@
+event_id: 十常侍索贿罢将
+character_group_id: 朱隽
+character_summary: 不肯向十常侍行贿，与皇甫嵩同被奏罢。
+character_role:
+  - 拒贿者
+  - 罢官者
+knowledge:
+  - 知索贿者是赵忠、张让所差。
+  - 知皇甫嵩既已拒贿，自己亦不肯独输。
+subjective_memory:
+  - 记班师受封未久即遭罢官之状。

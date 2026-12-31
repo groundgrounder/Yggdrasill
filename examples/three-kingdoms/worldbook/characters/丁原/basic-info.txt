@@ -1,0 +1,9 @@
+name: 丁原
+gender: 男
+species: 汉人
+origin: 汉廷州郡将吏。
+appearance:
+  build: 刺史身形。
+abilities:
+  traits: []
+  skill_notes: []

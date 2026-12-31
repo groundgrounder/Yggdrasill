@@ -1,0 +1,22 @@
+event_id: 嘉德门伏甲
+character_group_id: 段圭
+character_summary: 与张让同谋，伏甲于嘉德门。
+character_role:
+  - 同谋者
+  - 中常侍
+knowledge:
+  - 知外兵一入，十常侍皆无生路。
+  - 知伏甲须借太后之诏引何进独自入宫。
+subjective_memory:
+  - 记伏甲五十人之状。
+trigger_dialogue:
+  - situation: 知外兵到，聚众密议
+    lines:
+      - 此何进之谋也；我等不先下手，皆灭族矣。
+    purpose: 随张让定先下手之议。
+    emotion: 惶急。
+  - situation: 入告何太后求救
+    lines:
+      - 今大将军矫诏召外兵至京师，欲灭臣等，望娘娘垂怜赐救。
+    purpose: 随张让求太后。
+    emotion: 伏地哀告。

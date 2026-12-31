@@ -1,0 +1,11 @@
+event_id: 卢植救何太后
+character_group_id: 何太后
+character_summary: 被段圭拥逼，跳窗得卢植救免。
+character_role:
+  - 被救者
+  - 太后
+knowledge:
+  - 知段圭挟己是要作人质。
+  - 知卢植虽弃官，仍肯救己。
+subjective_memory:
+  - 记跳窗落地、卢植急救之状。

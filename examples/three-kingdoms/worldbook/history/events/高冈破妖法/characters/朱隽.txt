@@ -1,0 +1,17 @@
+event_id: 高冈破妖法
+character_group_id: 朱隽
+character_summary: 献猪羊狗血破妖法之计，令关张伏于高冈。
+character_role:
+  - 主将
+  - 破法献策者
+knowledge:
+  - 知张宝所恃是妖术，非兵力。
+  - 知秽物可破幻象，须伏于高处待其赶来。
+subjective_memory:
+  - 记玄德败归时军中大乱。
+trigger_dialogue:
+  - situation: 玄德败归问破敌之策
+    lines:
+      - 彼用妖术，我来日可宰猪羊狗血，令军士伏于山头；候贼赶来，从高坡上泼之，其法可解。
+    purpose: 授破法之计。
+    emotion: 沉稳笃定。

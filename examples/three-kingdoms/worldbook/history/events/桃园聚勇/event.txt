@@ -1,0 +1,26 @@
+event_id: 桃园聚勇
+summary: 祭罢天地，复宰牛设酒，聚乡中勇士，得三百余人，就桃园中痛饮一醉。
+main_type: 人物
+tags:
+  - 聚众
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年04月04日
+  latest: 中平001年04月04日
+location:
+  - 桃园
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 桃园结义
+    branch_id: 结义
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 盟誓既毕，宰牛设酒。
+    branch_outcomes: 乡中勇士三百余聚于桃园。

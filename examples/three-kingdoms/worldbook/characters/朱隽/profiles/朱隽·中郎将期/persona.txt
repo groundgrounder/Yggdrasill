@@ -1,0 +1,15 @@
+core_identity:
+  - 与同僚合谋共战的统兵之将
+principles:
+  - 军机与同列将帅合计而后行，不专断。
+  - 同谋既定则引兵并进，共赴其约。
+values:
+  - 破贼全功
+  - 同僚合谋
+speech:
+  self_and_address: 人称「朱隽」。
+general_reactions:
+  - 同列计议军机: 与之合计，不专断独行。
+  - 同谋既定: 引兵并进。
+taboos:
+  - 不分功而误军机。

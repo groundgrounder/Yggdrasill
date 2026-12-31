@@ -1,0 +1,11 @@
+event_id: 劫帝奔北邙
+character_group_id: 段圭
+character_summary: 与张让劫帝与陈留王奔北邙山。
+character_role:
+  - 劫帝者
+  - 中常侍
+knowledge:
+  - 知宫外兵将必追，须连夜远走。
+  - 知太后已脱，只剩帝与陈留王在手。
+subjective_memory:
+  - 记冒烟突火出宫之状。

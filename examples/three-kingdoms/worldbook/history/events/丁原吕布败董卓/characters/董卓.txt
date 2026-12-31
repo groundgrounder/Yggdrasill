@@ -1,0 +1,22 @@
+event_id: 丁原吕布败董卓
+character_group_id: 董卓
+character_summary: 出迎丁原，被吕布冲杀，大败退三十余里。
+character_role:
+  - 败将
+  - 西凉军主
+knowledge:
+  - 知吕布勇不可当，已生收买之心。
+  - 知正面难胜，须另用计。
+subjective_memory:
+  - 记吕布飞马挺戟之状。
+trigger_dialogue:
+  - situation: 见吕布于园门外驰骤
+    lines:
+      - 此何人也？
+    purpose: 问其身份。
+    emotion: 惊疑。
+  - situation: 败退下寨后
+    lines:
+      - 吾观吕布非常人也。吾若得此人，何虑天下哉？
+    purpose: 露收买之意。
+    emotion: 叹赏。

@@ -1,0 +1,33 @@
+event_id: 灵帝病笃
+summary: 中平六年夏四月，灵帝病笃，欲立皇子协；中常侍蹇硕奏请先诛何进，再立皇子协；帝宣何进入宫。
+main_type: 天下
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年04月01日
+  latest: 中平006年04月01日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 汉灵帝
+  - 何进
+prerequisites:
+  current_time:
+    op: gte
+    value: 中平006年04月01日
+narrative_conditions: 灵帝病笃，卧于宫中，储位未定。
+public_info:
+  - 灵帝病笃，偏爱皇子协，欲立为太子。
+  - 中常侍蹇硕奏请先诛何进，再立皇子协。
+  - 帝宣大将军何进入宫商议后事。
+secret_info:
+  - 蹇硕之谋是要借帝命除去外戚，独掌立君之功。
+  - 何进尚不知宫中已定杀机。
+default_branch: 病笃
+branches:
+  - branch_id: 病笃
+    branch_conditions: 灵帝病笃，储位未定。
+    branch_outcomes: 帝宣何进入宫，蹇硕之谋已发。

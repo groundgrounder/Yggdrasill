@@ -1,0 +1,11 @@
+event_id: 二客赶马投庄
+character_group_id: 刘备
+character_summary: 闻报二客赶马投庄，出庄迎接。
+character_role:
+  - 迎客之人
+trigger_dialogue:
+  - situation: 闻报二客赶马投庄，恨无马匹可乘之际。
+    lines:
+      - 此天佑我也！
+    purpose: 惊喜称天佑。
+    emotion: 喜出望外。

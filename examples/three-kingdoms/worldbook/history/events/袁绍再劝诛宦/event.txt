@@ -1,0 +1,38 @@
+event_id: 袁绍再劝诛宦
+summary: 袁绍以张让、段圭流言于外，引窦武故事再劝何进速诛宦官；左右密报张让，张让转贿何苗入奏何太后，称何进专务杀伐；何太后纳其言。
+main_type: 天下
+tags:
+  - 密谋
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月02日
+  latest: 中平006年06月02日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 袁绍
+  - 何进
+  - 何太后
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 酖杀董后
+    - event_confirmed:
+        event_id: 张让贿何苗
+narrative_conditions: 董后既死，袁绍入见何进，密劝诛宦。
+public_info:
+  - 袁绍以张让、段圭流言于外，引窦武故事再劝何进速诛宦官。
+  - 何进答且容商议。
+  - 左右密报张让，张让转贿何苗入奏何太后，称何进专务杀伐。
+  - 何太后纳何苗之言，护宦之意愈坚。
+secret_info:
+  - 何进身边有十常侍耳目，密议即刻外泄。
+  - 何苗得贿，已为十常侍在何太后处的内应。
+default_branch: 再劝
+branches:
+  - branch_id: 再劝
+    branch_conditions: 袁绍再劝诛宦，何进犹豫。
+    branch_outcomes: 何苗入奏，何太后护宦之意愈坚。

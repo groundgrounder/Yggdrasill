@@ -1,0 +1,27 @@
+event_id: 角习天书得能
+summary: 角得此书，晓夜功习，能呼风唤雨，号为「太平道人」。
+main_type: 人物
+tags:
+  - 聚众
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平000年02月03日
+  latest: 中平000年02月03日
+location:
+  - 巨鹿郡
+confirmation_policy: auto
+core_participants:
+  - 张角
+prerequisites:
+  event_confirmed:
+    event_id: 山中授天书
+default_branch: 得能
+branches:
+  - branch_id: 得能
+    branch_conditions: 天书既得，功习不辍。
+    branch_outcomes: 张角能呼风唤雨，号太平道人。
+    changes:
+      - path: character.张角.身份
+        op: add
+        value: 太平道人

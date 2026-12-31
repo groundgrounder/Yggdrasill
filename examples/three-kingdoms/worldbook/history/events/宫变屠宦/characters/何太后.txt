@@ -1,0 +1,11 @@
+event_id: 宫变屠宦
+character_group_id: 何太后
+character_summary: 被张让等劫走北宫。
+character_role:
+  - 被劫者
+  - 太后
+knowledge:
+  - 知宫中已乱，十常侍挟帝后自保。
+  - 知自己被劫，已不能主政。
+subjective_memory:
+  - 记宫中火起、被挟而走之状。

@@ -1,0 +1,22 @@
+event_id: 许劭定评
+summary: 汝南许劭有知人之名，操往见之，问己何如人，两问方答，操闻评语大喜。
+main_type: 人物
+tags:
+  - 品鉴
+outcomes:
+  - 知识变化
+trigger_time:
+  earliest: 中平000年03月03日
+  latest: 中平000年03月03日
+confirmation_policy: auto
+core_participants:
+  - 曹操
+default_branch: 定评入手
+branches:
+  - branch_id: 定评入手
+    branch_conditions: 两问方答，评语既出。
+    branch_outcomes: 「能臣奸雄」之定评入手，操闻言大喜。
+    changes:
+      - path: character.曹操.知识
+        op: add
+        value: 许劭评「治世之能臣，乱世之奸雄」，闻言大喜

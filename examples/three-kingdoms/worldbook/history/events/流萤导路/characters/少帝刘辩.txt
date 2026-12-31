@@ -1,0 +1,11 @@
+event_id: 流萤导路
+character_group_id: 少帝刘辩
+character_summary: 随弟爬岸，随流萤引路而行。
+character_role:
+  - 随行者
+  - 皇帝
+knowledge:
+  - 知自己足痛难行，只能倚弟定计。
+  - 见流萤照路，心中稍安。
+subjective_memory:
+  - 记四更饥寒、相抱而哭之状。

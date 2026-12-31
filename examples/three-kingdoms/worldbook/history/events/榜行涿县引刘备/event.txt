@@ -1,0 +1,28 @@
+event_id: 榜行涿县引刘备
+summary: 榜文行到涿县，引出涿县中一个英雄：姓刘名备字玄德，中山靖王刘胜之后，汉景帝阁下玄孙；不甚好读书，性宽和寡言语，喜怒不言于色，素有大志，专好结交天下豪杰。
+main_type: 人物
+tags:
+  - 身世
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年04月01日
+  latest: 中平001年04月01日
+location:
+  - 涿县
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 刘焉
+prerequisites:
+  event_confirmed:
+    event_id: 幽州出榜招军
+default_branch: 引出
+branches:
+  - branch_id: 引出
+    branch_conditions: 招军榜文行达涿县。
+    branch_outcomes: 涿县英雄刘备见榜。
+    changes:
+      - path: character.刘备.身份
+        op: add
+        value: 汉室宗亲（中山靖王刘胜之后）

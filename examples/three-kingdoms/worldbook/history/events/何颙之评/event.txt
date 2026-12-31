@@ -1,0 +1,22 @@
+event_id: 何颙之评
+summary: 南阳何颙见操，断言汉室将亡，安天下者必此人也。
+main_type: 人物
+tags:
+  - 品鉴
+outcomes:
+  - 知识变化
+trigger_time:
+  earliest: 中平000年03月02日
+  latest: 中平000年03月02日
+confirmation_policy: auto
+core_participants:
+  - 曹操
+default_branch: 获评
+branches:
+  - branch_id: 获评
+    branch_conditions: 操之行迹渐为名士所知。
+    branch_outcomes: 何颙断言安天下者必操。
+    changes:
+      - path: character.曹操.知识
+        op: add
+        value: 何颙言汉室将亡安天下者必此人也

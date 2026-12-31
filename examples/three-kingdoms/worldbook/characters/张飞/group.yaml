@@ -1,0 +1,19 @@
+display_name: 张飞
+aliases:
+  - 翼德
+pack: 第一回群像
+category: 结义兄弟
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 涿县
+profiles:
+  - profile_id: 张飞·庄主期
+    default: true
+    initial_abilities:
+      勇力: 绝伦
+  - profile_id: 张飞·结义起兵期
+    parent_profile: 张飞·庄主期
+    condition:
+      event_confirmed:
+        event_id: 桃园结义
+        branch_id: 结义

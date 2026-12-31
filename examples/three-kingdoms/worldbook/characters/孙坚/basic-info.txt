@@ -1,0 +1,11 @@
+name: 孙坚
+gender: 男
+species: 汉人
+origin: 吴郡富春人，孙武子之后。
+appearance:
+  build: 虎体熊腰
+  features:
+    - 广额阔面
+abilities:
+  traits: []
+  skill_notes: []

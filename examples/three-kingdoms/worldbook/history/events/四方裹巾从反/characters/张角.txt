@@ -1,0 +1,5 @@
+event_id: 四方裹巾从反
+character_group_id: 张角
+character_summary: 举兵之号既立，四方百姓裹黄巾从之。
+character_role:
+  - 从反之主

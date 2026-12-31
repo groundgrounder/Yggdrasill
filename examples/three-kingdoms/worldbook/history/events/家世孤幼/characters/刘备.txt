@@ -1,0 +1,6 @@
+event_id: 家世孤幼
+character_group_id: 刘备
+character_summary: 孤幼事母，家贫贩屦织席。
+character_role:
+  - 楼桑村孤儿
+  - 事母之人

@@ -1,0 +1,11 @@
+event_id: 董卓入京专权
+character_group_id: 董卓
+character_summary: 屯兵城外，横行街市，兼并何进旧部。
+character_role:
+  - 专权者
+  - 西凉军主
+knowledge:
+  - 知京中已无制己之兵。
+  - 知朝臣畏己兵势，不敢异议。
+subjective_memory:
+  - 记铁甲马军入城、百姓惶惶之状。

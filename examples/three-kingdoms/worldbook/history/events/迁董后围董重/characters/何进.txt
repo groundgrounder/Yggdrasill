@@ -1,0 +1,11 @@
+event_id: 迁董后围董重
+character_group_id: 何进
+character_summary: 召三公奏迁董太后，点禁军围董重府。
+character_role:
+  - 主议者
+  - 围府者
+knowledge:
+  - 知太后之意是要断董氏根基。
+  - 知董重掌兵，先围其府可去其势。
+subjective_memory:
+  - 记董重自刎后堂之状。

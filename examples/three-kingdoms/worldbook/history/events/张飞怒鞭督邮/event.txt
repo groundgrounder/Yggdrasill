@@ -1,0 +1,33 @@
+event_id: 张飞怒鞭督邮
+summary: 张飞饮闷酒过馆驿，闻五六十老人痛哭告督邮逼吏害刘公，大怒，迳入后堂揪督邮头发，扯至县前马桩缚住，折柳条十数枝痛打。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年07月04日
+  latest: 中平001年07月04日
+location:
+  - 安喜县
+  - 馆驿
+confirmation_policy: auto
+core_participants:
+  - 张飞
+  - 督邮
+prerequisites:
+  event_confirmed:
+    event_id: 督邮行部
+narrative_conditions: 张飞饮了数杯闷酒，乘马从馆驿前过。
+public_info:
+  - 五六十老人聚在馆驿门前痛哭，告督邮逼勒县吏、欲害刘公。
+  - 张飞大怒，迳入馆驿后堂，揪督邮头发扯至县前马桩缚住。
+  - 张飞折柳条十数枝，着力鞭打督邮两腿。
+secret_info:
+  - 张飞此举是为刘备抱不平，非受刘备指使。
+  - 督邮被缚时全无平日威风，只余哀告。
+default_branch: 怒鞭
+branches:
+  - branch_id: 怒鞭
+    branch_conditions: 张飞闻老人哭诉，怒入馆驿。
+    branch_outcomes: 督邮被缚于马桩，受柳条痛打。

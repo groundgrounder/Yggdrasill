@@ -1,0 +1,32 @@
+event_id: 三面破宛城
+summary: 朱隽三面攻宛城，留东门不围；孙坚先登，夺赵弘之槊刺其下马；朱隽大军随后掩杀，南阳一路十数郡皆平。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月23日
+  latest: 中平001年05月23日
+location:
+  - 宛城
+confirmation_policy: auto
+core_participants:
+  - 孙坚
+  - 朱隽
+prerequisites:
+  event_confirmed:
+    event_id: 孙坚来援
+narrative_conditions: 孙坚来援后，朱隽分兵三面攻城。
+public_info:
+  - 朱隽令孙坚攻南门、刘备攻北门、自攻西门，留东门纵贼出走。
+  - 孙坚首先登城，斩贼二十余人；赵弘飞马突槊，孙坚夺其槊刺赵弘下马。
+  - 朱隽大军掩杀，南阳一路十数郡皆平。
+secret_info:
+  - 留东门是故意纵贼，使其无死守之心。
+  - 孙坚夺槊骑敌马，是此战破城之机。
+default_branch: 破城
+branches:
+  - branch_id: 破城
+    branch_conditions: 三面攻城，留东门以纵其走。
+    branch_outcomes: 孙坚刺赵弘，朱隽大军掩杀，南阳十数郡皆平。

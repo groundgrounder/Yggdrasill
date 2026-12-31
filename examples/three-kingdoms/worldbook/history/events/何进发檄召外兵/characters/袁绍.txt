@@ -1,0 +1,30 @@
+event_id: 何进发檄召外兵
+character_group_id: 袁绍
+character_summary: 献召四方外兵入京之策。
+character_role:
+  - 献策者
+  - 司隶校尉
+applies_to_branches:
+  - 发檄召兵
+  - 纳谏止召
+knowledge:
+  - 知太后护宦官，正言难入。
+  - 知外兵一入可胁太后，亦可能反受其制。
+by_branch:
+  发檄召兵:
+    knowledge:
+      - 知何进从其计，檄已发往各镇。
+  纳谏止召:
+    knowledge:
+      - 知何进不用其计，外兵未召。
+trigger_dialogue:
+  - situation: 何进出宫
+    lines:
+      - 大事若何？
+    purpose: 问太后之意。
+    emotion: 急问。
+  - situation: 何进言太后不允
+    lines:
+      - 可召四方英雄人士，勒兵来京，尽诛阉竖。此时事急，不容太后不从。
+    purpose: 献召外兵胁太后之策。
+    emotion: 果断。

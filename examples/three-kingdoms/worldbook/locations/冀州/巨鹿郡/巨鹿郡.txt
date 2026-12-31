@@ -1,0 +1,9 @@
+id: 巨鹿郡
+类型: 州郡
+概况: 张角所出之郡。
+coords:
+  - -60里
+  - -80里
+channels:
+  - target: 曲阳
+    terrain: 官道

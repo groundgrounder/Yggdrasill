@@ -1,0 +1,11 @@
+event_id: 劫帝奔北邙
+character_group_id: 张让
+character_summary: 劫少帝与陈留王连夜奔北邙山。
+character_role:
+  - 劫帝者
+  - 中常侍
+knowledge:
+  - 知宫外兵将必追，须连夜远走。
+  - 知挟帝在手，尚可求活。
+subjective_memory:
+  - 记冒烟突火出宫之状。

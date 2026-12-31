@@ -1,0 +1,16 @@
+id: 涿郡
+类型: 州郡
+概况: 张飞世居之郡，庄田所在。
+coords:
+  - -100里
+  - -140里
+channels:
+  - target: 幽州
+    terrain: 官道
+basemap:
+  file: 涿郡.svg
+  bounds:
+    - -15里
+    - -8.1里
+    - 11里
+    - 10.1里

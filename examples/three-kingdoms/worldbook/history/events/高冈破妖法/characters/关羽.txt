@@ -1,0 +1,11 @@
+event_id: 高冈破妖法
+character_group_id: 关羽
+character_summary: 引军一千伏于高冈，候贼至齐泼秽物。
+character_role:
+  - 伏军者
+  - 破法者
+knowledge:
+  - 知秽物可解妖法，须待贼军过山头再泼。
+  - 知自己与张飞分伏左右，以号砲为信。
+subjective_memory:
+  - 记纸人草马纷纷坠地之状。

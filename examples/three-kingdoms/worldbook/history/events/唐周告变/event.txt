@@ -1,0 +1,25 @@
+event_id: 唐周告变
+summary: 唐周乃径赴省中告变。
+main_type: 天下
+tags:
+  - 密谋
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年02月07日
+  latest: 中平001年02月07日
+location:
+  - 省中
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  event_confirmed:
+    event_id: 三张决意取天下
+    branch_id: 乘势取天下
+secret_info:
+  - 唐周持书径赴省中告变，张角未先知其变。
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 持书之人径赴省中。
+    branch_outcomes: 密事上闻。

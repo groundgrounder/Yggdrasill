@@ -1,0 +1,11 @@
+event_id: 赦罪守平原
+character_group_id: 关羽
+character_summary: 随兄至平原，重整军马。
+character_role:
+  - 随行者
+  - 整军者
+knowledge:
+  - 知刘备前罪已赦，复得县职。
+  - 知平原是重整之地，须先积粮练兵。
+subjective_memory:
+  - 记自代州转赴平原之状。

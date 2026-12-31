@@ -1,0 +1,5 @@
+event_id: 别投卢植
+character_group_id: 邹靖
+character_summary: 欲回，引军自回幽州。
+character_role:
+  - 归州之将

@@ -1,0 +1,32 @@
+event_id: 刘陶陈耽死谏
+summary: 帝在后园与十常侍饮宴，谏议大夫刘陶大恸切谏，帝怒呼斩；司徒陈耽喝住武士，入谏以头撞阶；二人俱下狱，是夜十常侍于狱中谋杀之。
+main_type: 天下
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年07月15日
+  latest: 中平001年07月15日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 汉灵帝
+prerequisites:
+  event_confirmed:
+    event_id: 四方告急藏表
+narrative_conditions: 帝在后园与十常侍饮宴，刘陶迳入大恸。
+public_info:
+  - 刘陶于帝前大恸，历数十常侍卖官害民、四方盗贼并起。
+  - 十常侍免冠跪伏痛哭，乞归田里。
+  - 帝怒，命武士推出斩刘陶；陈耽喝住武士，入谏以头撞阶。
+  - 二人俱下狱，是夜十常侍于狱中谋杀之。
+secret_info:
+  - 十常侍跪伏乞怜是作态，退后即下杀手。
+  - 帝并不知二人当夜死于狱中。
+default_branch: 死谏
+branches:
+  - branch_id: 死谏
+    branch_conditions: 刘陶、陈耽相继直谏，帝怒下狱。
+    branch_outcomes: 二臣死于狱中。

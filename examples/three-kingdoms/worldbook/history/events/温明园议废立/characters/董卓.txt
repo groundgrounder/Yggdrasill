@@ -1,0 +1,22 @@
+event_id: 温明园议废立
+character_group_id: 董卓
+character_summary: 带剑入席，厉声宣废立之议。
+character_role:
+  - 主议者
+  - 西凉军主
+knowledge:
+  - 知百官畏己兵势，不敢先应。
+  - 知须以威压定众心。
+subjective_memory:
+  - 记百官侧耳之状。
+trigger_dialogue:
+  - situation: 酒行数巡，停酒止乐
+    lines:
+      - 吾有一言，众官静听。
+    purpose: 压住席面，宣示己意。
+    emotion: 厉声。
+  - situation: 宣废立之议
+    lines:
+      - 天子为万民之主，无威仪不可以奉宗庙社稷。今上懦弱，不若陈留王聪明好学，可承大位。吾欲废帝，立陈留王，诸大臣以为何如？
+    purpose: 逼百官表态。
+    emotion: 逼问。

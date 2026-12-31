@@ -1,0 +1,10 @@
+event_id: 何进入宫遇害
+character_group_id: 袁术
+character_summary: 领精兵布列青琐门外。
+character_role:
+  - 领兵者
+knowledge:
+  - 知宫中若有变，须即刻攻门。
+  - 知懿旨不许护兵入宫。
+subjective_memory:
+  - 记青琐门外列兵之状。

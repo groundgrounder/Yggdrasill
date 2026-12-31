@@ -1,0 +1,12 @@
+event_id: 南华自号离场
+character_group_id: 南华老仙
+character_summary: 自报号后化阵清风而去。
+character_role:
+  - 授书仙翁
+  - 离尘之人
+trigger_dialogue:
+  - situation: 受书者拜问姓名。
+    lines:
+      - 吾乃南华老仙也。
+    purpose: 自报仙号。
+    emotion: 言讫即去，不留于世。

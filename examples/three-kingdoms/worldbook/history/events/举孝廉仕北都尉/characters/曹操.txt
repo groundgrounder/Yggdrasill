@@ -1,0 +1,5 @@
+event_id: 举孝廉仕北都尉
+character_group_id: 曹操
+character_summary: 年二十举孝廉，任北都尉设五色棒立威。
+character_role:
+  - 执法之尉

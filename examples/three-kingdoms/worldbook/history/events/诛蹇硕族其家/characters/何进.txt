@@ -1,0 +1,22 @@
+event_id: 诛蹇硕族其家
+character_group_id: 何进
+character_summary: 听太后之劝，仅族蹇硕家，不从袁绍尽诛之议。
+character_role:
+  - 决事者
+  - 大将军
+knowledge:
+  - 知袁绍所言斩草除根有理，然太后不许。
+  - 知自己不忍尽诛旧日近侍。
+subjective_memory:
+  - 记太后密谕之语。
+trigger_dialogue:
+  - situation: 出宫后告众官
+    lines:
+      - 蹇硕设谋害我，可族灭其家。其余不必妄加残害。
+    purpose: 宣示只诛蹇硕一家。
+    emotion: 决断。
+  - situation: 袁绍再劝斩草除根
+    lines:
+      - 吾意已决，汝勿多言。
+    purpose: 止其再谏。
+    emotion: 不悦。

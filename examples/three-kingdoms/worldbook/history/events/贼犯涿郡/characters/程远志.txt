@@ -1,0 +1,6 @@
+event_id: 贼犯涿郡
+character_group_id: 程远志
+character_summary: 统兵五万来犯涿郡，进至大兴山。
+character_role:
+  - 犯境之将
+  - 统众五万者

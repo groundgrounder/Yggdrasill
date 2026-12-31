@@ -1,0 +1,40 @@
+event_id: 半路遇槛车
+summary: 到得半路，只见一簇军马护送一辆槛车，车中之囚乃卢植也；玄德大惊，滚鞍下马问其缘故。
+main_type: 人物
+tags:
+  - 悬置
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月13日
+  latest: 中平001年05月13日
+location:
+  - 半路（未名）
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+  - 卢植
+prerequisites:
+  event_confirmed:
+    event_id: 嵩令回助广宗
+default_branch: 道遇
+branches:
+  - branch_id: 道遇
+    branch_conditions: 回程之军与押囚之军相遇于半路。
+    branch_outcomes: 师门蒙难当道。
+    changes:
+      - path: character.卢植.location
+        op: set
+        value: 半路（未名）
+      - path: character.刘备.location
+        op: set
+        value: 半路（未名）
+      - path: character.关羽.location
+        op: set
+        value: 半路（未名）
+      - path: character.张飞.location
+        op: set
+        value: 半路（未名）

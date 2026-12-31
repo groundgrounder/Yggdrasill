@@ -1,0 +1,17 @@
+event_id: 急止杀卓投朱隽
+character_group_id: 关羽
+character_summary: 与刘备同止张飞，随兄投朱隽。
+character_role:
+  - 急止杀卓者
+  - 同行者
+knowledge:
+  - 知张飞性发难制，唯二兄相劝可止。
+  - 知董卓轻慢已失三人之心。
+subjective_memory:
+  - 记董卓军前无礼。
+trigger_dialogue:
+  - situation: 张飞提刀欲杀董卓
+    lines:
+      - 他是朝廷命官，岂可擅杀？
+    purpose: 与刘备同止张飞。
+    emotion: 短促而急。

@@ -1,0 +1,15 @@
+core_identity:
+  - 奉遣出阵的贼军副将
+principles:
+  - 奉主将之遣即出战迎敌。
+  - 阵前听主将号令，不自专进退。
+values:
+  - 主将之令
+  - 阵前之功
+speech:
+  self_and_address: 军中号副将。
+general_reactions:
+  - 奉遣出战: 挺身迎敌。
+  - 被敌将直取: 挺矛应战，不退。
+taboos:
+  - 不奉令而退。

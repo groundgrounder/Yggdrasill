@@ -1,0 +1,6 @@
+event_id: 冒姓出身
+character_group_id: 曹操
+character_summary: 生于曹嵩冒姓之家，小字阿瞒一名吉利。
+character_role:
+  - 宦官养孙
+  - 谯郡之子

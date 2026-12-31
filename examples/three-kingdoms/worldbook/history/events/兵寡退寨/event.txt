@@ -1,0 +1,23 @@
+event_id: 兵寡退寨
+summary: 贼众见救兵至分兵混战；玄德兵寡不胜，退三十里下寨。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月04日
+  latest: 中平001年05月04日
+location:
+  - 青州城
+confirmation_policy: auto
+core_participants:
+  - 刘备
+prerequisites:
+  event_confirmed:
+    event_id: 青州乞救
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 贼众分兵混战。
+    branch_outcomes: 救兵退三十里下寨。

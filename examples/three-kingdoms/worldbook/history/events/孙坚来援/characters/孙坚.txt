@@ -1,0 +1,17 @@
+event_id: 孙坚来援
+character_group_id: 孙坚
+character_summary: 引淮泗精兵来援朱隽。
+character_role:
+  - 援将
+  - 先登之将
+knowledge:
+  - 知宛城久攻不下，正是立功之机。
+  - 知所率乡中少年与商旅须以战功立威。
+subjective_memory:
+  - 记少年时钱塘提刀退海贼、后会稽斩许昌之事。
+trigger_dialogue:
+  - situation: 自述少年擒贼旧事
+    lines:
+      - 此贼可擒也。
+    purpose: 追述少年胆气。
+    emotion: 平静自述。

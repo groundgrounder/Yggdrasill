@@ -1,0 +1,13 @@
+display_name: 督邮
+aliases:
+  - 安喜督邮
+pack: 第二三回群像
+category: 地方官吏
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 安喜县
+profiles:
+  - profile_id: 督邮·安喜督邮期
+    default: true
+    initial_abilities:
+      勇力: 常人

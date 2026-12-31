@@ -1,0 +1,11 @@
+event_id: 白身受辱
+character_group_id: 刘备
+character_summary: 被问现居何职，据实答以白身，受卓之轻。
+character_role:
+  - 答白身之人
+  - 受辱之客
+trigger_dialogue:
+  - situation: 被问现居何职。
+    lines:
+      - 白身。
+    purpose: 据实自陈无职。

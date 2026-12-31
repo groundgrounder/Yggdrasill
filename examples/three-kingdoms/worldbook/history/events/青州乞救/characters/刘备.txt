@@ -1,0 +1,10 @@
+event_id: 青州乞救
+character_group_id: 刘备
+character_summary: 州府议青州乞援之事，请命往救。
+character_role:
+  - 请往之人
+trigger_dialogue:
+  - situation: 州府议牒文乞援之事。
+    lines:
+      - 备愿往救之。
+    purpose: 请命往救青州。

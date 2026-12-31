@@ -1,0 +1,22 @@
+event_id: 流萤导路
+character_group_id: 陈留王刘协
+character_summary: 定计以衣相结爬岸，随流萤引路而行。
+character_role:
+  - 定计者
+  - 随萤者
+knowledge:
+  - 知伏在草中终非长久，须另寻活路。
+  - 知流萤引路是异兆，可随之而行。
+subjective_memory:
+  - 记四更露水湿衣、腹中饥饿之状。
+trigger_dialogue:
+  - situation: 伏至四更，露水湿衣
+    lines:
+      - 此间不可久恋，须别寻活路。
+    purpose: 劝兄离此。
+    emotion: 低声而急。
+  - situation: 流萤成群照路
+    lines:
+      - 此天助我兄弟也！
+    purpose: 定随萤而行。
+    emotion: 惊喜而压低声音。

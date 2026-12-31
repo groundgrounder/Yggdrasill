@@ -1,0 +1,11 @@
+event_id: 董卓入京专权
+character_group_id: 陈留王刘协
+character_summary: 在宫中目睹董卓出入无忌。
+character_role:
+  - 被制之王
+  - 皇弟
+knowledge:
+  - 知董卓兵势在城外，朝中无人能制。
+  - 知自己曾叱董卓，日后必为所忌。
+subjective_memory:
+  - 记董卓带甲入宫之状。

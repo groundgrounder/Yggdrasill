@@ -1,0 +1,85 @@
+event_id: 李肃说吕布
+character_group_id: 李肃
+character_summary: 携赤兔马与金珠玉带至吕布寨游说。
+character_role:
+  - 说客
+  - 赍礼者
+applies_to_branches:
+  - 受赂弑原
+  - 拒贿护原
+knowledge:
+  - 知吕布勇而无谋，见利忘义。
+  - 知须先叙旧情，再以利动之。
+by_branch:
+  受赂弑原:
+    knowledge:
+      - 知吕布已动心，约明日来降。
+  拒贿护原:
+    knowledge:
+      - 知吕布不肯背丁原，说降不成。
+trigger_dialogue:
+  - situation: 至吕布寨前被伏路军人围住
+    lines:
+      - 可速报吕将军，有故人来见。
+    purpose: 通报来意。
+    emotion: 从容。
+  - situation: 与吕布相见
+    lines:
+      - 贤弟别来无恙！
+    purpose: 先叙旧情。
+    emotion: 亲热。
+  - situation: 吕布问现居何职
+    lines:
+      - 见任虎贲中郎将之职。闻贤弟匡扶社稷，不胜之喜。有良马一匹，日行千里，渡水登山，如履平地，名曰『赤兔』：特献与贤弟，以助虎威。
+    purpose: 献马并抬高其身价。
+    emotion: 谦恭。
+  - situation: 吕布问何以报
+    lines:
+      - 某为义气而来，岂望报乎？
+    purpose: 以义气掩饰来意。
+    emotion: 坦然。
+  - situation: 酒酣试探
+    lines:
+      - 肃与贤弟少得相见；令尊却常会来。
+    purpose: 以「令尊」试探其心。
+    emotion: 似醉非醉。
+  - situation: 吕布问令尊何人
+    lines:
+      - 非也﹔某说今日丁刺史耳。
+    purpose: 点破所指。
+    emotion: 笑。
+  - situation: 吕布自叹屈居人下
+    lines:
+      - 『良禽择木而栖，贤臣择主而事。』见机不早，悔之晚矣。
+    purpose: 引谚劝其择主。
+    emotion: 意味深长。
+  - situation: 吕布自叹屈居人下
+    lines:
+      - 贤弟有擎天驾海之才，四海孰不钦敬？功名富贵，如探囊取物，何言无奈而在人之下乎？
+    purpose: 激其不甘。
+    emotion: 叹赏。
+  - situation: 吕布问何人为英雄
+    lines:
+      - 某遍观群臣，皆不如董卓，董卓为人敬贤礼士，赏罚分明，终成大业。
+    purpose: 荐董卓。
+    emotion: 笃定。
+  - situation: 吕布问门路
+    lines:
+      - 此是董公久慕大名，特令某将此奉献。赤兔马亦董公所赠也。
+    purpose: 亮出董卓之名。
+    emotion: 低声。
+  - situation: 吕布问何以报董公
+    lines:
+      - 如某之不才，尚为虎贲中郎将；公若到彼，贵不可言。
+    purpose: 许以高位。
+    emotion: 诱惑。
+  - situation: 吕布自愧无功
+    lines:
+      - 功在翻手之间，公不肯为耳。
+    purpose: 点出杀丁原之功。
+    emotion: 压低声音。
+  - situation: 吕布问杀丁原可否
+    lines:
+      - 贤弟若能如此，真莫大之功也！但事不宜迟，在于速决。
+    purpose: 促其速决。
+    emotion: 急切。

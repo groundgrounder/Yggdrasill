@@ -1,0 +1,17 @@
+event_id: 董太后垂帘
+character_group_id: 张让
+character_summary: 劝董太后垂帘，封陈留王与董重。
+character_role:
+  - 献策者
+  - 中常侍
+knowledge:
+  - 知董太后与何太后争权，可借其势。
+  - 知垂帘、封王、掌兵三事并举，方能制何进。
+subjective_memory:
+  - 记董太后问计之语。
+trigger_dialogue:
+  - situation: 董太后问如何争权
+    lines:
+      - 娘娘可临朝，垂帘听政；封皇子协为王；加国舅董重大官，掌握军权；重用臣等：大事可图矣。
+    purpose: 献夺权之策。
+    emotion: 低声道来。

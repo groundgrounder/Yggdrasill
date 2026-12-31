@@ -1,0 +1,26 @@
+event_id: 擒斩马元义
+summary: 帝召大将军何进调兵擒马元义，斩之；次收封胥（亦作封谞）等一干人下狱。
+main_type: 天下
+tags:
+  - 朝政
+outcomes:
+  - 剧情条件变化
+trigger_time:
+  earliest: 中平001年02月08日
+  latest: 中平001年02月08日
+location:
+  - 省中
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  event_confirmed:
+    event_id: 唐周告变
+default_branch: 镇压
+branches:
+  - branch_id: 镇压
+    branch_conditions: 告变之奏既达。
+    branch_outcomes: 内应线被拔除，马元义被斩，封胥（亦作封谞）等下狱。
+    changes:
+      - path: world.plot_flags.内应暗线
+        op: set
+        value: 已拔

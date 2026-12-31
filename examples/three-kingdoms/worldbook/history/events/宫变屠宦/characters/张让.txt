@@ -1,0 +1,17 @@
+event_id: 宫变屠宦
+character_group_id: 张让
+character_summary: 掷出何进首级，劫何太后与少帝、陈留王走北宫。
+character_role:
+  - 劫帝者
+  - 中常侍
+knowledge:
+  - 知何进已死，宫外兵将必反。
+  - 知挟帝后在手，尚有一线生路。
+subjective_memory:
+  - 记宫门外呼声震天之状。
+trigger_dialogue:
+  - situation: 袁绍在宫门外大叫
+    lines:
+      - 何进谋反，已伏诛矣。其余胁从，尽皆赦宥。
+    purpose: 以诏谕分化宫外兵将。
+    emotion: 高声宣谕。

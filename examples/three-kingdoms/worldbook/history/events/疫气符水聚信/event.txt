@@ -1,0 +1,25 @@
+event_id: 疫气符水聚信
+summary: 中平元年正月内，疫气流行，张角散施符水为人治病，自称「大贤良师」。
+main_type: 人物
+tags:
+  - 聚众
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年01月05日
+  latest: 中平001年01月05日
+confirmation_policy: auto
+core_participants:
+  - 张角
+prerequisites:
+  event_confirmed:
+    event_id: 角习天书得能
+default_branch: 施药
+branches:
+  - branch_id: 施药
+    branch_conditions: 疫气流行，符水应时。
+    branch_outcomes: 张角以符水治病聚信，自称大贤良师。
+    changes:
+      - path: character.张角.身份
+        op: add
+        value: 大贤良师

@@ -1,0 +1,37 @@
+event_id: 何进发檄召外兵
+character_group_id: 何进
+character_summary: 白太后欲诛中涓，太后不允；从袁绍之策或纳陈曹之谏。
+character_role:
+  - 主事者
+  - 决计者
+applies_to_branches:
+  - 发檄召兵
+  - 纳谏止召
+knowledge:
+  - 知太后必不允尽诛宦官。
+  - 知朝臣中有人主张召外兵，有人力言其祸。
+by_branch:
+  发檄召兵:
+    knowledge:
+      - 从袁绍之策，发檄召四方外兵入京。
+  纳谏止召:
+    knowledge:
+      - 纳陈琳、曹操之谏，止外兵之召。
+trigger_dialogue:
+  - situation: 出宫后袁绍迎问
+    lines:
+      - 太后不允，如之奈何？
+    purpose: 告以太后不准。
+    emotion: 无奈。
+  - situation: 陈琳极谏召外兵之祸
+    lines:
+      - 此懦夫之见也！
+    purpose: 斥其怯懦。
+    emotion: 笑而斥之。
+  - situation: 闻袁绍召外兵之策
+    lines:
+      - 此计大妙！
+    purpose: 采纳其计。
+    emotion: 欣然。
+    restrictions:
+      - 仅在何进决意发檄召兵时说出。

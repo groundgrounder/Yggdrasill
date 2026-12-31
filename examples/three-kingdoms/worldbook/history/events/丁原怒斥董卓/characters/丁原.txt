@@ -1,0 +1,17 @@
+event_id: 丁原怒斥董卓
+character_group_id: 丁原
+character_summary: 推案直出，怒斥董卓妄议废立。
+character_role:
+  - 怒斥者
+  - 荆州刺史
+knowledge:
+  - 知董卓以兵势逼百官。
+  - 知自己若不言，废立即成。
+subjective_memory:
+  - 记百官侧耳不敢出声之状。
+trigger_dialogue:
+  - situation: 董卓宣废立之议
+    lines:
+      - 不可！不可！汝是何人，敢发大语？天子乃先帝嫡子，初无过失，何得妄议废立？汝欲为篡逆耶？
+    purpose: 当筵斥其篡逆。
+    emotion: 大呼。

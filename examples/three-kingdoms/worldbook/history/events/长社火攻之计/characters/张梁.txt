@@ -1,0 +1,5 @@
+event_id: 长社火攻之计
+character_group_id: 张梁
+character_summary: 贼战不利，随败军退入长社，依草结营。
+character_role:
+  - 依草结营之将

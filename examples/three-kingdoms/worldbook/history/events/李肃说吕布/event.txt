@@ -1,0 +1,55 @@
+event_id: 李肃说吕布
+summary: 李肃赍礼至吕布寨，先叙旧情，献赤兔马；酒酣以「令尊」试探，再以良禽择木相劝，列金珠玉带，明言皆董卓所赠；吕布沉吟，择其去就。
+main_type: 人物
+tags:
+  - 密谋
+outcomes:
+  - 能力变化
+  - 剧情条件变化
+trigger_time:
+  earliest: 中平006年06月15日
+  latest: 中平006年06月15日
+location:
+  - 吕布寨（未名）
+confirmation_policy: auto
+core_participants:
+  - 李肃
+  - 吕布
+prerequisites:
+  event_confirmed:
+    event_id: 李肃献贿降计
+narrative_conditions: 李肃赍赤兔马并金珠玉带至吕布寨。
+public_info:
+  - 李肃至吕布寨，先叙同乡旧情，献赤兔马。
+  - 酒酣之后，李肃以「令尊」试探，再以良禽择木相劝。
+  - 李肃列金珠玉带于吕布之前，明言皆董卓所赠。
+  - 吕布沉吟良久，未即答。
+secret_info:
+  - 李肃此行是要吕布背丁原而归董卓。
+  - 吕布已动心，只碍于旧主之名，尚未出口。
+default_branch: 受赂弑原
+branches:
+  - branch_id: 受赂弑原
+    branch_conditions: 吕布受赤兔马与金珠玉带，决意杀丁原归董卓。
+    branch_outcomes: 吕布约明日来降，李肃回报董卓。
+    changes:
+      - path: world.plot_flags.吕布之择
+        op: set
+        value: 受赂弑原
+      - path: character.吕布.equipment.赤兔马
+        op: add
+        value:
+          state: 完好
+          position: 随身
+      - path: character.吕布.equipment.金珠玉带
+        op: add
+        value:
+          state: 完好
+          position: 随身
+  - branch_id: 拒贿护原
+    branch_conditions: 吕布拒赤兔马与金珠玉带，斥李肃之诱。
+    branch_outcomes: 吕布不留李肃之礼，仍护丁原。
+    changes:
+      - path: world.plot_flags.吕布之择
+        op: set
+        value: 拒贿护原

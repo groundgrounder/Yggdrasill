@@ -1,0 +1,22 @@
+event_id: 李肃献贿降计
+character_group_id: 董卓
+character_summary: 从李肃之计，以赤兔马、金珠玉带遣其说吕布。
+character_role:
+  - 主君
+  - 西凉军主
+knowledge:
+  - 知吕布之勇可抵一军。
+  - 知名马金珠虽重，得吕布则可图天下。
+subjective_memory:
+  - 记李肃自荐之语。
+trigger_dialogue:
+  - situation: 李肃请行
+    lines:
+      - 汝将何以说之？
+    purpose: 问其说降之策。
+    emotion: 审视。
+  - situation: 李肃请以赤兔马为饵
+    lines:
+      - 此言可乎？
+    purpose: 问李儒可否。
+    emotion: 迟疑。

@@ -1,0 +1,16 @@
+id: 幽州
+类型: 州郡
+概况: 汉境北边之州。
+coords:
+  - 880里
+  - 1420里
+channels:
+  - target: 渔阳
+    terrain: 官道
+basemap:
+  file: 幽州.svg
+  bounds:
+    - -623.5里
+    - -179里
+    - 273.5里
+    - 159里

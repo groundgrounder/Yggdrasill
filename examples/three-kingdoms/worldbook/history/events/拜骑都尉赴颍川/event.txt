@@ -1,0 +1,30 @@
+event_id: 拜骑都尉赴颍川
+summary: 后为顿丘令；因黄巾起，拜为骑都尉，引马步军五千，前来颍川助战。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年03月05日
+  latest: 中平001年03月05日
+location:
+  - 颍川
+confirmation_policy: auto
+core_participants:
+  - 曹操
+prerequisites:
+  event_confirmed:
+    event_id: 星夜举兵
+default_branch: 拜将
+branches:
+  - branch_id: 拜将
+    branch_conditions: 黄巾既起，朝廷拜将遣兵。
+    branch_outcomes: 曹操以骑都尉领兵入颍川战场。
+    changes:
+      - path: character.曹操.职位.汉廷
+        op: set
+        value: 骑都尉（颍川助战）
+      - path: character.曹操.location
+        op: set
+        value: 颍川

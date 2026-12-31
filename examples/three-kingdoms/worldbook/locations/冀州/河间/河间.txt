@@ -1,0 +1,9 @@
+id: 河间
+类型: 州郡
+概况: 冀州境内的州郡。
+coords:
+  - 200里
+  - 160里
+channels:
+  - target: 涿郡
+    terrain: 官道

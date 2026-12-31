@@ -1,0 +1,6 @@
+event_id: 巨鹿三张登场
+character_group_id: 张角
+character_summary: 不第秀才张角与二弟见知于乡里。
+character_role:
+  - 巨鹿张氏之长
+  - 不第之人

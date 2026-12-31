@@ -1,0 +1,9 @@
+name: 张宝
+gender: 男
+species: 汉人
+origin: 巨鹿郡人。
+appearance:
+  build: 壮健之躯。
+abilities:
+  traits: []
+  skill_notes: []

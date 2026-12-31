@@ -1,0 +1,11 @@
+event_id: 温明园议废立
+character_group_id: 王允
+character_summary: 赴宴观变，席末以缓语散席。
+character_role:
+  - 赴宴者
+  - 圆场者
+knowledge:
+  - 知董卓势大，当场硬争无益。
+  - 知须先保百官安全，再图后计。
+subjective_memory:
+  - 记丁原、卢植相继折董之状。

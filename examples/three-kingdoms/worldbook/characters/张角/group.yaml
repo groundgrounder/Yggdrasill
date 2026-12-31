@@ -1,0 +1,15 @@
+display_name: 张角
+aliases:
+  - 太平道人
+  - 大贤良师
+  - 天公将军
+pack: 第一回群像
+category: 黄巾首众
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 巨鹿郡
+profiles:
+  - profile_id: 张角·太平道期
+    default: true
+    initial_abilities:
+      勇力: 常人

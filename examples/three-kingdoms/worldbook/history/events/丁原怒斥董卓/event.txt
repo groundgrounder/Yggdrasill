@@ -1,0 +1,35 @@
+event_id: 丁原怒斥董卓
+summary: 座上一人推案直出，立于筵前，大呼「不可！不可！汝是何人，敢发大语」，乃荆州刺史丁原；董卓叱为「顺我者生，逆我者死」，掣剑欲斩；李儒见丁原背后一人手执方天画戟、怒目而视，急进圆场，众劝丁原上马而去。
+main_type: 人物
+tags:
+  - 朝政
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月13日
+  latest: 中平006年06月14日
+location:
+  - 温明园
+confirmation_policy: auto
+core_participants:
+  - 丁原
+  - 董卓
+  - 吕布
+  - 李儒
+prerequisites:
+  event_confirmed:
+    event_id: 温明园议废立
+narrative_conditions: 董卓于温明园宣废立，百官侧耳。
+public_info:
+  - 丁原推案直出，立于筵前，大呼不可。
+  - 丁原斥董卓非人臣，何得妄议废立。
+  - 董卓怒叱顺我者生、逆我者死，掣剑欲斩丁原。
+  - 李儒见吕布持戟怒目，急进圆场；众人劝丁原上马而去。
+secret_info:
+  - 李儒圆场是怕吕布当场动手，董卓难保。
+  - 丁原敢直言，是恃吕布之勇。
+default_branch: 怒斥
+branches:
+  - branch_id: 怒斥
+    branch_conditions: 丁原推案直出，怒斥董卓；吕布持戟怒目，李儒圆场。
+    branch_outcomes: 丁原上马而去，董卓暂忍。

@@ -1,0 +1,28 @@
+event_id: 广宗相拒
+summary: 时张角贼众十五万，植兵五万，相拒于广宗，未见胜负。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年03月06日
+  latest: 中平001年03月06日
+location:
+  - 广宗
+confirmation_policy: auto
+core_participants:
+  - 张角
+  - 卢植
+prerequisites:
+  event_confirmed:
+    event_id: 三路讨贼之诏
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 两军相值于广宗。
+    branch_outcomes: 十五万贼众与五万官兵相持不下。
+    changes:
+      - path: character.张角.location
+        op: set
+        value: 广宗

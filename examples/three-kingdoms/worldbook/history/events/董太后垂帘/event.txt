@@ -1,0 +1,40 @@
+event_id: 董太后垂帘
+summary: 董太后听张让之计，临朝垂帘听政，封皇子协为陈留王，封董重为骠骑将军。
+main_type: 天下
+tags:
+  - 朝政
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平006年04月05日
+  latest: 中平006年04月05日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 董太后
+  - 张让
+  - 陈留王刘协
+prerequisites:
+  event_confirmed:
+    event_id: 柩前立少帝
+narrative_conditions: 少帝新立，董太后召张让等入宫密议。
+public_info:
+  - 董太后召张让等入宫，问以争权之策。
+  - 张让献临朝垂帘、封皇子协为王、加董重掌兵之策。
+  - 董太后次日设朝降旨，封皇子协为陈留王，董重为骠骑将军。
+secret_info:
+  - 垂帘是要与何太后分权。
+  - 封王掌兵是为董氏门户预作兵势。
+default_branch: 垂帘
+branches:
+  - branch_id: 垂帘
+    branch_conditions: 董太后从张让之计，临朝垂帘。
+    branch_outcomes: 陈留王受封，董重掌兵。
+    changes:
+      - path: character.董太后.身份
+        op: add
+        value: 垂帘听政
+      - path: character.陈留王刘协.身份
+        op: add
+        value: 陈留王

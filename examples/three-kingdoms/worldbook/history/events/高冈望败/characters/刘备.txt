@@ -1,0 +1,11 @@
+event_id: 高冈望败
+character_group_id: 刘备
+character_summary: 纵马上高冈望汉军大败，见天公将军旗，判敌帅为张角。
+character_role:
+  - 望阵之将
+  - 判断敌帅者
+trigger_dialogue:
+  - situation: 高冈望旗，判断敌帅。
+    lines:
+      - 此张角也！可速战。
+    purpose: 判明敌帅，主张速战。

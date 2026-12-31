@@ -1,0 +1,11 @@
+event_id: 微铨安喜县尉
+character_group_id: 张飞
+character_summary: 随兄赴安喜，同桌同床，稠人广坐则侍立。
+character_role:
+  - 随行者
+  - 侍立者
+knowledge:
+  - 知刘备官微，心中不服。
+  - 知县中政事须先安民。
+subjective_memory:
+  - 记赴任途中散兵之状。

@@ -1,0 +1,35 @@
+event_id: 董卓屡败被代
+summary: 董卓屡败于黄巾，朝廷命皇甫嵩代之；董卓被夺前线之兵。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年05月17日
+  latest: 中平001年05月17日
+location:
+  - 广宗
+confirmation_policy: auto
+core_participants:
+  - 董卓
+  - 皇甫嵩
+prerequisites:
+  event_confirmed:
+    event_id: 张飞怒欲杀卓
+    branch_id: 提刀悬置
+narrative_conditions: 董卓围攻广宗不利，朝廷诏命下达军前。
+public_info:
+  - 董卓屡败于黄巾，朝廷命皇甫嵩代之。
+  - 董卓被夺前线之兵，交出军权。
+secret_info:
+  - 董卓自此衔恨，暗中结托朝贵以图再起。
+  - 军中将士知董卓失势，多有转投他人之意。
+default_branch: 被代
+branches:
+  - branch_id: 被代
+    branch_conditions: 董卓屡战不利，朝廷以皇甫嵩代之。
+    branch_outcomes: 董卓去前线之任。
+    changes:
+      - path: character.董卓.职位.汉廷
+        op: remove

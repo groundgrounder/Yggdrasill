@@ -1,0 +1,17 @@
+event_id: 鲍信谏除卓
+character_group_id: 袁绍
+character_summary: 以朝廷新定、未可轻动答鲍信。
+character_role:
+  - 持重者
+  - 中军校尉
+knowledge:
+  - 知董卓必有异心，然京中兵势未集。
+  - 知此时轻动，反受其祸。
+subjective_memory:
+  - 记鲍信劝除董卓之语。
+trigger_dialogue:
+  - situation: 鲍信劝速除董卓
+    lines:
+      - 朝廷新定，未可轻动。
+    purpose: 暂缓其议。
+    emotion: 沉稳。

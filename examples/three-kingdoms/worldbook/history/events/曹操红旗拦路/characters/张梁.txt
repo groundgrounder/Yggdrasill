@@ -1,0 +1,5 @@
+event_id: 曹操红旗拦路
+character_group_id: 张梁
+character_summary: 败走中被红旗军截住。
+character_role:
+  - 被截之帅

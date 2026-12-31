@@ -1,0 +1,35 @@
+event_id: 董卓兼并旧部
+summary: 董卓招诱何进兄弟部下之兵，尽归掌握；私与李儒议废帝立陈留王。
+main_type: 天下
+tags:
+  - 军旅
+  - 密谋
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月12日
+  latest: 中平006年06月12日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 董卓
+  - 李儒
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 董卓入京专权
+    - event_confirmed:
+        event_id: 何进入宫遇害
+narrative_conditions: 董卓既掌京中兵柄，与李儒私议废立。
+public_info:
+  - 董卓招诱何进兄弟部下之兵，尽归掌握。
+  - 董卓私与李儒议废帝立陈留王。
+secret_info:
+  - 董卓以为兵权在手，废立只在一言。
+  - 李儒献计要先集百官，以威势逼其从。
+default_branch: 兼并
+branches:
+  - branch_id: 兼并
+    branch_conditions: 董卓兼并何进旧部，与李儒议废立。
+    branch_outcomes: 董卓兵势愈盛，废立之议已起。

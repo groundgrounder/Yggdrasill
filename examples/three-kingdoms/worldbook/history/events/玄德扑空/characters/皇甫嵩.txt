@@ -1,0 +1,5 @@
+event_id: 玄德扑空
+character_group_id: 皇甫嵩
+character_summary: 受玄德之见，判贼必投广宗。
+character_role:
+  - 受见之将

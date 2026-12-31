@@ -1,0 +1,11 @@
+event_id: 温明园议废立
+character_group_id: 丁原
+character_summary: 赴宴听董卓宣废立，推案而起。
+character_role:
+  - 赴宴者
+  - 反对者
+knowledge:
+  - 知董卓带剑入席，意在逼众。
+  - 知自己若不出声，废立即成。
+subjective_memory:
+  - 记董卓厉声宣废立之状。

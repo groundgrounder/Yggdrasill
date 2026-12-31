@@ -1,0 +1,17 @@
+event_id: 柩前立少帝
+character_group_id: 袁绍
+character_summary: 请精兵五千斩关入内，随何进扶立太子辩。
+character_role:
+  - 请兵者
+  - 扶立者
+knowledge:
+  - 知蹇硕既谋何进，宫中已不可信。
+  - 知须以兵入宫，方能立君。
+subjective_memory:
+  - 记何进点御林军五千之状。
+trigger_dialogue:
+  - situation: 何进问谁敢正君讨贼
+    lines:
+      - 愿借精兵五千，斩关入内，册立新君，尽诛阉竖，扫清朝廷，以安天下！
+    purpose: 请兵入宫。
+    emotion: 慷慨。

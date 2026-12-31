@@ -1,0 +1,9 @@
+display_name: 刘焉
+pack: 第一回群像
+category: 汉廷将帅
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 幽州府（未名）
+profiles:
+  - profile_id: 刘焉·幽州守臣期
+    default: true

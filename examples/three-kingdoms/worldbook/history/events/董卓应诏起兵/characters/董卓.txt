@@ -1,0 +1,11 @@
+event_id: 董卓应诏起兵
+character_group_id: 董卓
+character_summary: 得密诏大喜，留牛辅守陕西，自引大军望洛阳进发。
+character_role:
+  - 应诏者
+  - 西凉刺史
+knowledge:
+  - 知密诏给了自己名正言顺入京之机。
+  - 知朝中无人能拒西凉大军。
+subjective_memory:
+  - 记得诏时大喜之状。

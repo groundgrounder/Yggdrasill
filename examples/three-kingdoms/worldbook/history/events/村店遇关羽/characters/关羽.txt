@@ -1,0 +1,15 @@
+event_id: 村店遇关羽
+character_group_id: 关羽
+character_summary: 推车投军入店，自报姓名与亡命之由，闻玄德之志而大喜。
+character_role:
+  - 推车之客
+  - 亡命应募者
+trigger_dialogue:
+  - situation: 入店落座，唤酒保。
+    lines:
+      - 快斟酒来吃，我待赶入城去投军。
+    purpose: 催酒并言明赶路投军之意。
+  - situation: 被邀同坐，叩问姓名。
+    lines:
+      - 吾姓关，名羽，字长生，后改云长，河东解良人也。因本处势豪，倚势凌人，被吾杀了；逃难江湖，五六年矣。今闻此处招军破贼，特来应募。
+    purpose: 自报家门与亡命之由，不作讳饰。

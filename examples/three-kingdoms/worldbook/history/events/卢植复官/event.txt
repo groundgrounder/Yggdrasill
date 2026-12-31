@@ -1,0 +1,40 @@
+event_id: 卢植复官
+summary: 皇甫嵩表奏卢植有功无罪，朝廷复卢植中郎将原官，卢植还朝。
+main_type: 人物
+tags:
+  - 朝政
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年05月17日
+  latest: 中平001年05月17日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 卢植
+prerequisites:
+  event_confirmed:
+    event_id: 皇甫嵩破张梁
+narrative_conditions: 皇甫嵩破张梁后上表，朝廷诏下。
+public_info:
+  - 皇甫嵩表奏卢植有功无罪，朝廷复其原官。
+  - 卢植自槛车之辱中复官还朝。
+secret_info:
+  - 卢植之罪本由黄门左丰索贿不成而构陷，朝中知情者不敢明言。
+  - 复官只复原职，未加追赏。
+default_branch: 复官
+branches:
+  - branch_id: 复官
+    branch_conditions: 皇甫嵩表奏卢植有功无罪。
+    branch_outcomes: 卢植复官还朝。
+    changes:
+      - path: character.卢植.职位.汉廷
+        op: set
+        value: 中郎将
+      - path: character.卢植.身份
+        op: remove
+        value: 被逮问罪之囚（槛车押解）
+      - path: character.卢植.location
+        op: set
+        value: 洛阳

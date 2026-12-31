@@ -1,0 +1,5 @@
+event_id: 星夜举兵
+character_group_id: 张宝
+character_summary: 星夜举兵，称地公将军。
+character_role:
+  - 举兵之将

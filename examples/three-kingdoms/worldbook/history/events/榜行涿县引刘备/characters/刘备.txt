@@ -1,0 +1,5 @@
+event_id: 榜行涿县引刘备
+character_group_id: 刘备
+character_summary: 招军榜文行达涿县，见榜于县中。
+character_role:
+  - 见榜之人

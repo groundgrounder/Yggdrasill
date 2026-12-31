@@ -1,0 +1,17 @@
+event_id: 韩忠乞降
+character_group_id: 刘备
+character_summary: 问朱隽何故拒降，闻其论而服。
+character_role:
+  - 问计者
+  - 从议者
+knowledge:
+  - 知韩忠势穷，然城中尚有数万死命之人。
+  - 知硬围之下贼必死战，须另设生路。
+subjective_memory:
+  - 记朱隽拒降之言。
+trigger_dialogue:
+  - situation: 闻朱隽拒韩忠之降
+    lines:
+      - 昔高祖之得天下，盖为能招降纳顺；公何拒韩忠耶？
+    purpose: 问拒降之故。
+    emotion: 不解而问。

@@ -1,0 +1,43 @@
+event_id: 星夜举兵
+summary: 张角闻知事露，星夜举兵，自称「天公将军」，张宝称「地公将军」、张梁称「人公将军」；并申言于众，号令顺天从正，以乐太平。
+main_type: 天下
+tags:
+  - 军旅
+outcomes:
+  - 身份变化
+  - 剧情条件变化
+trigger_time:
+  earliest: 中平001年03月01日
+  latest: 中平001年03月01日
+location:
+  - 巨鹿郡
+confirmation_policy: auto
+core_participants:
+  - 张角
+  - 张宝
+  - 张梁
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: 三张决意取天下
+        branch_id: 乘势取天下
+    - event_confirmed:
+        event_id: 唐周告变
+default_branch: 举兵
+branches:
+  - branch_id: 举兵
+    branch_conditions: 事露之夜，仓促起兵。
+    branch_outcomes: 黄巾起义爆发，三将军号立。
+    changes:
+      - path: character.张角.职位.黄巾
+        op: set
+        value: 天公将军
+      - path: character.张宝.职位.黄巾
+        op: set
+        value: 地公将军
+      - path: character.张梁.职位.黄巾
+        op: set
+        value: 人公将军
+      - path: world.plot_flags.黄巾之势
+        op: set
+        value: 已举兵

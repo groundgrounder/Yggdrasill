@@ -1,0 +1,17 @@
+event_id: 卢植直斥董卓
+character_group_id: 王允
+character_summary: 以废立不可酒后相商，劝散百官。
+character_role:
+  - 圆场者
+  - 司徒
+knowledge:
+  - 知董卓已动杀机，再争必有人死。
+  - 知须先把席面散了，再图后计。
+subjective_memory:
+  - 记董卓拔剑之状。
+trigger_dialogue:
+  - situation: 董卓欲杀卢植，彭伯谏止
+    lines:
+      - 废立之事，不可酒后相商，另日再议。
+    purpose: 借礼数散席。
+    emotion: 平和。

@@ -1,0 +1,5 @@
+event_id: 打造兵器
+character_group_id: 张飞
+character_summary: 造丈八点钢矛。
+character_role:
+  - 造矛之人

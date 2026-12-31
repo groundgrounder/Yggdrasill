@@ -1,0 +1,5 @@
+event_id: 首战对阵
+character_group_id: 邓茂
+character_summary: 奉遣出战迎敌。
+character_role:
+  - 出阵之副将

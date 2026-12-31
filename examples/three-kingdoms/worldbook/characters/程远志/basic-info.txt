@@ -1,0 +1,9 @@
+name: 程远志
+gender: 男
+species: 汉人
+origin: 统众的黄巾战将。
+appearance:
+  build: 贼将身形。
+abilities:
+  traits: []
+  skill_notes: []

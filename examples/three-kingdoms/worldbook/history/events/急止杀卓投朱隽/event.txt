@@ -1,0 +1,50 @@
+event_id: 急止杀卓投朱隽
+summary: 玄德与关公急止张飞杀董卓，言朝廷命官不可擅杀；张飞不甘居董卓部下，玄德以三人义同生死相劝，三人连夜引军来投朱隽，朱隽厚待，合兵进讨张宝。
+main_type: 结交
+tags:
+  - 军旅
+  - 结义
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月16日
+  latest: 中平001年05月16日
+location:
+  - 董卓军寨（未名）
+  - 朱隽军营（未名）
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+  - 朱隽
+prerequisites:
+  event_confirmed:
+    event_id: 张飞怒欲杀卓
+    branch_id: 提刀悬置
+narrative_conditions: 董卓军前怠慢之后，帐中无外人，张飞提刀发作。
+public_info:
+  - 董卓在军前怠慢刘备，张飞当场发作，被刘备、关羽拦住。
+  - 三人当夜引军离开董卓营，改投朱隽。
+  - 朱隽厚待来投三人，合兵一处，进讨张宝。
+secret_info:
+  - 张飞杀意未消，只因二兄以同生共死相劝才罢手。
+  - 三人不愿在董卓部下听令，去意已决。
+default_branch: 投朱隽
+branches:
+  - branch_id: 投朱隽
+    branch_conditions: 二兄急止，张飞从其言，三人同投别处。
+    branch_outcomes: 三人离董卓营，连夜投朱隽，合兵讨张宝。
+    changes:
+      - path: character.刘备.location
+        op: set
+        value: 朱隽军营（未名）
+      - path: character.关羽.location
+        op: set
+        value: 朱隽军营（未名）
+      - path: character.张飞.location
+        op: set
+        value: 朱隽军营（未名）
+      - path: character.朱隽.location
+        op: set
+        value: 朱隽军营（未名）

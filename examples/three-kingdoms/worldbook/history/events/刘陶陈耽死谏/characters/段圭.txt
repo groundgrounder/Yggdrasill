@@ -1,0 +1,17 @@
+event_id: 刘陶陈耽死谏
+character_group_id: 段圭
+character_summary: 随张让于帝前跪伏乞怜，同谋狱中杀谏臣。
+character_role:
+  - 泣诉求怜者
+  - 同谋者
+knowledge:
+  - 知刘陶所劾直指十常侍。
+  - 知退后须先下手，免被穷治。
+subjective_memory:
+  - 记刘陶大恸、陈耽撞阶之状。
+trigger_dialogue:
+  - situation: 刘陶于帝前切谏
+    lines:
+      - 大臣不相容，臣等不能活矣！愿乞性命归田里，尽将家产以助军资。
+    purpose: 随张让同泣诉求怜。
+    emotion: 伏地痛哭。

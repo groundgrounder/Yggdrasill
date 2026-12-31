@@ -1,0 +1,11 @@
+event_id: 宫变屠宦
+character_group_id: 段圭
+character_summary: 与张让劫太后及少帝、陈留王走北宫。
+character_role:
+  - 劫帝者
+  - 中常侍
+knowledge:
+  - 知宫外兵将已反，宫中不可留。
+  - 知须挟帝后从后道走。
+subjective_memory:
+  - 记宫中火起、喊声四起之状。

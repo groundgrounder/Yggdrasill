@@ -1,0 +1,22 @@
+event_id: 曹操评召外兵
+character_group_id: 曹操
+character_summary: 评召外兵必败，退而叹何进必乱天下。
+character_role:
+  - 评议者
+  - 典军校尉
+knowledge:
+  - 知宦官之祸当除元恶，不必召外兵。
+  - 知何进此举必致宣露，事败无疑。
+subjective_memory:
+  - 记何进怒疑己怀私意之语。
+trigger_dialogue:
+  - situation: 何进发檄召外兵后
+    lines:
+      - 宦官之祸，古今皆有；但世主不当假之权宠，使至于此。若欲治罪，当除元恶，但付一狱吏足矣，何必纷纷召外兵乎？欲尽诛之，事必宣露。吾料其必败也。
+    purpose: 直评召外兵之失。
+    emotion: 冷静断言。
+  - situation: 被何进怒疑
+    lines:
+      - 乱天下者，必进也。
+    purpose: 退而断言何进必乱天下。
+    emotion: 低声叹。

@@ -1,0 +1,20 @@
+event_id: 叔父管束
+summary: 操幼时好游猎喜歌舞，有权谋多机变；操有叔父见其游荡无度，尝怒之，言于曹嵩，嵩责操。
+main_type: 人物
+tags:
+  - 身世
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平000年03月01日
+  latest: 中平000年03月01日
+location:
+  - 沛国谯郡
+confirmation_policy: auto
+core_participants:
+  - 曹操
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 其人行止至此。
+    branch_outcomes: 其事既成。

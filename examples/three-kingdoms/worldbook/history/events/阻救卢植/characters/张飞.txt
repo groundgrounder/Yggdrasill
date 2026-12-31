@@ -1,0 +1,5 @@
+event_id: 阻救卢植
+character_group_id: 张飞
+character_summary: 大怒欲斩护送军人以救卢植。
+character_role:
+  - 怒而欲救者

@@ -1,0 +1,38 @@
+event_id: 曹操迁典军校尉
+summary: 中平六年，曹操已任典军校尉，入朝议政。
+main_type: 人物
+tags:
+  - 朝政
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平006年04月01日
+  latest: 中平006年04月01日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 曹操
+prerequisites:
+  current_time:
+    op: gte
+    value: 中平006年04月01日
+narrative_conditions: 中平六年春，曹操在洛阳典领禁军。
+public_info:
+  - 曹操以典军校尉之职入朝议政。
+  - 朝中大事渐由大将军何进与宦官两方相争。
+secret_info:
+  - 曹操虽为宦官之后，却不与十常侍同党。
+  - 其议政多先定名分，不轻随众。
+default_branch: 迁职
+branches:
+  - branch_id: 迁职
+    branch_conditions: 中平六年，曹操任典军校尉。
+    branch_outcomes: 曹操以典军校尉入朝议政。
+    changes:
+      - path: character.曹操.职位.汉廷
+        op: set
+        value: 典军校尉
+      - path: character.曹操.location
+        op: set
+        value: 洛阳

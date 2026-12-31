@@ -1,0 +1,9 @@
+name: 陈琳
+gender: 男
+species: 汉人
+origin: 汉廷文吏。
+appearance:
+  build: 文士身形。
+abilities:
+  traits: []
+  skill_notes: []

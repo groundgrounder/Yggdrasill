@@ -1,0 +1,34 @@
+event_id: 渑池按兵
+summary: 何进使人迎董卓于渑池，董卓按兵不动，以观朝中之变。
+main_type: 人物
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月07日
+  latest: 中平006年06月07日
+location:
+  - 渑池
+confirmation_policy: auto
+core_participants:
+  - 董卓
+prerequisites:
+  event_confirmed:
+    event_id: 郑泰卢植谏止董卓
+narrative_conditions: 董卓军至渑池，何进遣使来迎。
+public_info:
+  - 何进使人迎董卓于渑池。
+  - 董卓按兵不动，屯于渑池观望朝局。
+secret_info:
+  - 董卓不即入京，是要等宫中先乱。
+  - 渑池按兵使朝廷既不敢拒，又不能驱。
+default_branch: 按兵
+branches:
+  - branch_id: 按兵
+    branch_conditions: 董卓至渑池，按兵不动。
+    branch_outcomes: 董卓军屯于渑池，观望朝局。
+    changes:
+      - path: character.董卓.location
+        op: set
+        value: 渑池

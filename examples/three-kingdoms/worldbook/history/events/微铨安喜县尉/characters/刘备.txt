@@ -1,0 +1,11 @@
+event_id: 微铨安喜县尉
+character_group_id: 刘备
+character_summary: 受安喜县尉之职，散兵带亲随赴任。
+character_role:
+  - 受职者
+  - 赴任者
+knowledge:
+  - 知此官是十常侍塞责之微职。
+  - 知官虽微，仍可安一县之民。
+subjective_memory:
+  - 记省家铨注、克日赴任之状。

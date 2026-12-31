@@ -1,0 +1,53 @@
+event_id: 微铨安喜县尉
+summary: 十常侍教省家铨注破黄巾有功者微名，玄德得除定州中山府安喜县尉；玄德散兵，只带亲随二十余人，与关张赴任，署县事一月，与民秋毫无犯。
+main_type: 人物
+tags:
+  - 朝政
+outcomes:
+  - 身份变化
+  - 能力变化
+trigger_time:
+  earliest: 中平001年06月02日
+  latest: 中平001年06月02日
+location:
+  - 洛阳
+  - 安喜县
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 张钧直谏
+narrative_conditions: 张钧被逐后，十常侍议以微官安置有功者。
+public_info:
+  - 十常侍教省家铨注破黄巾有功者微名。
+  - 刘备得除定州中山府安喜县尉，散兵只带亲随二十余人赴任。
+  - 刘备署县事一月，与民秋毫无犯，民皆感化。
+secret_info:
+  - 此除是十常侍为塞功臣之口，非朝廷酬功本意。
+  - 刘备自知官微，仍以安民为先。
+default_branch: 受微铨
+branches:
+  - branch_id: 受微铨
+    branch_conditions: 省家铨注微名，玄德得安喜县尉。
+    branch_outcomes: 玄德受安喜县尉，散兵赴任。
+    changes:
+      - path: character.刘备.职位.汉廷
+        op: set
+        value: 安喜县尉
+      - path: character.刘备.equipment.印绶
+        op: add
+        value:
+          state: 完好
+          position: 随身
+      - path: character.刘备.location
+        op: set
+        value: 安喜县
+      - path: character.关羽.location
+        op: set
+        value: 安喜县
+      - path: character.张飞.location
+        op: set
+        value: 安喜县

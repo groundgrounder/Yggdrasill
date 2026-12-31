@@ -1,0 +1,6 @@
+event_id: 冲杀破角救卓
+character_group_id: 张角
+character_summary: 正杀败董卓乘势赶来，遇冲杀而军乱败走。
+character_role:
+  - 乘胜之帅
+  - 败走之帅

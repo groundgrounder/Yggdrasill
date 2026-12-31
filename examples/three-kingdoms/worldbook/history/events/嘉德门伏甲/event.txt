@@ -1,0 +1,35 @@
+event_id: 嘉德门伏甲
+summary: 张让等知外兵到，共议先下手；乃先伏刀斧手五十人于长乐宫嘉德门内，入告何太后，乞宣何进入宫谕止。
+main_type: 天下
+tags:
+  - 密谋
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平006年06月08日
+  latest: 中平006年06月08日
+location:
+  - 长乐宫
+  - 嘉德门
+confirmation_policy: auto
+core_participants:
+  - 张让
+  - 段圭
+  - 何太后
+prerequisites:
+  event_confirmed:
+    event_id: 何进发檄召外兵
+    branch_id: 发檄召兵
+narrative_conditions: 外兵已至，张让等聚于宫中密议。
+public_info:
+  - 张让等知外兵到，共议先下手。
+  - 张让等伏刀斧手五十人于长乐宫嘉德门内。
+  - 张让等入告何太后，乞宣何进入宫谕止外兵。
+secret_info:
+  - 伏甲是要在宫中杀何进。
+  - 求太后宣何进入宫，是以太后之诏为诱。
+default_branch: 伏甲
+branches:
+  - branch_id: 伏甲
+    branch_conditions: 张让等伏刀斧手于嘉德门内。
+    branch_outcomes: 宫门之内已伏甲，只待何进入宫。

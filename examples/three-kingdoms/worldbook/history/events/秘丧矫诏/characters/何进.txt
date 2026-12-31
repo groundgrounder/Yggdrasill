@@ -1,0 +1,11 @@
+event_id: 秘丧矫诏
+character_group_id: 何进
+character_summary: 未知帝崩，几为矫诏所诱。
+character_role:
+  - 被诱者
+  - 大将军
+knowledge:
+  - 知宫中有诏宣己入宫。
+  - 不知帝已崩，亦不知蹇硕欲杀己。
+subjective_memory:
+  - 记宫门之前踌躇之状。

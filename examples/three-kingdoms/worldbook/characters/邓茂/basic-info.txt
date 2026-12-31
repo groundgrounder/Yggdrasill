@@ -1,0 +1,9 @@
+name: 邓茂
+gender: 男
+species: 汉人
+origin: 程远志帐下战将。
+appearance:
+  build: 贼军副将身形。
+abilities:
+  traits: []
+  skill_notes: []

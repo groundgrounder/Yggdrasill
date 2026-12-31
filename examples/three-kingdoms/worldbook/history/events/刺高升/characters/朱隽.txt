@@ -1,0 +1,11 @@
+event_id: 刺高升
+character_group_id: 朱隽
+character_summary: 见张飞刺落高升，挥军进逼。
+character_role:
+  - 统军者
+  - 进逼者
+knowledge:
+  - 知高升既死，贼众气夺。
+  - 知张宝必不肯退，须防其妖法。
+subjective_memory:
+  - 记张飞出阵之速。

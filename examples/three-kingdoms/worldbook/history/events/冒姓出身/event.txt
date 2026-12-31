@@ -1,0 +1,22 @@
+event_id: 冒姓出身
+summary: 操父曹嵩，本姓夏侯氏；因为中常侍曹腾之养子，故冒姓曹。曹嵩生操，小字阿瞒，一名吉利。
+main_type: 人物
+tags:
+  - 身世
+outcomes:
+  - 知识变化
+trigger_time:
+  earliest: 中平000年03月01日
+  latest: 中平000年03月01日
+confirmation_policy: auto
+core_participants:
+  - 曹操
+default_branch: 出身既定
+branches:
+  - branch_id: 出身既定
+    branch_conditions: 曹嵩为曹腾养子，生操于谯郡。
+    branch_outcomes: 曹操生于宦官养子之家。
+    changes:
+      - path: character.曹操.知识
+        op: add
+        value: 父曹嵩本姓夏侯氏，为中常侍曹腾之养子，故冒姓曹

@@ -1,0 +1,18 @@
+event_id: 急止杀卓投朱隽
+character_group_id: 刘备
+character_summary: 与关羽急止张飞杀董卓，以三人义同生死劝其同投别处。
+character_role:
+  - 急止杀卓者
+  - 主议去从者
+knowledge:
+  - 知张飞受董卓怠慢，怒气难平。
+  - 知三人若留在董卓部下，必生嫌隙。
+subjective_memory:
+  - 记董卓在军前轻慢之态。
+trigger_dialogue:
+  - situation: 张飞提刀欲杀董卓
+    lines:
+      - 他是朝廷命官，岂可擅杀？
+      - 我三人义同生死，岂可相离？不若都投别处去便了。
+    purpose: 止杀并劝同行。
+    emotion: 急迫而恳切。

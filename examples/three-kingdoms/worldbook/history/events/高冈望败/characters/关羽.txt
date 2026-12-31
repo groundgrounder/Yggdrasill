@@ -1,0 +1,5 @@
+event_id: 高冈望败
+character_group_id: 关羽
+character_summary: 同上高冈望阵。
+character_role:
+  - 望阵之人

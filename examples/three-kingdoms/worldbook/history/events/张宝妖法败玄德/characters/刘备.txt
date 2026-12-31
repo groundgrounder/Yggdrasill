@@ -1,0 +1,11 @@
+event_id: 张宝妖法败玄德
+character_group_id: 刘备
+character_summary: 引军当先，遇妖法不能抵敌，败归。
+character_role:
+  - 当先者
+  - 败归者
+knowledge:
+  - 知黑气中人马非寻常敌军，不可力敌。
+  - 知锐气受挫，须先稳住本寨。
+subjective_memory:
+  - 记风雷飞砂扑面、军中大乱之状。

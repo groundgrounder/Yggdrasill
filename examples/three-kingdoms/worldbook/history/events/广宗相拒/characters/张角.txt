@@ -1,0 +1,5 @@
+event_id: 广宗相拒
+character_group_id: 张角
+character_summary: 引贼众十五万，与官兵相拒于广宗。
+character_role:
+  - 相拒之帅

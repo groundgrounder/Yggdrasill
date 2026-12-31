@@ -1,0 +1,15 @@
+display_name: 陈留王刘协
+aliases:
+  - 陈留王
+  - 皇子协
+  - 刘协
+pack: 第二三回群像
+category: 外戚宗室
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 洛阳
+profiles:
+  - profile_id: 陈留王刘协·陈留王期
+    default: true
+    initial_abilities:
+      勇力: 常人

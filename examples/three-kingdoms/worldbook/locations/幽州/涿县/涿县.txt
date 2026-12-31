@@ -1,0 +1,13 @@
+id: 涿县
+类型: 城邑
+概况: 幽州境中之县，楼桑村所在。
+coords:
+  - -40里
+  - -120里
+channels:
+  - target: 楼桑村
+    terrain: 官道
+  - target: 村店（未名）
+    terrain: 官道
+  - target: 涿郡
+    terrain: 官道

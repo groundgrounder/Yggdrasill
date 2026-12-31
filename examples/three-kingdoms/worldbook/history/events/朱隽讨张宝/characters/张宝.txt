@@ -1,0 +1,11 @@
+event_id: 朱隽讨张宝
+character_group_id: 张宝
+character_summary: 引贼众屯山后，遣高升出马搦战。
+character_role:
+  - 据山屯兵者
+  - 遣将搦战者
+knowledge:
+  - 知朱隽合刘关张之兵来攻。
+  - 知朱隽军来势甚锐，欲先挫其锋。
+subjective_memory:
+  - 记张角传道聚众、三兄弟分领其众之事。

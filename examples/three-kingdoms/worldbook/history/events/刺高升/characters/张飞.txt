@@ -1,0 +1,11 @@
+event_id: 刺高升
+character_group_id: 张飞
+character_summary: 挺丈八点钢矛出阵，不数合刺高升落马。
+character_role:
+  - 出阵者
+  - 刺将者
+knowledge:
+  - 知高升为张宝帐前副将。
+  - 知此战为投朱隽后首阵，欲先立威。
+subjective_memory:
+  - 记一矛刺落高升之势。

@@ -1,0 +1,11 @@
+event_id: 酖杀董后
+character_group_id: 董太后
+character_summary: 于河间驿庭被酖杀。
+character_role:
+  - 被害者
+  - 藩妃
+knowledge:
+  - 知自己被迁河间，已无兵无权。
+  - 不知驿庭之中已伏杀机。
+subjective_memory:
+  - 记离京赴河间之状。

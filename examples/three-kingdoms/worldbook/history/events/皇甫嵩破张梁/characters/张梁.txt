@@ -1,0 +1,11 @@
+event_id: 皇甫嵩破张梁
+character_group_id: 张梁
+character_summary: 统张角余众战于曲阳，兵败身死。
+character_role:
+  - 统众者
+  - 战死者
+knowledge:
+  - 知兄长张角已死，军心离散。
+  - 知皇甫嵩连战皆捷，自己已无退路。
+subjective_memory:
+  - 记曲阳连败之状。

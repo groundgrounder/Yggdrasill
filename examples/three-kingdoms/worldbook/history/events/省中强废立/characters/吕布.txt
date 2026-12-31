@@ -1,0 +1,11 @@
+event_id: 省中强废立
+character_group_id: 吕布
+character_summary: 将甲士千余侍卫省中筵席。
+character_role:
+  - 侍卫者
+  - 骑都尉
+knowledge:
+  - 知今日筵席是为废立。
+  - 知若有异动，须先护董卓。
+subjective_memory:
+  - 记袁绍拔剑之状。

@@ -1,0 +1,28 @@
+event_id: 白身受辱
+summary: 卓问三人现居何职；玄德答以白身；卓甚轻之，不为礼；玄德出。
+main_type: 结交
+tags:
+  - 悬置
+outcomes:
+  - 知识变化
+trigger_time:
+  earliest: 中平001年05月15日
+  latest: 中平001年05月15日
+location:
+  - 董卓军寨（未名）
+confirmation_policy: auto
+core_participants:
+  - 董卓
+  - 刘备
+prerequisites:
+  event_confirmed:
+    event_id: 救卓回寨
+default_branch: 受辱
+branches:
+  - branch_id: 受辱
+    branch_conditions: 救命之功不敌无职之名。
+    branch_outcomes: 恩将仇报之辱成立。
+    changes:
+      - path: character.刘备.知识
+        op: add
+        value: 救董卓反遭轻慢，董卓以无官职轻之，不为礼

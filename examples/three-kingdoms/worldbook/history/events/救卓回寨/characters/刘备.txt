@@ -1,0 +1,5 @@
+event_id: 救卓回寨
+character_group_id: 刘备
+character_summary: 救董卓同回军寨。
+character_role:
+  - 施救之将

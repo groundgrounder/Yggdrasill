@@ -1,0 +1,5 @@
+event_id: 青州乞救
+character_group_id: 刘焉
+character_summary: 与玄德商议，令邹靖将兵五千同往。
+character_role:
+  - 议遣之主

@@ -1,0 +1,22 @@
+event_id: 诛蹇硕族其家
+character_group_id: 何太后
+character_summary: 受张让等哀求，许以保全，密止何进尽诛宦官。
+character_role:
+  - 护宦者
+  - 太后
+knowledge:
+  - 知张让等于己有荐引旧恩。
+  - 知何进若尽诛宦官，自己在宫中便无耳目。
+subjective_memory:
+  - 记张让等伏地哀求之状。
+trigger_dialogue:
+  - situation: 张让等入告求救
+    lines:
+      - 汝等勿忧，我当保汝。
+    purpose: 安抚近侍。
+    emotion: 温和。
+  - situation: 密召何进入宫
+    lines:
+      - 我与汝出身寒微，非张让等，焉能享此富贵？今蹇硕不仁，既已伏诛，汝何信人言，欲尽诛宦官耶？
+    purpose: 以旧恩止何进尽诛。
+    emotion: 责问而带劝。

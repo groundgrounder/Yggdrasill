@@ -1,0 +1,5 @@
+event_id: 打造兵器
+character_group_id: 刘备
+character_summary: 命良匠打造双股剑，置全身铠甲。
+character_role:
+  - 造械之主

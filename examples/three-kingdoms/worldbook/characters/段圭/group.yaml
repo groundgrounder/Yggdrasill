@@ -1,0 +1,13 @@
+display_name: 段圭
+aliases:
+  - 段珪
+pack: 第二三回群像
+category: 宦官
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 洛阳
+profiles:
+  - profile_id: 段圭·中常侍期
+    default: true
+    initial_abilities:
+      勇力: 常人

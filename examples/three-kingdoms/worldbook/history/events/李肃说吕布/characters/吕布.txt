@@ -1,0 +1,67 @@
+event_id: 李肃说吕布
+character_group_id: 吕布
+character_summary: 接待李肃，见赤兔马与金珠玉带。
+character_role:
+  - 受说者
+  - 决去就者
+applies_to_branches:
+  - 受赂弑原
+  - 拒贿护原
+knowledge:
+  - 知李肃是故人，现任虎贲中郎将。
+  - 知董卓以名马金珠相赠，意在招揽。
+by_branch:
+  受赂弑原:
+    knowledge:
+      - 知董卓厚待，决意杀丁原归之。
+  拒贿护原:
+    knowledge:
+      - 知李肃为董卓游说，不肯背丁原。
+trigger_dialogue:
+  - situation: 与李肃相见
+    lines:
+      - 久不相见，今居何处？
+    purpose: 叙旧问职。
+    emotion: 亲热。
+  - situation: 见赤兔马
+    lines:
+      - 兄赐此良驹，将何以为报？
+    purpose: 谢赠并问报答。
+    emotion: 大喜。
+  - situation: 李肃提「令尊」
+    lines:
+      - 兄醉矣！先父弃世多年，安得与兄相会？
+    purpose: 纠正其语。
+    emotion: 不解。
+  - situation: 李肃点破指丁原
+    lines:
+      - 某在丁建阳处，亦出于无奈。
+    purpose: 露不甘之意。
+    emotion: 低声。
+  - situation: 李肃问何人为英雄
+    lines:
+      - 恨不逢其主耳。
+      - 兄在朝廷，观何人为世之英雄？
+    purpose: 问天下英雄。
+    emotion: 探问。
+  - situation: 见金珠玉带
+    lines:
+      - 某欲从之，恨无门路。
+      - 何为有此？
+    purpose: 露投董之意，又故作惊讶。
+    emotion: 惊问。
+  - situation: 闻皆董卓所赠
+    lines:
+      - 董公如此见爱，某将何以报之？
+    purpose: 问报答之途。
+    emotion: 感激。
+  - situation: 李肃言贵不可言
+    lines:
+      - 恨无涓埃之功，以为进见之礼。
+    purpose: 自愧无功。
+    emotion: 迟疑。
+  - situation: 李肃点出翻手之功
+    lines:
+      - 吾欲杀丁原，引军归董卓，何如？
+    purpose: 说出弑主之谋。
+    emotion: 沉吟后低声。

@@ -1,0 +1,17 @@
+event_id: 挂印弃官投代州
+character_group_id: 张飞
+character_summary: 被兄喝止，随兄弃官投代州。
+character_role:
+  - 被止者
+  - 同行者
+knowledge:
+  - 知自己闯祸连累刘备。
+  - 知刘备不肯杀督邮，只得随兄同行。
+subjective_memory:
+  - 记柳条打折十数枝之状。
+trigger_dialogue:
+  - situation: 刘备问何故痛打督邮
+    lines:
+      - 此等害民贼，不打死等甚！
+    purpose: 表明痛打之由。
+    emotion: 余怒未息。

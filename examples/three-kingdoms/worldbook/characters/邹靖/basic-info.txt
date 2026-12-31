@@ -1,0 +1,9 @@
+name: 邹靖
+gender: 男
+species: 汉人
+origin: 幽州帐下听调的将佐。
+appearance:
+  build: 州府将佐身形。
+abilities:
+  traits: []
+  skill_notes: []

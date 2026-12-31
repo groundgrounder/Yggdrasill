@@ -1,0 +1,24 @@
+event_id: 举孝廉仕北都尉
+summary: 年二十举孝廉，为郎，除洛阳北都尉；初到任即设五色棒十余条于县之四门，有犯禁者不避富豪皆责之；中常侍蹇硕之叔提刀夜行，操巡夜拿住就棒责之，由是内外莫敢犯者，威名颇震。
+main_type: 人物
+tags:
+  - 身世
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平000年03月03日
+  latest: 中平000年03月03日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 曹操
+default_branch: 立威
+branches:
+  - branch_id: 立威
+    branch_conditions: 举孝廉入仕，到任立法。
+    branch_outcomes: 曹操执法不避权贵，威名颇震。
+    changes:
+      - path: character.曹操.职位.汉廷
+        op: set
+        value: 洛阳北都尉

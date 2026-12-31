@@ -1,0 +1,12 @@
+event_id: 星夜举兵
+character_group_id: 张角
+character_summary: 闻知事露，星夜举兵自称天公将军，申言于众。
+character_role:
+  - 举兵之首
+  - 申言之帅
+trigger_dialogue:
+  - situation: 事露之夜举兵，申言于众。
+    lines:
+      - 今汉运将终，大圣人出。汝等皆宜顺天从正，以乐太平。
+    purpose: 号众顺天从正。
+    emotion: 举兵之豪。

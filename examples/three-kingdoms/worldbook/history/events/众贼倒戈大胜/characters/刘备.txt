@@ -1,0 +1,5 @@
+event_id: 众贼倒戈大胜
+character_group_id: 刘备
+character_summary: 挥军追赶，大胜而回受赏劳。
+character_role:
+  - 追击之将

@@ -1,0 +1,16 @@
+base_unit: 步
+unit_conversions:
+  步: 1
+  丈: 2
+  里: 300
+time_unit: 日
+travel_rates:
+  步行: 50里/日
+  行军: 30里/日
+  骑行: 150里/日
+  快马: 800里/日
+default_mode: 步行
+terrain_factors:
+  官道: 0.8
+  山路: 1.5
+  水路: 0.7

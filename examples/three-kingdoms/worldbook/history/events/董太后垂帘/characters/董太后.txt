@@ -1,0 +1,17 @@
+event_id: 董太后垂帘
+character_group_id: 董太后
+character_summary: 听张让之计，临朝垂帘听政。
+character_role:
+  - 垂帘者
+  - 太后
+knowledge:
+  - 知何进以外戚秉政，威权太重。
+  - 知自己若不临朝，董氏门户将衰。
+subjective_memory:
+  - 记张让献策之语。
+trigger_dialogue:
+  - situation: 召张让等入宫问计
+    lines:
+      - 何进之妹，始初我抬举他。今日他孩儿即皇帝位，内外臣僚，皆其心腹：威权太重，我将如何？
+    purpose: 问争权之策。
+    emotion: 忧愤。

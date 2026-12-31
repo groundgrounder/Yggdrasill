@@ -1,0 +1,11 @@
+event_id: 假诏封孙坚
+character_group_id: 孙坚
+character_summary: 受假诏为长沙太守，赴长沙讨区星。
+character_role:
+  - 受诏者
+  - 赴任者
+knowledge:
+  - 知长沙有乱，正是立功之机。
+  - 不知此诏出于十常侍之手。
+subjective_memory:
+  - 记受诏赴任之状。

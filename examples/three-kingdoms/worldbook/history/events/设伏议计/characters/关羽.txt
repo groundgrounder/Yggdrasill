@@ -1,0 +1,5 @@
+event_id: 设伏议计
+character_group_id: 关羽
+character_summary: 引一千军伏山左。
+character_role:
+  - 山左伏兵之领

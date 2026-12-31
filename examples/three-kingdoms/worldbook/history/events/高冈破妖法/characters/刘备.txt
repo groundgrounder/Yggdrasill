@@ -1,0 +1,11 @@
+event_id: 高冈破妖法
+character_group_id: 刘备
+character_summary: 引军诱贼，乘破法之势掩杀，箭中张宝左臂。
+character_role:
+  - 诱敌者
+  - 掩杀者
+knowledge:
+  - 知自己须先败后诱，引张宝过山头。
+  - 知张宝中箭后必走入阳城，不可放其整军。
+subjective_memory:
+  - 记纸人草马坠地、风雷顿息之状。

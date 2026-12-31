@@ -1,0 +1,14 @@
+display_name: 袁绍
+aliases:
+  - 本初
+  - 袁本初
+pack: 第二三回群像
+category: 汉廷将帅
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 洛阳
+profiles:
+  - profile_id: 袁绍·诛宦将校期
+    default: true
+    initial_abilities:
+      勇力: 骁勇

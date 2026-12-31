@@ -1,0 +1,22 @@
+event_id: 两宫争竞
+character_group_id: 何太后
+character_summary: 设宴劝董太后勿预朝政，反遭怒斥。
+character_role:
+  - 设宴者
+  - 太后
+knowledge:
+  - 知董太后垂帘是分己之权。
+  - 知董重掌兵，董太后有兵势可恃。
+subjective_memory:
+  - 记宴上被揭鸩杀王美人之事。
+trigger_dialogue:
+  - situation: 宴上捧杯劝董太后
+    lines:
+      - 我等皆妇人也，参预朝政，非其所宜。昔吕后因握重权，宗族千口皆被戮。今我等宜深居九重；朝廷大事，任大臣元老自行商议，此国家之幸也。愿垂听焉。
+    purpose: 以吕后之祸劝其退居深宫。
+    emotion: 婉转而带威。
+  - situation: 董太后怒揭旧事
+    lines:
+      - 吾以好言相劝，何反怒耶？
+    purpose: 反诘其怒。
+    emotion: 亦怒。

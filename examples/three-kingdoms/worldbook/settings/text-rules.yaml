@@ -1,0 +1,11 @@
+banned_words:
+  - 原作
+  - 原著
+  - 史书
+  - 译文
+  - 回目
+  - 毛本
+  - 罗贯中
+id_rules:
+  all:
+    chinese_only: true

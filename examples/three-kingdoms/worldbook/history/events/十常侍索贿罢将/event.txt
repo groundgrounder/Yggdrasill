@@ -1,0 +1,37 @@
+event_id: 十常侍索贿罢将
+summary: 十常侍既握重权，赵忠、张让差人向破黄巾将士索金帛，皇甫嵩、朱隽不肯与，俱被奏罢其官；帝又封赵忠等为车骑将军、张让等十三人列侯。
+main_type: 天下
+tags:
+  - 朝政
+outcomes:
+  - 身份变化
+trigger_time:
+  earliest: 中平001年07月10日
+  latest: 中平001年07月10日
+location:
+  - 洛阳
+confirmation_policy: auto
+core_participants:
+  - 皇甫嵩
+  - 朱隽
+prerequisites:
+  event_confirmed:
+    event_id: 皇甫嵩破张梁
+narrative_conditions: 黄巾既平，十常侍握权，差人至功臣处索贿。
+public_info:
+  - 赵忠、张让差人向破黄巾将士索金帛，不从者奏罢其职。
+  - 皇甫嵩、朱隽不肯与，俱被奏罢官。
+  - 帝封赵忠等为车骑将军、张让等十三人皆封列侯。
+secret_info:
+  - 索贿是十常侍借功赏之名聚敛，非朝廷公议。
+  - 皇甫嵩、朱隽之罢，实因不肯输金。
+default_branch: 索贿罢官
+branches:
+  - branch_id: 索贿罢官
+    branch_conditions: 十常侍索贿，皇甫嵩、朱隽不肯与。
+    branch_outcomes: 皇甫嵩、朱隽被奏罢官，十常侍受封。
+    changes:
+      - path: character.皇甫嵩.职位.汉廷
+        op: remove
+      - path: character.朱隽.职位.汉廷
+        op: remove

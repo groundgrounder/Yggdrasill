@@ -1,0 +1,11 @@
+event_id: 许劭定评
+character_group_id: 曹操
+character_summary: 往见许劭，两问方得定评，闻言大喜。
+character_role:
+  - 求评之少年
+  - 闻评大喜者
+trigger_dialogue:
+  - situation: 往见许劭，问己之品目。
+    lines:
+      - 我何如人？
+    purpose: 求评于人。

@@ -1,0 +1,20 @@
+event_id: 八州侍奉角名
+summary: 青、幽、徐、冀、荆、扬、兖、豫八州之人，家家侍奉大贤良师张角名字。
+main_type: 天下
+tags:
+  - 聚众
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年02月03日
+  latest: 中平001年02月03日
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  event_confirmed:
+    event_id: 讹言书甲子
+default_branch: 发生
+branches:
+  - branch_id: 发生
+    branch_conditions: 讹言与标记并行八州。
+    branch_outcomes: 八州家家侍奉大贤良师之名。

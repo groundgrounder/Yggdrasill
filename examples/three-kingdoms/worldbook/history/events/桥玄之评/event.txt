@@ -1,0 +1,22 @@
+event_id: 桥玄之评
+summary: 时人有桥玄者，见操而许为命世之才，言天下将乱，非命世之才不能济。
+main_type: 人物
+tags:
+  - 品鉴
+outcomes:
+  - 知识变化
+trigger_time:
+  earliest: 中平000年03月02日
+  latest: 中平000年03月02日
+confirmation_policy: auto
+core_participants:
+  - 曹操
+default_branch: 获评
+branches:
+  - branch_id: 获评
+    branch_conditions: 操之才具渐闻于时人。
+    branch_outcomes: 桥玄许操为命世之才。
+    changes:
+      - path: character.曹操.知识
+        op: add
+        value: 桥玄许为命世之才

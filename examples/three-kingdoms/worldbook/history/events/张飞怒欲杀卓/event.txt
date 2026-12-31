@@ -1,0 +1,40 @@
+event_id: 张飞怒欲杀卓
+summary: 张飞大怒，声言亲赴血战救卓反受无礼，若不杀之难消其气，便要提刀入帐来杀董卓。
+main_type: 结交
+tags:
+  - 悬置
+outcomes:
+  - 史笔存照
+  - 身份变化
+  - 剧情条件变化
+trigger_time:
+  earliest: 中平001年05月15日
+  latest: 中平001年05月15日
+location:
+  - 董卓军寨（未名）
+confirmation_policy: auto
+core_participants:
+  - 张飞
+  - 董卓
+  - 刘备
+  - 关羽
+prerequisites:
+  event_confirmed:
+    event_id: 白身受辱
+default_branch: 提刀悬置
+branches:
+  - branch_id: 提刀悬置
+    branch_conditions: 张飞怒气正炽，提刀便要入帐来杀董卓。
+    branch_outcomes: 刀未落，帐前之局悬而未决。
+  - branch_id: 提刀杀卓
+    branch_conditions: 张飞怒不可按，提刀入帐杀董卓。
+    branch_outcomes: 董卓死于张飞刀下，帐前大乱。
+    changes:
+      - path: world.plot_flags.董卓之命
+        op: set
+        value: 已死于张飞之手
+      - path: character.董卓.职位.汉廷
+        op: remove
+      - path: character.董卓.身份
+        op: add
+        value: 死于张飞刀下之将

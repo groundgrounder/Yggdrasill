@@ -1,0 +1,5 @@
+event_id: 徒众云游传教
+character_group_id: 张角
+character_summary: 聚徒五百余人，云游四方书符念咒。
+character_role:
+  - 传教之师

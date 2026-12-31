@@ -1,0 +1,10 @@
+event_id: 别投卢植
+character_group_id: 刘备
+character_summary: 青州犒军毕，请往助师门卢植。
+character_role:
+  - 念师门之人
+trigger_dialogue:
+  - situation: 犒军毕，邹靖欲回，议去从。
+    lines:
+      - 近闻中郎将卢植与贼首张角战于广宗，备昔曾师事卢植，欲往助之。
+    purpose: 请往助师门。

@@ -1,0 +1,11 @@
+id: 温德殿
+类型: 宫殿
+概况: 帝朝会之大殿，梁高柱深。
+coords:
+  - 0
+  - 200步
+channels:
+  - target: 玉堂
+    terrain: 官道
+  - target: 省中
+    terrain: 官道

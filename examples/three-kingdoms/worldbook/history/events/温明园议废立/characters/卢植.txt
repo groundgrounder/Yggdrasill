@@ -1,0 +1,11 @@
+event_id: 温明园议废立
+character_group_id: 卢植
+character_summary: 赴宴听废立之议，准备引经折之。
+character_role:
+  - 赴宴者
+  - 谏臣
+knowledge:
+  - 知董卓以兵势逼百官。
+  - 知此议若成，汉室名分尽失。
+subjective_memory:
+  - 记董卓带剑入席之状。

@@ -1,0 +1,39 @@
+event_id: 救卓回寨
+summary: 三人救了董卓回寨。
+main_type: 结交
+tags:
+  - 军旅
+outcomes:
+  - 史笔存照
+trigger_time:
+  earliest: 中平001年05月15日
+  latest: 中平001年05月15日
+location:
+  - 董卓军寨（未名）
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 关羽
+  - 张飞
+  - 董卓
+prerequisites:
+  event_confirmed:
+    event_id: 冲杀破角救卓
+default_branch: 回寨
+branches:
+  - branch_id: 回寨
+    branch_conditions: 败军之中救出代将。
+    branch_outcomes: 救命之恩成立，同回军寨。
+    changes:
+      - path: character.刘备.location
+        op: set
+        value: 董卓军寨（未名）
+      - path: character.关羽.location
+        op: set
+        value: 董卓军寨（未名）
+      - path: character.张飞.location
+        op: set
+        value: 董卓军寨（未名）
+      - path: character.董卓.location
+        op: set
+        value: 董卓军寨（未名）

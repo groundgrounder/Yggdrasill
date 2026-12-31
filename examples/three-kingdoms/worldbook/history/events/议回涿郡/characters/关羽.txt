@@ -1,0 +1,10 @@
+event_id: 议回涿郡
+character_group_id: 关羽
+character_summary: 师门被逮，开口议回涿郡之向。
+character_role:
+  - 议归之人
+trigger_dialogue:
+  - situation: 卢植被逮，依凭尽失，议去从。
+    lines:
+      - 卢中郎已被逮，别人领兵，我等去无所依，不如且回涿郡。
+    purpose: 陈去无所依之势，议回乡之策。

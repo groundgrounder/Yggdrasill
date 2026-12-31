@@ -1,0 +1,17 @@
+event_id: 何进议诛宦官
+character_group_id: 曹操
+character_summary: 谏何进不宜尽诛宦官，以防灭族；被叱而退。
+character_role:
+  - 谏阻者
+  - 典军校尉
+knowledge:
+  - 知宦官之势蔓延已久，非一朝可尽。
+  - 知何进性寡断而好自专，谏未必见听。
+subjective_memory:
+  - 记何进叱己「小辈」之语。
+trigger_dialogue:
+  - situation: 何进议尽诛宦官
+    lines:
+      - 宦官之势，起自冲、质之时；朝廷滋蔓极广，安能尽诛？倘机不密，必有灭族之祸：请细详之。
+    purpose: 谏阻尽诛之议。
+    emotion: 从容陈说。

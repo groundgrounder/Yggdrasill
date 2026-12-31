@@ -1,0 +1,5 @@
+event_id: 巨鹿三张登场
+character_group_id: 张宝
+character_summary: 张宝随兄见知于乡里。
+character_role:
+  - 巨鹿张氏之弟

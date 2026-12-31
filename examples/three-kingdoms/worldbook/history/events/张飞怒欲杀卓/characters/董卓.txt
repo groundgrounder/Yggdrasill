@@ -1,0 +1,5 @@
+event_id: 张飞怒欲杀卓
+character_group_id: 董卓
+character_summary: 帐中为怒火所指之将。
+character_role:
+  - 被怒指之将

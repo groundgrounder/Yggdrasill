@@ -1,0 +1,22 @@
+event_id: 何进入宫遇害
+character_group_id: 袁绍
+character_summary: 与曹操各选精兵，护何进至宫前，被懿旨阻于门外。
+character_role:
+  - 护行者
+  - 司隶校尉
+knowledge:
+  - 知宫中有变，何进独自入宫必危。
+  - 知懿旨只许一人入，护兵不得随。
+subjective_memory:
+  - 记何进昂然直入之状。
+trigger_dialogue:
+  - situation: 何进得诏便行
+    lines:
+      - 今谋已泄，事已露，将军尚欲入宫耶？
+    purpose: 谏其勿入。
+    emotion: 急切。
+  - situation: 何进不听
+    lines:
+      - 公必欲去，我等引甲士护从，以防不测。
+    purpose: 请以甲士护行。
+    emotion: 沉声。

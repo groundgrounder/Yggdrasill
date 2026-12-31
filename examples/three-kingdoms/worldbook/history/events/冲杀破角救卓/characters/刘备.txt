@@ -1,0 +1,5 @@
+event_id: 冲杀破角救卓
+character_group_id: 刘备
+character_summary: 望旗知敌帅为张角，飞马引军冲杀。
+character_role:
+  - 决断之将

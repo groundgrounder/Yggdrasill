@@ -1,0 +1,14 @@
+display_name: 何进
+aliases:
+  - 何国舅
+  - 大将军何进
+pack: 第二三回群像
+category: 外戚宗室
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 洛阳
+profiles:
+  - profile_id: 何进·大将军期
+    default: true
+    initial_abilities:
+      勇力: 常人

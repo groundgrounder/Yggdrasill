@@ -1,0 +1,11 @@
+event_id: 何进入宫遇害
+character_group_id: 段圭
+character_summary: 与张让同围何进。
+character_role:
+  - 同谋者
+  - 中常侍
+knowledge:
+  - 知何进已入伏中。
+  - 知护兵被懿旨阻于门外。
+subjective_memory:
+  - 记何进直入之状。

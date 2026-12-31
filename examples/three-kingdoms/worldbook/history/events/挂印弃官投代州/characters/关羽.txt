@@ -1,0 +1,17 @@
+event_id: 挂印弃官投代州
+character_group_id: 关羽
+character_summary: 劝兄杀督邮、弃官另图，随兄投代州。
+character_role:
+  - 劝杀者
+  - 同行者
+knowledge:
+  - 知刘备有大功而受辱，心中不平。
+  - 知鞭督邮后不可再留。
+subjective_memory:
+  - 记督邮受缚之状。
+trigger_dialogue:
+  - situation: 刘备喝止张飞后
+    lines:
+      - 兄长建许多大功，仅得县尉，今反被督邮侮辱。吾思枳棘丛中，非栖鸾凤之所；不如杀督邮，弃官归乡，别图远大之计。
+    purpose: 劝弃官另图。
+    emotion: 愤然。

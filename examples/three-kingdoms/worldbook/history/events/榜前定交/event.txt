@@ -1,0 +1,31 @@
+event_id: 榜前定交
+summary: 当日玄德见了榜文慨然长叹；随后一人厉声喝问何故长叹，自报姓张名飞字翼德，世居涿郡颇有庄田，卖酒屠猪，专好结交天下豪杰；玄德自陈汉室宗亲与破贼之志，二人志愿相合，遂同入村店中饮酒。
+main_type: 结交
+tags:
+  - 结义
+outcomes:
+  - 关系变化
+trigger_time:
+  earliest: 中平001年04月02日
+  latest: 中平001年04月02日
+location:
+  - 涿县
+confirmation_policy: auto
+core_participants:
+  - 刘备
+  - 张飞
+prerequisites:
+  event_confirmed:
+    event_id: 榜行涿县引刘备
+default_branch: 定交
+branches:
+  - branch_id: 定交
+    branch_conditions: 榜文之前，一叹一问，志愿相合。
+    branch_outcomes: 刘张定交，并有募勇之约。
+    changes:
+      - path: character.刘备.关系.张飞
+        op: set
+        value: 相识
+      - path: character.张飞.关系.刘备
+        op: set
+        value: 相识
