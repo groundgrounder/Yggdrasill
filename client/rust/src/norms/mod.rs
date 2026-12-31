@@ -9,12 +9,125 @@ use crate::engine;
 use crate::storage::{local_binding_root, world_dir};
 use crate::workspace::{
     atomic_write_contained, is_windows_reserved_device_name, resolve_contained_target,
-    resolve_project_root,
+    resolve_project_root, schema,
 };
 
 pub const NORMS_CATEGORIES: [&str; 3] = ["文本规范", "文风", "旁白"];
 pub const NORMS_CONFIG_REL: &str = "规范/配置.yaml";
+pub const GUIDELINES_CONFIG_REL: &str = "guidelines/config.yaml";
 pub const ST_PRESET_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+pub(crate) fn is_english_guidelines_dir(dir_name: &str) -> bool {
+    dir_name != schema::DIR_GUIDELINES_ZH
+}
+
+pub(crate) fn config_rel_for_dir(dir_name: &str) -> &'static str {
+    schema::guidelines_config_rel(dir_name)
+}
+
+pub(crate) fn preset_rel_for_dir(dir_name: &str, cat_zh: &str, safe_name: &str) -> String {
+    let use_en = is_english_guidelines_dir(dir_name);
+    let cat_dir = schema::guidelines_category_dir_name(cat_zh, use_en);
+    format!("{dir_name}/{cat_dir}/{safe_name}.md")
+}
+
+fn norm_binding_to_en(val: &str, is_text_norms: bool) -> String {
+    let trimmed = val.trim();
+    match (is_text_norms, trimmed) {
+        (true, "" | "关闭" | "off" | "none") => "off".to_string(),
+        (true, "内置默认" | "builtin") => "builtin".to_string(),
+        (false, "" | "不限定" | "unrestricted" | "off" | "none") => "unrestricted".to_string(),
+        _ => trimmed.to_string(),
+    }
+}
+
+pub(crate) fn stringify_config_for_dir(
+    dir_name: &str,
+    text_norms: &str,
+    style_preset: &str,
+) -> Result<String, String> {
+    if is_english_guidelines_dir(dir_name) {
+        let wr = norm_binding_to_en(text_norms, true);
+        let st = norm_binding_to_en(style_preset, false);
+        let mut map = serde_json::Map::new();
+        map.insert("writing_rules".to_string(), Value::String(wr));
+        map.insert("style".to_string(), Value::String(st));
+        let yaml_raw = engine::novel_stringify_yaml_core(Value::Object(map).to_string())?;
+        let yaml = serde_json::from_str::<String>(&yaml_raw).unwrap_or(yaml_raw);
+        return Ok(if yaml.ends_with('\n') {
+            yaml
+        } else {
+            format!("{yaml}\n")
+        });
+    }
+    stringify_config_via_engine(text_norms, style_preset)
+}
+
+fn map_meta_keys_to_en(meta_json: &str) -> Result<String, String> {
+    let parsed: Value = if meta_json.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(meta_json).map_err(|e| format!("解析预设元数据 JSON 失败：{e}"))?
+    };
+    let Some(obj) = parsed.as_object() else {
+        return Ok("{}".to_string());
+    };
+    let mut out = serde_json::Map::new();
+    for (k, v) in obj {
+        let mapped = match k.as_str() {
+            "标题" => "title",
+            "简介" => "summary",
+            "人称" => "pov",
+            "篇幅" => "length",
+            "称呼" => "name",
+            "身份" => "identity",
+            "性格立场" => "personality",
+            "口吻" => "tone",
+            other => other,
+        };
+        out.insert(mapped.to_string(), v.clone());
+    }
+    serde_json::to_string(&Value::Object(out)).map_err(|e| format!("序列化预设元数据失败：{e}"))
+}
+
+pub(crate) fn stringify_preset_for_dir(
+    dir_name: &str,
+    cat_zh: &str,
+    meta_json: &str,
+    body: &str,
+) -> Result<String, String> {
+    if is_english_guidelines_dir(dir_name) {
+        let en_meta_raw = map_meta_keys_to_en(meta_json)?;
+        let en_meta: serde_json::Map<String, Value> =
+            serde_json::from_str(&en_meta_raw).unwrap_or_default();
+        let clean_body = body.replace("\r\n", "\n").replace('\r', "\n");
+        let clean_body = clean_body.trim();
+        let filtered: serde_json::Map<String, Value> = en_meta
+            .into_iter()
+            .filter(|(_, v)| match v {
+                Value::Null => false,
+                Value::String(s) => !s.trim().is_empty(),
+                _ => true,
+            })
+            .collect();
+        if filtered.is_empty() {
+            return Ok(if clean_body.is_empty() {
+                String::new()
+            } else {
+                format!("{clean_body}\n")
+            });
+        }
+        let yaml_raw = engine::novel_stringify_yaml_core(Value::Object(filtered).to_string())?;
+        let yaml = serde_json::from_str::<String>(&yaml_raw).unwrap_or(yaml_raw);
+        let yaml_trim = yaml.trim_end();
+        return Ok(if clean_body.is_empty() {
+            format!("---\n{yaml_trim}\n---\n")
+        } else {
+            format!("---\n{yaml_trim}\n---\n\n{clean_body}\n")
+        });
+    }
+    stringify_preset_via_engine(cat_zh, meta_json, body)
+}
 
 pub fn global_norms_root(app_data_dir: &str) -> PathBuf {
     Path::new(app_data_dir).join("norms")
@@ -24,13 +137,18 @@ pub fn normalize_category(raw: &str) -> Result<&'static str, String> {
     let key = raw.trim();
     let lower = key.to_ascii_lowercase();
     match (key, lower.as_str()) {
-        ("文本规范", _) | (_, "text-norms" | "text_norms" | "textnorms" | "norms") => {
-            Ok("文本规范")
-        }
+        ("文本规范", _)
+        | (
+            _,
+            "text-norms" | "text_norms" | "textnorms" | "norms" | "rules" | "writing_rules"
+            | "writing-rules",
+        ) => Ok("文本规范"),
         ("文风", _) | (_, "style" | "styles") => Ok("文风"),
-        ("旁白", _) | (_, "narrator" | "narrator-persona" | "narratorpersona") => Ok("旁白"),
+        ("旁白", _) | (_, "narrator" | "narrators" | "narrator-persona" | "narratorpersona") => {
+            Ok("旁白")
+        }
         _ => Err(format!(
-            "未知预设分类「{raw}」，可选值：文本规范 / 文风 / 旁白"
+            "未知预设分类「{raw}」，可选值：rules / styles / narrators (文本规范 / 文风 / 旁白)"
         )),
     }
 }
@@ -55,7 +173,7 @@ pub fn is_valid_preset_filename(file_name: &str) -> bool {
         || is_windows_reserved_device_name(stem))
 }
 
-/// 校验同步路径是否为合法的应用级全局预设相对路径：`<分类>/<预设名>.md`。
+/// 校验同步路径是否为合法的应用级全局预设相对路径：`<分类>/<预设名>.md`（兼容中英文分类目录）。
 pub fn supported_global_norms_sync_path(rel: &str) -> bool {
     if rel.contains('\\') || rel.contains('\0') {
         return false;
@@ -70,7 +188,7 @@ pub fn supported_global_norms_sync_path(rel: &str) -> bool {
     if parts.next().is_some() {
         return false;
     }
-    if !NORMS_CATEGORIES.contains(&cat) {
+    if !NORMS_CATEGORIES.contains(&cat) && !schema::GUIDELINES_CATEGORIES_EN.contains(&cat) {
         return false;
     }
     is_valid_preset_filename(file)
@@ -152,27 +270,61 @@ fn collect_category_dir(
     Ok(())
 }
 
-/// 读取 `<appDataDir>/norms/`（含可选 `配置.yaml` 与 `{文本规范,文风,旁白}/*.md`），键名为 `规范/...`。
+/// 读取 `<appDataDir>/norms/`（兼容 `config.yaml` + `{rules,styles,narrators}` 与旧中文 `配置.yaml` + `{文本规范,文风,旁白}`）。
 pub fn read_global_norms_files(app_data_dir: &str) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
     let root = global_norms_root(app_data_dir);
     if !ensure_not_symlink(&root)? {
         return Ok(out);
     }
-    let config_path = root.join("配置.yaml");
-    if let Some(config_text) = read_utf8_no_symlink(&config_path)? {
-        out.insert(NORMS_CONFIG_REL.to_string(), config_text);
+    let has_en_cfg = ensure_not_symlink(&root.join("config.yaml"))?;
+    let has_zh_cfg = ensure_not_symlink(&root.join("配置.yaml"))?;
+    if has_en_cfg && has_zh_cfg {
+        return Err(schema::format_file_conflict_err("config.yaml", "配置.yaml"));
     }
-    for cat in NORMS_CATEGORIES {
-        collect_category_dir(&root, cat, "规范", &mut out)?;
+    let has_any_en_cat = schema::GUIDELINES_CATEGORIES_EN
+        .iter()
+        .any(|c| root.join(c).is_dir());
+    let has_any_zh_cat = NORMS_CATEGORIES.iter().any(|c| root.join(c).is_dir());
+    if has_any_en_cat && has_any_zh_cat {
+        return Err(
+            "目录.双语冲突：全局 norms 目录同时存在英文分类目录与旧中文分类目录".to_string(),
+        );
+    }
+    let use_en = has_en_cfg || (has_any_en_cat && !has_zh_cfg);
+    let prefix = if use_en {
+        schema::DIR_GUIDELINES_EN
+    } else {
+        schema::DIR_GUIDELINES_ZH
+    };
+    let cfg_name = if use_en { "config.yaml" } else { "配置.yaml" };
+    let cfg_rel = config_rel_for_dir(prefix);
+    if let Some(config_text) = read_utf8_no_symlink(&root.join(cfg_name))? {
+        out.insert(cfg_rel.to_string(), config_text);
+    }
+    let cats = if use_en {
+        schema::GUIDELINES_CATEGORIES_EN
+    } else {
+        NORMS_CATEGORIES
+    };
+    for cat in cats {
+        collect_category_dir(&root, cat, prefix, &mut out)?;
     }
     Ok(out)
 }
 
-/// 读取 `<project_root>/规范/`（包含 `配置.yaml` 与三类预设），键名为 `规范/...`。
+/// 读取 `<project_root>/guidelines/` 或 `<project_root>/规范/`（并存时报错）。
 pub fn read_project_norms_files(project_root: &Path) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
-    let norms_dir = project_root.join("规范");
+    let Some(dir_name) = schema::resolve_slot_dir(
+        project_root,
+        schema::DIR_GUIDELINES_EN,
+        schema::DIR_GUIDELINES_ZH,
+    )?
+    else {
+        return Ok(out);
+    };
+    let norms_dir = project_root.join(dir_name);
     if !ensure_not_symlink(&norms_dir)? {
         return Ok(out);
     }
@@ -180,12 +332,25 @@ pub fn read_project_norms_files(project_root: &Path) -> Result<BTreeMap<String, 
     if !meta.is_dir() {
         return Ok(out);
     }
-    let config_path = norms_dir.join("配置.yaml");
+    let use_en = is_english_guidelines_dir(dir_name);
+    let cfg_name = if use_en { "config.yaml" } else { "配置.yaml" };
+    let cfg_rel = config_rel_for_dir(dir_name);
+    let config_path = norms_dir.join(cfg_name);
     if let Some(config_text) = read_utf8_no_symlink(&config_path)? {
-        out.insert(NORMS_CONFIG_REL.to_string(), config_text);
+        out.insert(cfg_rel.to_string(), config_text);
     }
-    for cat in NORMS_CATEGORIES {
-        collect_category_dir(&norms_dir, cat, "规范", &mut out)?;
+    if use_en {
+        for cat in schema::GUIDELINES_CATEGORIES_EN {
+            collect_category_dir(&norms_dir, cat, dir_name, &mut out)?;
+        }
+        // Also tolerate legacy Chinese category subfolders if someone migrated partially
+        for cat in NORMS_CATEGORIES {
+            collect_category_dir(&norms_dir, cat, dir_name, &mut out)?;
+        }
+    } else {
+        for cat in NORMS_CATEGORIES {
+            collect_category_dir(&norms_dir, cat, dir_name, &mut out)?;
+        }
     }
     Ok(out)
 }
@@ -357,17 +522,18 @@ pub fn save_preset(
     let norm_scope = scope.trim();
     let cat = normalize_category(category)?;
     let safe_name = validate_preset_name_via_engine(name)?;
-    let markdown = stringify_preset_via_engine(cat, meta_json, body)?;
     let project_root = resolve_project_root_opt(app_data_dir, world_id, local_root)?;
 
-    let saved_path = match norm_scope {
+    let (saved_path, markdown) = match norm_scope {
         "project" => {
             let root = project_root
                 .as_deref()
                 .ok_or_else(|| "当前未打开作品，无法保存作品级预设".to_string())?;
-            let rel = format!("规范/{cat}/{safe_name}.md");
+            let dir_name = schema::resolve_guidelines_dir_for_write(root)?;
+            let markdown = stringify_preset_for_dir(dir_name, cat, meta_json, body)?;
+            let rel = preset_rel_for_dir(dir_name, cat, &safe_name);
             atomic_write_contained(root, &rel, markdown.as_bytes())?;
-            rel
+            (rel, markdown)
         }
         "global" => {
             let g_root = global_norms_root(app_data_dir);
@@ -376,9 +542,18 @@ pub fn save_preset(
             let canonical = g_root
                 .canonicalize()
                 .map_err(|e| format!("规范化全局规范目录失败：{e}"))?;
-            let rel = format!("{cat}/{safe_name}.md");
+            let use_en = !NORMS_CATEGORIES.iter().any(|c| canonical.join(c).is_dir())
+                && !canonical.join("配置.yaml").is_file();
+            let dir_name = if use_en {
+                schema::DIR_GUIDELINES_EN
+            } else {
+                schema::DIR_GUIDELINES_ZH
+            };
+            let cat_dir = schema::guidelines_category_dir_name(cat, use_en);
+            let markdown = stringify_preset_for_dir(dir_name, cat, meta_json, body)?;
+            let rel = format!("{cat_dir}/{safe_name}.md");
             atomic_write_contained(&canonical, &rel, markdown.as_bytes())?;
-            format!("norms/{rel}")
+            (format!("norms/{rel}"), markdown)
         }
         other => {
             return Err(format!(
@@ -420,20 +595,29 @@ pub fn delete_preset(
             let root = project_root
                 .as_deref()
                 .ok_or_else(|| "当前未打开作品，无法删除作品级预设".to_string())?;
-            let rel = format!("规范/{cat}/{safe_name}.md");
+            let dir_name = schema::resolve_slot_dir(
+                root,
+                schema::DIR_GUIDELINES_EN,
+                schema::DIR_GUIDELINES_ZH,
+            )?
+            .unwrap_or(schema::DIR_GUIDELINES_EN);
+            let rel = preset_rel_for_dir(dir_name, cat, &safe_name);
             let target = resolve_contained_target(root, &rel)?;
             if !ensure_not_symlink(&target)? || !target.is_file() {
                 return Err(format!("找不到要删除的作品级预设：{rel}"));
             }
             fs::remove_file(&target).map_err(|e| format!("删除预设失败：{e}"))?;
-            prune_empty_parents(&root.join("规范"), &target);
+            prune_empty_parents(&root.join(dir_name), &target);
 
-            // 若作品 规范/配置.yaml 正在引用被删除预设，自动重置为默认值。
+            // 若作品 guidelines/config.yaml 或 规范/配置.yaml 正在引用被删除预设，自动重置为默认值。
             if cat == "文本规范" || cat == "文风" {
-                let config_path = root.join("规范").join("配置.yaml");
+                let use_en = is_english_guidelines_dir(dir_name);
+                let cfg_name = if use_en { "config.yaml" } else { "配置.yaml" };
+                let cfg_rel = config_rel_for_dir(dir_name);
+                let config_path = root.join(dir_name).join(cfg_name);
                 if let Some(config_text) = read_utf8_no_symlink(&config_path)? {
                     let mut project_files = BTreeMap::new();
-                    project_files.insert(NORMS_CONFIG_REL.to_string(), config_text);
+                    project_files.insert(cfg_rel.to_string(), config_text);
                     let scan_raw = engine::norms_scan_pool(
                         serde_json::to_string(&project_files).unwrap_or_else(|_| "{}".into()),
                         "{}".to_string(),
@@ -459,8 +643,8 @@ pub fn delete_preset(
                         config_reset = true;
                     }
                     if config_reset {
-                        let yaml = stringify_config_via_engine(&cur_text, &cur_style)?;
-                        atomic_write_contained(root, NORMS_CONFIG_REL, yaml.as_bytes())?;
+                        let yaml = stringify_config_for_dir(dir_name, &cur_text, &cur_style)?;
+                        atomic_write_contained(root, cfg_rel, yaml.as_bytes())?;
                     }
                 }
             }
@@ -475,7 +659,16 @@ pub fn delete_preset(
             let canonical = g_root
                 .canonicalize()
                 .map_err(|e| format!("规范化全局规范目录失败：{e}"))?;
-            let rel = format!("{cat}/{safe_name}.md");
+            let en_rel = format!(
+                "{}/{safe_name}.md",
+                schema::guidelines_category_dir_name(cat, true)
+            );
+            let zh_rel = format!("{cat}/{safe_name}.md");
+            let rel = if resolve_contained_target(&canonical, &en_rel).is_ok_and(|p| p.is_file()) {
+                en_rel
+            } else {
+                zh_rel
+            };
             let target = resolve_contained_target(&canonical, &rel)?;
             if !ensure_not_symlink(&target)? || !target.is_file() {
                 return Err(format!("找不到要删除的全局预设：{rel}"));
@@ -517,9 +710,11 @@ pub fn update_project_config(
     } else {
         style_preset.trim()
     };
-    let yaml = stringify_config_via_engine(next_text, next_style)?;
     if let Some(root) = project_root.as_deref() {
-        atomic_write_contained(root, NORMS_CONFIG_REL, yaml.as_bytes())?;
+        let dir_name = schema::resolve_guidelines_dir_for_write(root)?;
+        let cfg_rel = config_rel_for_dir(dir_name);
+        let yaml = stringify_config_for_dir(dir_name, next_text, next_style)?;
+        atomic_write_contained(root, cfg_rel, yaml.as_bytes())?;
     } else {
         let g_root = global_norms_root(app_data_dir);
         ensure_not_symlink(&g_root)?;
@@ -527,7 +722,16 @@ pub fn update_project_config(
         let canonical = g_root
             .canonicalize()
             .map_err(|e| format!("规范化全局规范目录失败：{e}"))?;
-        atomic_write_contained(&canonical, "配置.yaml", yaml.as_bytes())?;
+        let use_en = !NORMS_CATEGORIES.iter().any(|c| canonical.join(c).is_dir())
+            && !canonical.join("配置.yaml").is_file();
+        let dir_name = if use_en {
+            schema::DIR_GUIDELINES_EN
+        } else {
+            schema::DIR_GUIDELINES_ZH
+        };
+        let cfg_name = if use_en { "config.yaml" } else { "配置.yaml" };
+        let yaml = stringify_config_for_dir(dir_name, next_text, next_style)?;
+        atomic_write_contained(&canonical, cfg_name, yaml.as_bytes())?;
     }
     let overview = build_overview_value(app_data_dir, project_root.as_deref())?;
     serde_json::to_string(&overview).map_err(|e| format!("序列化规范概览失败：{e}"))

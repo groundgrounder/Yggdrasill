@@ -1004,7 +1004,7 @@ fn test_novel_sync_rejects_invalid_proposal_without_touching_disk() {
         &world.id,
         "main".to_string(),
         "第一章 · 潮声".to_string(),
-        json!({"anchor_time": "纪元0001年01月01日"}).to_string(),
+        json!({"anchor_time": "ER0001-01-01"}).to_string(),
         "潮声轻拍石堤。".to_string(),
         None,
         None,
@@ -1037,8 +1037,8 @@ fn test_novel_sync_rejects_invalid_proposal_without_touching_disk() {
     assert_eq!(res["ok"], false);
     assert!(!res["errors"].as_array().unwrap().is_empty());
 
-    // 确认磁盘章节依然为 已记账: false
+    // 确认磁盘章节依然为 synced: false
     let wdir = storage::world_dir(&app_dir, &world.id).unwrap();
-    let md_after = fs::read_to_string(wdir.join(format!("files/小说/{chap_id}"))).unwrap();
-    assert!(md_after.contains("已记账: false"));
+    let md_after = fs::read_to_string(wdir.join(format!("files/novel/{chap_id}"))).unwrap();
+    assert!(md_after.contains("synced: false"));
 }

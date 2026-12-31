@@ -720,8 +720,8 @@ async fn desktop_conversion_leaves_original_and_recovers_interrupted_publish() {
     assert!(!storage::is_local_world_id(&world.id));
     assert_eq!(a.read(&world.id, "files/小说/章节.md"), before);
     assert_eq!(
-        a.read(&world.id, WORLD_FILE),
-        fs::read(project.0.join("世界书/世界概况/世界概况.txt")).unwrap()
+        a.read(&world.id, "files/worldbook/overview/overview.txt"),
+        fs::read(project.0.join("worldbook/overview/overview.txt")).unwrap()
     );
     assert_eq!(storage::list_saves(a.path(), &world.id).unwrap().len(), 1);
     assert_eq!(fs::read(project.0.join("小说/章节.md")).unwrap(), before);

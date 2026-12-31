@@ -20,6 +20,7 @@ use crate::storage::{
     validate_rel_path, world_dir, write_all_files_to_disk, write_save_data, write_world_meta,
     SaveData, WorldMeta,
 };
+use crate::workspace::schema;
 
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const MAX_ZIP_ENTRIES: usize = 10_000;
@@ -170,7 +171,7 @@ pub(crate) fn snapshot_zip(entries: BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>
         || entries
             .values()
             .any(|bytes| bytes.len() as u64 > MAX_ZIP_SINGLE_FILE_BYTES)
-        || !entries.keys().any(|path| path.starts_with("世界书/"))
+        || !entries.keys().any(|path| schema::is_worldbook_path(path))
     {
         return Err("sync_backup_invalid".into());
     }
@@ -201,31 +202,7 @@ fn write_zip<W: Write + std::io::Seek>(
 }
 
 fn parse_face_title_and_desc(files: &BTreeMap<String, String>) -> (Option<String>, Option<String>) {
-    let Some(face_raw) = files.get("卡面.yaml") else {
-        return (None, None);
-    };
-    let mut title = None;
-    let mut desc = None;
-    for line in face_raw.lines() {
-        let trimmed = line.trim();
-        if title.is_none() {
-            if let Some(rest) = trimmed.strip_prefix("名称:") {
-                let v = rest.trim().trim_matches('"').trim_matches('\'').to_string();
-                if !v.is_empty() {
-                    title = Some(v);
-                }
-            }
-        }
-        if desc.is_none() {
-            if let Some(rest) = trimmed.strip_prefix("描述:") {
-                let v = rest.trim().trim_matches('"').trim_matches('\'').to_string();
-                if !v.is_empty() && v != "|-" && v != "|" && v != ">" {
-                    desc = Some(v);
-                }
-            }
-        }
-    }
-    (title, desc)
+    schema::card_face_title_and_desc(files)
 }
 
 pub fn import_world_zip_file(app_data_dir: &str, zip_path: &str) -> Result<WorldMeta, String> {
@@ -297,8 +274,8 @@ pub fn import_world_zip_bytes(
         return Err("ZIP 文件为空".to_string());
     }
 
-    // 若所有文件位于单一顶层包裹目录下（如 `三国演义/世界书/...`），自动剥离该顶层目录
-    let has_root_wb = raw_entries.keys().any(|k| k.starts_with("世界书/"));
+    // 若所有文件位于单一顶层包裹目录下（如 `三国演义/世界书/...` 或 `camelot/worldbook/...`），自动剥离该顶层目录
+    let has_root_wb = raw_entries.keys().any(|k| schema::is_worldbook_path(k));
     let normalized_entries: BTreeMap<String, Vec<u8>> = if !has_root_wb {
         let first_segments: std::collections::HashSet<&str> = raw_entries
             .keys()
@@ -322,9 +299,15 @@ pub fn import_world_zip_bytes(
         raw_entries
     };
 
-    if !normalized_entries.keys().any(|k| k.starts_with("世界书/")) {
-        return Err("ZIP 包中未找到 `世界书/` 目录，不是有效的 Yggdrasill 世界包".to_string());
+    if !normalized_entries
+        .keys()
+        .any(|k| schema::is_worldbook_path(k))
+    {
+        return Err(
+            "ZIP 包中未找到 worldbook/ (世界书/) 目录，不是有效的 Yggdrasill 世界包".to_string(),
+        );
     }
+    schema::check_top_slot_conflicts_in_map(&normalized_entries)?;
 
     // 大小写不敏感文件名碰撞预检（防止 Windows / macOS APFS 大小写不敏感卷上静默覆盖）
     let mut seen_folded: BTreeMap<String, String> = BTreeMap::new();
@@ -355,16 +338,16 @@ pub fn import_world_zip_bytes(
             cover_png = Some(bytes);
         } else if let Some(save_rel) = rel.strip_prefix("saves/") {
             save_files.insert(validate_rel_path(save_rel)?, bytes);
-        } else if rel.starts_with("世界书/")
-            || rel.starts_with("外观/")
-            || rel.starts_with("小说/")
-            || rel.starts_with("地图/")
-            || rel.starts_with("规范/")
-            || rel.starts_with("来源资料/")
-            || rel.starts_with("作者资料/")
-            || rel == "卡面.yaml"
-            || rel == "yggdrasill.yaml"
-            || rel == "AGENTS.md"
+        } else if schema::is_worldbook_path(&rel)
+            || schema::is_appearance_path(&rel)
+            || schema::is_novel_path(&rel)
+            || schema::is_maps_path(&rel)
+            || schema::is_guidelines_path(&rel)
+            || schema::is_reference_path(&rel)
+            || schema::is_author_path(&rel)
+            || schema::is_card_file(&rel)
+            || rel == schema::FILE_CONFIG
+            || rel == schema::FILE_AGENTS
         {
             if let Ok(text) = String::from_utf8(bytes.clone()) {
                 text_files.insert(rel.clone(), text);
@@ -1125,12 +1108,12 @@ mod unit_tests {
         assert!(storage::local_binding_root(&wdir).is_some());
 
         // 在本地绑定目录新增一份外部编辑的地点文件，验证合流从实时本地目录读取而非旧缓存
-        let loc_dir = local_root.join("世界书/地点");
+        let loc_dir = local_root.join("worldbook/locations");
         fs::create_dir_all(&loc_dir).unwrap();
-        let loc_rel = "世界书/地点/雨夜茶馆.txt";
+        let loc_rel = "worldbook/locations/雨夜茶馆.txt";
         fs::write(
             local_root.join(loc_rel),
-            "地点ID: 雨夜茶馆\n类型: 区域\n概况: 城南街角灯影摇曳的老茶馆。\n",
+            "id: 雨夜茶馆\ntype: region\nsummary: 城南街角灯影摇曳的老茶馆。\n",
         )
         .unwrap();
 
@@ -1155,9 +1138,18 @@ mod unit_tests {
         assert_eq!(res["ok"], true, "合流应成功，实际响应：{res}");
         assert_eq!(res["planID"], "合流测试");
 
-        let plan_rel = "世界书/历史/开局方案/合流测试.yaml";
-        let local_plan = local_root.join(plan_rel);
-        let mirror_plan = wdir.join("files").join(plan_rel);
+        let plan_rel_en = "worldbook/history/opening-plans/合流测试.yaml";
+        let plan_rel_zh = "世界书/历史/开局方案/合流测试.yaml";
+        let local_plan = if local_root.join(plan_rel_en).is_file() {
+            local_root.join(plan_rel_en)
+        } else {
+            local_root.join(plan_rel_zh)
+        };
+        let mirror_plan = if wdir.join("files").join(plan_rel_en).is_file() {
+            wdir.join("files").join(plan_rel_en)
+        } else {
+            wdir.join("files").join(plan_rel_zh)
+        };
         assert!(
             local_plan.is_file(),
             "本地绑定目录应直写开局方案：{local_plan:?}"

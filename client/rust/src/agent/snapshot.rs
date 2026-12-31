@@ -20,8 +20,21 @@ const RETAIN_TURNS: usize = 20;
 const MAX_SNAPSHOT_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_SNAPSHOT_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SNAPSHOT_FILES: usize = 20_000;
-const MANAGED_TOP_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml", "AGENTS.md"];
-const MANAGED_DIRS: &[&str] = &["世界书", "外观", "小说", "地图", "规范", "作者资料"];
+const MANAGED_TOP_FILES: &[&str] = crate::workspace::schema::ALL_TOP_FILES;
+const MANAGED_DIRS: &[&str] = &[
+    crate::workspace::schema::DIR_WORLDBOOK_EN,
+    crate::workspace::schema::DIR_WORLDBOOK_ZH,
+    crate::workspace::schema::DIR_APPEARANCE_EN,
+    crate::workspace::schema::DIR_APPEARANCE_ZH,
+    crate::workspace::schema::DIR_NOVEL_EN,
+    crate::workspace::schema::DIR_NOVEL_ZH,
+    crate::workspace::schema::DIR_MAPS_EN,
+    crate::workspace::schema::DIR_MAPS_ZH,
+    crate::workspace::schema::DIR_GUIDELINES_EN,
+    crate::workspace::schema::DIR_GUIDELINES_ZH,
+    crate::workspace::schema::DIR_AUTHOR_EN,
+    crate::workspace::schema::DIR_AUTHOR_ZH,
+];
 type ProjectLocks = Mutex<HashMap<PathBuf, Weak<AsyncMutex<()>>>>;
 static PROJECT_LOCKS: OnceLock<ProjectLocks> = OnceLock::new();
 static NEXT_SNAPSHOT: AtomicU64 = AtomicU64::new(1);

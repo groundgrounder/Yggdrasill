@@ -918,7 +918,7 @@ fn project_agents_md_zero_pollution_cli_png_and_zip() {
     let check_ok = Command::new("node")
         .current_dir(&repo)
         .args(["cli/ygg.mjs", "check"])
-        .arg(world_files_dir.join("世界书"))
+        .arg(world_files_dir.join("worldbook"))
         .arg("--json")
         .output()
         .expect("执行真实 ygg check 失败");
@@ -967,12 +967,12 @@ fn project_agents_md_zero_pollution_cli_png_and_zip() {
     .unwrap();
     assert_eq!(reimported_agents, sentinel);
 
-    // 6. 反向断言：错误放进 世界书/AGENTS.md 仍被真实 ygg check 拒绝
-    fs::write(world_files_dir.join("世界书/AGENTS.md"), sentinel).unwrap();
+    // 6. 反向断言：错误放进 worldbook/AGENTS.md 仍被真实 ygg check 拒绝
+    fs::write(world_files_dir.join("worldbook/AGENTS.md"), sentinel).unwrap();
     let check_bad = Command::new("node")
         .current_dir(&repo)
         .args(["cli/ygg.mjs", "check"])
-        .arg(world_files_dir.join("世界书"))
+        .arg(world_files_dir.join("worldbook"))
         .arg("--json")
         .output()
         .expect("执行真实 ygg check 失败");

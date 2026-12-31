@@ -954,10 +954,12 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
     let default_guide_text = default_guide_res["result"]["contents"][0]["text"]
         .as_str()
         .unwrap();
-    assert!(default_guide_text.contains("具名主角必须建在 `世界书/角色/{角色组ID}/`"));
-    assert!(default_guide_text.contains("`扮演准则/` 只放全局文风与通用叙事纪律"));
+    assert!(default_guide_text.contains("具名主角必须建在 `worldbook/characters/{id}/`"));
+    assert!(
+        default_guide_text.contains("`roleplay-rules/` / `扮演准则/` 只放全局文风与通用叙事纪律")
+    );
 
-    let guideline_file = project.join("世界书/扮演准则/主角人设.txt");
+    let guideline_file = project.join("worldbook/roleplay-rules/主角人设.txt");
     fs::create_dir_all(guideline_file.parent().unwrap()).unwrap();
     fs::write(&guideline_file, "核心设定: 年轻旅人。\n").unwrap();
     send_mcp_line(
@@ -984,7 +986,7 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
         .expect("hints 须为数组");
     assert!(
         hints.iter().any(|h| h["规则"] == "扮演准则.疑似人设或开局"
-            && h["文件"] == "扮演准则/主角人设.txt"),
+            && h["文件"] == "roleplay-rules/主角人设.txt"),
         "ygg_check 应返回 扮演准则.疑似人设或开局：{hint_check_resp}"
     );
     assert_eq!(
@@ -1044,8 +1046,8 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
     );
     let save_resp = read_mcp_line(&mut rw_out);
     assert_eq!(save_resp["result"]["isError"], false);
-    assert!(project.join("规范/文风/清冷白描.md").is_file());
-    assert!(!app_data.join("norms/文风/清冷白描.md").exists());
+    assert!(project.join("guidelines/styles/清冷白描.md").is_file());
+    assert!(!app_data.join("norms/styles/清冷白描.md").exists());
 
     drop(rw_in);
     assert!(rw_child.wait().unwrap().success());
@@ -1270,8 +1272,8 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
         let guide_text = guide_res["result"]["contents"][0]["text"].as_str().unwrap();
         assert!(guide_text.contains("客户端宿主职责边界"));
         assert!(guide_text.contains("saves/"));
-        assert!(guide_text.contains("具名主角必须建在 `世界书/角色/{角色组ID}/`"));
-        assert!(guide_text.contains("`扮演准则/` 只放全局文风与通用叙事纪律"));
+        assert!(guide_text.contains("具名主角必须建在 `worldbook/characters/{id}/`"));
+        assert!(guide_text.contains("`roleplay-rules/` / `扮演准则/` 只放全局文风与通用叙事纪律"));
         assert!(!guide_text.contains("ygg_play_init_sandbox"));
 
         drop(ca_in);

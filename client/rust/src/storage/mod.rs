@@ -11,13 +11,13 @@ use serde_json::{json, Value};
 
 use crate::engine;
 use crate::package;
+use crate::workspace::schema;
 
 static NEXT_ID_SEQ: AtomicU64 = AtomicU64::new(1);
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 static PENDING_TURN_TARGETS: LazyLock<Mutex<HashMap<PathBuf, (String, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 const SETTINGS_PORTABLE_META: &str = ".settings_portable_meta.json";
-const WORLD_BOOK_FIXED_ROOTS: [&str; 3] = ["角色", "历史", "设定"];
 pub const BUNDLED_WORLD_ID: &str = "sanguo-bundled";
 pub const BUNDLED_SOURCE_TYPE: &str = "bundled";
 pub const BUNDLED_MANIFEST_FILENAME: &str = ".bundled_manifest.json";
@@ -407,12 +407,13 @@ fn refresh_local_bound_files_if_needed(
     read_world_files_dir(&wdir.join("files"))
 }
 
-/// 解析 NovelWriter 稿件根目录：本地 IDE 项目直连 `<root_path>/小说/`，沙箱世界落在 `worlds/<id>/files/小说/`。
+/// 解析 NovelWriter 稿件根目录：本地 IDE 项目直连 `<root_path>/(novel|小说)/`，沙箱世界落在 `worlds/<id>/files/(novel|小说)/`。
 pub fn novel_dir_for_world(wdir: &Path) -> PathBuf {
-    if let Some(local_root) = local_binding_root(wdir) {
-        return local_root.join("小说");
-    }
-    wdir.join("files").join("小说")
+    let base = local_binding_root(wdir).unwrap_or_else(|| wdir.join("files"));
+    let dir_name =
+        schema::resolve_slot_dir_for_write(&base, schema::DIR_NOVEL_EN, schema::DIR_NOVEL_ZH)
+            .unwrap_or(schema::DIR_NOVEL_EN);
+    base.join(dir_name)
 }
 
 /// 解析 NovelWriter 读取世界书的根目录：本地 IDE 项目直读实时磁盘 `<root_path>`，沙箱世界读 `worlds/<id>/files`。
@@ -621,20 +622,31 @@ pub fn read_world_files_dir(files_root: &Path) -> Result<BTreeMap<String, String
     Ok(map)
 }
 
-/// 收集供引擎编译使用的世界书文本文件（剔除 小说/、外观/ 等非世界书引擎输入）。
+/// 收集供引擎编译使用的世界书文本文件（剔除 novel/小说、appearance/外观 等非世界书引擎输入）。
 pub fn engine_files_subset(all_files: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     all_files
         .iter()
-        .filter(|(k, _)| {
-            k.starts_with("世界书/") || k.as_str() == "卡面.yaml" || k.as_str() == "yggdrasill.yaml"
-        })
+        .filter(|(k, _)| schema::is_engine_input_path(k))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
 }
 
 pub(crate) fn ensure_worldbook_fixed_roots(files_root: &Path) -> Result<(), String> {
-    let worldbook_root = files_root.join("世界书");
-    for root in WORLD_BOOK_FIXED_ROOTS {
+    let Some(wb_name) = schema::resolve_slot_dir(
+        files_root,
+        schema::DIR_WORLDBOOK_EN,
+        schema::DIR_WORLDBOOK_ZH,
+    )?
+    else {
+        return Ok(());
+    };
+    let worldbook_root = files_root.join(wb_name);
+    let fixed_roots = if wb_name == schema::DIR_WORLDBOOK_EN {
+        schema::WORLDBOOK_FIXED_ROOTS_EN
+    } else {
+        schema::WORLDBOOK_FIXED_ROOTS_ZH
+    };
+    for root in fixed_roots {
         fs::create_dir_all(worldbook_root.join(root))
             .map_err(|e| format!("创建世界书固定根失败 {root}：{e}"))?;
     }
@@ -642,30 +654,44 @@ pub(crate) fn ensure_worldbook_fixed_roots(files_root: &Path) -> Result<(), Stri
 }
 
 fn prune_empty_worldbook_ancestors(files_root: &Path, removed_file: &Path) {
-    let worldbook_root = files_root.join("世界书");
-    let fixed_roots: Vec<PathBuf> = WORLD_BOOK_FIXED_ROOTS
-        .iter()
-        .map(|root| worldbook_root.join(root))
-        .collect();
-    let mut dir = removed_file.parent();
-    while let Some(current) = dir {
-        if current == worldbook_root || !current.starts_with(&worldbook_root) {
-            break;
+    let candidates = [
+        (
+            files_root.join(schema::DIR_WORLDBOOK_EN),
+            schema::WORLDBOOK_FIXED_ROOTS_EN,
+        ),
+        (
+            files_root.join(schema::DIR_WORLDBOOK_ZH),
+            schema::WORLDBOOK_FIXED_ROOTS_ZH,
+        ),
+    ];
+    for (worldbook_root, fixed_names) in candidates {
+        if !removed_file.starts_with(&worldbook_root) {
+            continue;
         }
-        if fixed_roots.iter().any(|fixed| current == fixed) {
-            break;
-        }
-        match fs::remove_dir(current) {
-            Ok(()) => dir = current.parent(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                dir = current.parent();
+        let fixed_roots: Vec<PathBuf> = fixed_names
+            .iter()
+            .map(|root| worldbook_root.join(root))
+            .collect();
+        let mut dir = removed_file.parent();
+        while let Some(current) = dir {
+            if current == worldbook_root || !current.starts_with(&worldbook_root) {
+                break;
             }
-            Err(_) => break,
+            if fixed_roots.iter().any(|fixed| current == fixed) {
+                break;
+            }
+            match fs::remove_dir(current) {
+                Ok(()) => dir = current.parent(),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    dir = current.parent();
+                }
+                Err(_) => break,
+            }
         }
     }
 }
 
-/// 将新版本世界书文件集合同步写入 `worlds/<id>/files/`，保留 `小说/` 与 `外观/` 透传目录不动。
+/// 将新版本世界书文件集合同步写入 `worlds/<id>/files/`，保留 `novel/`/`小说/` 与 `appearance/`/`外观/` 透传目录不动。
 pub fn sync_engine_files_to_disk(
     files_root: &Path,
     new_engine_files: &BTreeMap<String, String>,
@@ -674,9 +700,7 @@ pub fn sync_engine_files_to_disk(
     let existing = read_world_files_dir(files_root)?;
     let existing_engine_keys: HashSet<String> = existing
         .keys()
-        .filter(|k| {
-            k.starts_with("世界书/") || k.as_str() == "卡面.yaml" || k.as_str() == "yggdrasill.yaml"
-        })
+        .filter(|k| schema::is_engine_input_path(k))
         .cloned()
         .collect();
 
@@ -685,7 +709,7 @@ pub fn sync_engine_files_to_disk(
         if !new_engine_files.contains_key(&old_key) {
             let safe = validate_rel_path(&old_key)?;
             let target = crate::workspace::join_rel_path(files_root, &safe);
-            if old_key.starts_with("世界书/") {
+            if schema::is_worldbook_path(&old_key) {
                 deleted_worldbook_files.push(target.clone());
             }
             match fs::remove_file(&target) {
@@ -709,8 +733,9 @@ pub fn sync_engine_files_to_disk(
     }
     if new_engine_files
         .keys()
-        .any(|key| key.starts_with("世界书/"))
-        || files_root.join("世界书").exists()
+        .any(|key| schema::is_worldbook_path(key))
+        || files_root.join(schema::DIR_WORLDBOOK_EN).exists()
+        || files_root.join(schema::DIR_WORLDBOOK_ZH).exists()
     {
         ensure_worldbook_fixed_roots(files_root)?;
     }
@@ -730,7 +755,7 @@ pub fn write_all_files_to_disk(
         }
         fs::write(&target, bytes).map_err(|e| format!("写入文件失败 {safe}：{e}"))?;
     }
-    if all_files.keys().any(|key| key.starts_with("世界书/")) {
+    if all_files.keys().any(|key| schema::is_worldbook_path(key)) {
         ensure_worldbook_fixed_roots(files_root)?;
     }
     Ok(())
@@ -1157,17 +1182,21 @@ fn resolve_preset_or_fallback_greeting(
     if let Some(world_texts) = graph.get("worldTexts").and_then(Value::as_array) {
         for item in world_texts {
             let file = item.get("file").and_then(Value::as_str).unwrap_or("");
-            if file.starts_with("世界概况/") && !file.starts_with("世界概况/世界线/") {
+            let is_top_overview = (file.starts_with("世界概况/")
+                && !file.starts_with("世界概况/世界线/"))
+                || (file.starts_with("overview/") && !file.starts_with("overview/worldlines/"));
+            if is_top_overview {
                 if let Some(text) = extract_first_non_empty_text(item.get("content")) {
                     return Ok(text);
                 }
             }
         }
         if let Some(wl) = active_worldline {
-            let prefix = format!("世界概况/世界线/{wl}/");
+            let prefix_zh = format!("世界概况/世界线/{wl}/");
+            let prefix_en = format!("overview/worldlines/{wl}/");
             for item in world_texts {
                 let file = item.get("file").and_then(Value::as_str).unwrap_or("");
-                if file.starts_with(&prefix) {
+                if file.starts_with(&prefix_zh) || file.starts_with(&prefix_en) {
                     if let Some(text) = extract_first_non_empty_text(item.get("content")) {
                         return Ok(text);
                     }
@@ -1232,7 +1261,9 @@ pub fn build_initial_save_from_files_with_opening_and_prefs(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    if !engine_files.contains_key("卡面.yaml") {
+    if !engine_files.contains_key(schema::FILE_CARD_EN)
+        && !engine_files.contains_key(schema::FILE_CARD_ZH)
+    {
         if let Ok(raw_graph) = engine::inspect_world_graph(
             files_json.clone(),
             String::new(),
@@ -1543,9 +1574,12 @@ pub(crate) fn is_unmodified_bundled_world_dir(wdir: &Path) -> bool {
             .is_ok_and(|current| current == manifest.files),
         BundledManifestState::Missing => {
             let files_dir = wdir.join("files");
-            dir_contains_md_file(&files_dir.join("小说")).is_ok_and(|has_md| !has_md)
-                && fs::symlink_metadata(files_dir.join("规范")).is_err()
-                && fs::symlink_metadata(files_dir.join("AGENTS.md")).is_err()
+            dir_contains_md_file(&files_dir.join(schema::DIR_NOVEL_ZH)).is_ok_and(|has_md| !has_md)
+                && dir_contains_md_file(&files_dir.join(schema::DIR_NOVEL_EN))
+                    .is_ok_and(|has_md| !has_md)
+                && fs::symlink_metadata(files_dir.join(schema::DIR_GUIDELINES_ZH)).is_err()
+                && fs::symlink_metadata(files_dir.join(schema::DIR_GUIDELINES_EN)).is_err()
+                && fs::symlink_metadata(files_dir.join(schema::FILE_AGENTS)).is_err()
         }
         BundledManifestState::Unreadable => false,
     }
@@ -1579,9 +1613,12 @@ fn should_auto_upgrade_bundled_world(wdir: &Path, meta: &WorldMeta, zip_bytes: &
                 return false;
             }
             let files_dir = wdir.join("files");
-            dir_contains_md_file(&files_dir.join("小说")).is_ok_and(|has_md| !has_md)
-                && fs::symlink_metadata(files_dir.join("规范")).is_err()
-                && fs::symlink_metadata(files_dir.join("AGENTS.md")).is_err()
+            dir_contains_md_file(&files_dir.join(schema::DIR_NOVEL_ZH)).is_ok_and(|has_md| !has_md)
+                && dir_contains_md_file(&files_dir.join(schema::DIR_NOVEL_EN))
+                    .is_ok_and(|has_md| !has_md)
+                && fs::symlink_metadata(files_dir.join(schema::DIR_GUIDELINES_ZH)).is_err()
+                && fs::symlink_metadata(files_dir.join(schema::DIR_GUIDELINES_EN)).is_err()
+                && fs::symlink_metadata(files_dir.join(schema::FILE_AGENTS)).is_err()
         }
     }
 }
@@ -1670,7 +1707,7 @@ pub fn install_bundled_world(
 
 pub(crate) fn validate_worldbook_role_id(raw: &str) -> Result<String, String> {
     let id = raw.trim();
-    if ["玩家", "__proto__", "constructor", "prototype"].contains(&id) {
+    if ["玩家", "player", "__proto__", "constructor", "prototype"].contains(&id) {
         return Err(format!("主角名称不能使用保留词「{id}」"));
     }
     if id.contains(['.', '/', '\\']) || id.chars().any(char::is_control) {
@@ -1688,66 +1725,44 @@ pub fn create_sandbox_world(
 ) -> Result<WorldMeta, String> {
     let clean_title = title.trim();
     let resolved_title = if clean_title.is_empty() {
-        "未命名世界".to_string()
+        "Untitled World".to_string()
     } else {
         clean_title.to_string()
     };
     let clean_premise = premise.trim();
     let resolved_premise = if clean_premise.is_empty() {
-        format!("「{resolved_title}」的世界背景尚待补充。")
+        format!("World background for \"{resolved_title}\" is waiting to be filled in.")
     } else {
         clean_premise.to_string()
     };
-    let resolved_opening = if opening_greeting.trim().is_empty() {
-        if clean_premise.is_empty() {
-            format!("欢迎来到「{resolved_title}」。")
-        } else {
-            format!("欢迎来到「{resolved_title}」。{clean_premise}")
-        }
-    } else {
-        opening_greeting.trim().to_string()
-    };
-
     let protagonist = validate_worldbook_role_id(&protagonist_name)?;
-    let (player, player_yaml) = if protagonist.is_empty() {
-        (
-            json!({"模式": "自建", "档案": {}}),
-            "    模式: 自建\n    档案: {}".to_string(),
-        )
-    } else {
-        (
-            json!({"模式": "扮演", "扮演角色组": protagonist}),
-            format!(
-                "    模式: 扮演\n    扮演角色组: {}",
-                yaml_inline(&protagonist)
-            ),
-        )
-    };
 
     let now = now_iso_utc();
     let world_id = generate_world_id()?;
     let save_id = "main".to_string();
 
     let creative_prefs = load_creative_prefs(app_data_dir)?;
-    let mut payload = json!({
-        "spec": {
-            "saveId": save_id,
-            "标题": resolved_title,
-            "开局时间": "纪元0001年01月01日",
-            "世界概况": resolved_premise,
-            "玩家": player,
-            "开场白": resolved_opening
-        },
+    let files_map = crate::workspace::build_canonical_english_project_files(
+        &format!("yggdrasill.sandbox.{world_id}"),
+        &resolved_title,
+        clean_premise,
+        &protagonist,
+        &opening_greeting,
+    );
+
+    let files_json =
+        serde_json::to_string(&files_map).map_err(|e| format!("序列化文件映射失败：{e}"))?;
+    let opts = json!({
+        "title": resolved_title,
+        "saveId": save_id,
+        "living": creative_prefs.default_living,
+        "nowIso": now,
         "preferences": {
             "turnOptions": creative_prefs.default_turn_options
-        },
-        "nowIso": now
+        }
     });
-    if !protagonist.is_empty() {
-        payload["spec"]["初始角色"] = json!([{"id": protagonist, "显示名": protagonist}]);
-    }
 
-    let raw = engine::play_init_sandbox(payload.to_string())?;
+    let raw = engine::play_init_card(files_json, opts.to_string())?;
     let parsed: Value = serde_json::from_str(&raw).map_err(|e| format!("解析开局结果失败：{e}"))?;
     if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
         let errs = parsed
@@ -1756,22 +1771,6 @@ pub fn create_sandbox_world(
             .unwrap_or_else(|| raw.clone());
         return Err(format!("创建作品失败：{errs}"));
     }
-
-    let mut files_map: BTreeMap<String, String> = parsed["files"]
-        .as_object()
-        .ok_or_else(|| "开局初始化未返回文件列表".to_string())?
-        .iter()
-        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
-        .collect();
-
-    // 生成干净的卡面.yaml，便于后续零 WASM 导出 .png 成品卡
-    let face_yaml = format!(
-        "卡ID: yggdrasill.sandbox.{world_id}\n卡版本: 1.0.0\n名称: {}\n描述: {}\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n{player_yaml}\n开场白: {}\n",
-        yaml_inline(&resolved_title),
-        yaml_inline(&resolved_premise),
-        yaml_inline(&resolved_opening),
-    );
-    files_map.insert("卡面.yaml".to_string(), face_yaml);
 
     let wdir = world_dir(app_data_dir, &world_id)?;
     fs::create_dir_all(wdir.join("files")).map_err(|e| format!("创建世界目录失败：{e}"))?;
@@ -2361,7 +2360,8 @@ pub fn prepare_opening_prompt(
             .iter()
             .find(|item| {
                 let file = item.get("file").and_then(Value::as_str).unwrap_or("");
-                file.starts_with("世界概况/") && !file.starts_with("世界概况/世界线/")
+                (file.starts_with("世界概况/") && !file.starts_with("世界概况/世界线/"))
+                    || (file.starts_with("overview/") && !file.starts_with("overview/worldlines/"))
             })
             .and_then(|item| extract_first_non_empty_text(item.get("content")))
     });
@@ -2655,10 +2655,11 @@ fn extract_growth_items(
                 })
                 .unwrap_or("本轮新增的角色。")
                 .to_string();
-            let prefix = format!("世界书/角色/{id}/");
+            let prefix_zh = format!("世界书/角色/{id}/");
+            let prefix_en = format!("worldbook/characters/{id}/");
             let files: Vec<String> = created_files
                 .iter()
-                .filter(|p| p.starts_with(&prefix))
+                .filter(|p| p.starts_with(&prefix_zh) || p.starts_with(&prefix_en))
                 .cloned()
                 .collect();
             let mut editable = BTreeMap::new();
@@ -2687,10 +2688,20 @@ fn extract_growth_items(
     }
 
     // 2. 新增地点 / 势力 / 装备
-    for (action_key, kind, folder) in [
-        ("新增地点", "location", "世界书/地点/"),
-        ("新增势力", "faction", "世界书/势力/"),
-        ("新增装备", "equipment", "世界书/装备/"),
+    for (action_key, kind, folder_en, folder_zh) in [
+        (
+            "新增地点",
+            "location",
+            "worldbook/locations/",
+            "世界书/地点/",
+        ),
+        ("新增势力", "faction", "worldbook/factions/", "世界书/势力/"),
+        (
+            "新增装备",
+            "equipment",
+            "worldbook/equipment/",
+            "世界书/装备/",
+        ),
     ] {
         if let Some(ids) = commit
             .pointer(&format!("/expansions/{action_key}"))
@@ -2721,7 +2732,10 @@ fn extract_growth_items(
                 let suffix = format!("/{id}.txt");
                 let files: Vec<String> = created_files
                     .iter()
-                    .filter(|p| p.starts_with(folder) && p.ends_with(&suffix))
+                    .filter(|p| {
+                        (p.starts_with(folder_en) || p.starts_with(folder_zh))
+                            && p.ends_with(&suffix)
+                    })
                     .cloned()
                     .collect();
                 let parent_id = raw_item
@@ -2731,7 +2745,10 @@ fn extract_growth_items(
                     let parent_suffix = format!("/{parent_id}.txt");
                     moved_files
                         .iter()
-                        .filter(|m| m.from.starts_with(folder) && m.from.ends_with(&parent_suffix))
+                        .filter(|m| {
+                            (m.from.starts_with(folder_en) || m.from.starts_with(folder_zh))
+                                && m.from.ends_with(&parent_suffix)
+                        })
                         .cloned()
                         .collect()
                 } else {
@@ -3551,13 +3568,13 @@ mod unit_tests {
         )
         .unwrap();
 
-        // 移除 卡面.yaml 并写入带概述的默认开局方案
-        fs::remove_file(local_root.join("卡面.yaml")).unwrap();
-        let plans_dir = local_root.join("世界书/历史/开局方案");
+        // 移除 card.yaml 并写入带概述的默认开局方案
+        fs::remove_file(local_root.join("card.yaml")).unwrap();
+        let plans_dir = local_root.join("worldbook/history/opening-plans");
         fs::create_dir_all(&plans_dir).unwrap();
         fs::write(
             plans_dir.join("方案甲.yaml"),
-            "概述: 清晨雾散，灯塔铜钟鸣响。\n开局时间: 纪元0001年01月01日\n",
+            "summary: 清晨雾散，灯塔铜钟鸣响。\nstart_time: ER0001-01-01\n",
         )
         .unwrap();
 
@@ -3576,22 +3593,22 @@ mod unit_tests {
             "清晨雾散，灯塔铜钟鸣响。"
         );
 
-        // 在本地项目目录补写 卡面.yaml（不手动调用 reload_worldbook）
+        // 在本地项目目录补写 card.yaml（不手动调用 reload_worldbook）
         fs::write(
-            local_root.join("卡面.yaml"),
-            "卡ID: yggdrasill.local.harbor\n卡版本: 1.0.0\n名称: 海港纪事\n描述: 测试\n开局:\n  方案: 方案甲\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案: {}\n开场白: 潮声拍打木栈道，第一盏铜灯亮起。\n",
+            local_root.join("card.yaml"),
+            "card_id: yggdrasill.local.harbor\ncard_version: 1.0.0\nname: 海港纪事\ndescription: 测试\nopening:\n  plan: 方案甲\n  start_time: ER0001-01-01\n  player:\n    mode: custom\n    profile: {}\ngreeting: 潮声拍打木栈道，第一盏铜灯亮起。\n",
         )
         .unwrap();
 
-        // 第 0 轮 inspect_world_graph 自动同步磁盘最新 卡面.yaml
+        // 第 0 轮 inspect_world_graph 自动同步磁盘最新 card.yaml
         let graph: Value =
             serde_json::from_str(&inspect_world_graph(app_data, &world_id).unwrap()).unwrap();
         assert_eq!(graph["defaultGreeting"], "潮声拍打木栈道，第一盏铜灯亮起。");
 
-        // 再更新 卡面.yaml，create_save_with_opening 实时同步并读取最新开场白
+        // 再更新 card.yaml，create_save_with_opening 实时同步并读取最新开场白
         fs::write(
-            local_root.join("卡面.yaml"),
-            "卡ID: yggdrasill.local.harbor\n卡版本: 1.0.0\n名称: 海港纪事\n描述: 测试\n开局:\n  方案: 方案甲\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案: {}\n开场白: 晚潮将至，港务钟楼灯影摇曳。\n",
+            local_root.join("card.yaml"),
+            "card_id: yggdrasill.local.harbor\ncard_version: 1.0.0\nname: 海港纪事\ndescription: 测试\nopening:\n  plan: 方案甲\n  start_time: ER0001-01-01\n  player:\n    mode: custom\n    profile: {}\ngreeting: 晚潮将至，港务钟楼灯影摇曳。\n",
         )
         .unwrap();
         let created: Value = serde_json::from_str(
@@ -3634,21 +3651,21 @@ mod unit_tests {
         )
         .unwrap();
 
-        let plans_dir = local_root.join("世界书/历史/开局方案");
+        let plans_dir = local_root.join("worldbook/history/opening-plans");
         fs::create_dir_all(&plans_dir).unwrap();
         fs::write(
             plans_dir.join("方案甲.yaml"),
-            "概述: 方案甲概述。\n开局时间: 纪元0001年01月01日\n",
+            "summary: 方案甲概述。\nstart_time: ER0001-01-01\n",
         )
         .unwrap();
         fs::write(
             plans_dir.join("方案乙.yaml"),
-            "概述: 方案乙独有概述。\n开局时间: 纪元0001年02月01日\n",
+            "summary: 方案乙独有概述。\nstart_time: ER0001-02-01\n",
         )
         .unwrap();
         fs::write(
-            local_root.join("卡面.yaml"),
-            "卡ID: yggdrasill.local.multi\n卡版本: 1.0.0\n名称: 多方案测试\n描述: 测试\n开局:\n  方案: 方案甲\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案: {}\n开场白: 方案甲专属开场白。\n",
+            local_root.join("card.yaml"),
+            "card_id: yggdrasill.local.multi\ncard_version: 1.0.0\nname: 多方案测试\ndescription: 测试\nopening:\n  plan: 方案甲\n  start_time: ER0001-01-01\n  player:\n    mode: custom\n    profile: {}\ngreeting: 方案甲专属开场白。\n",
         )
         .unwrap();
 
@@ -3698,7 +3715,7 @@ mod unit_tests {
             "",
         )
         .unwrap();
-        fs::remove_file(bare_root.join("卡面.yaml")).unwrap();
+        fs::remove_file(bare_root.join("card.yaml")).unwrap();
         let bare_prepared: Value = serde_json::from_str(
             &crate::workspace::workspace_prepare_local_play_session(app_data, bare_root_str, false)
                 .unwrap(),

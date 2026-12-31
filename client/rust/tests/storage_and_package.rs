@@ -256,10 +256,10 @@ fn test_zip_world_roundtrip_with_novel_passthrough_and_zip_slip_blocking() {
     let novel_text = fs::read_to_string(&imported_novel).expect("导入后应无损保留 小说/ 目录文件");
     assert!(novel_text.contains("灯塔在雾中亮起。"));
     let imported_files = tmp2.0.join("worlds").join(&imported.id).join("files");
-    for root in ["角色", "历史", "设定"] {
-        assert!(imported_files.join("世界书").join(root).is_dir());
+    for root in ["characters", "history", "settings"] {
+        assert!(imported_files.join("worldbook").join(root).is_dir());
     }
-    assert_cli_worldbook_is_clean(&imported_files.join("世界书"));
+    assert_cli_worldbook_is_clean(&imported_files.join("worldbook"));
 
     // 安全拦截测试：构造包含 `../`、绝对路径、反斜杠与符号链接的恶意 ZIP
     for (label, evil_name) in [
@@ -322,26 +322,29 @@ fn sandbox_protagonist_creates_worldbook_role_or_anonymous_opening() {
     let world = create("  林砚  ").unwrap();
     let assert_role_world = |id: &str| {
         let root = tmp.0.join("worlds").join(id).join("files");
-        let role = root.join("世界书/角色/林砚");
+        let role = root.join("worldbook/characters/林砚");
         for file in [
-            "角色组.yaml",
-            "基本信息.txt",
-            "档案/林砚·初遇期/角色印象.txt",
+            "group.yaml",
+            "basic-info.txt",
+            "profiles/林砚-initial/persona.txt",
         ] {
             assert!(role.join(file).is_file(), "{file}");
         }
-        for fixed_root in ["角色", "历史", "设定"] {
-            assert!(root.join("世界书").join(fixed_root).is_dir());
+        for fixed_root in ["characters", "history", "settings"] {
+            assert!(root.join("worldbook").join(fixed_root).is_dir());
         }
-        let face = fs::read_to_string(root.join("卡面.yaml")).unwrap();
-        assert!(face.contains("模式: 扮演") && face.contains("扮演角色组:"));
+        let face = fs::read_to_string(root.join("card.yaml")).unwrap();
+        assert!(
+            face.contains("mode: roleplay") && face.contains("roleplay_group:"),
+            "{face}"
+        );
         let files = storage::read_world_files_dir(&root).unwrap();
         let checked: Value = serde_json::from_str(
             &engine::check_worldbook(serde_json::to_string(&files).unwrap()).unwrap(),
         )
         .unwrap();
         assert_eq!(checked["summary"]["错误"].as_u64(), Some(0), "{checked}");
-        assert_cli_worldbook_is_clean(&root.join("世界书"));
+        assert_cli_worldbook_is_clean(&root.join("worldbook"));
         let session: Value =
             serde_json::from_str(&storage::load_world_session_json(app_dir, id).unwrap()).unwrap();
         assert_eq!(session["player_identity"]["mode"], "roleplay");
@@ -362,10 +365,10 @@ fn sandbox_protagonist_creates_worldbook_role_or_anonymous_opening() {
 
     let anonymous = create("  ").unwrap();
     let anonymous_root = tmp.0.join("worlds").join(&anonymous.id).join("files");
-    for fixed_root in ["角色", "历史", "设定"] {
-        assert!(anonymous_root.join("世界书").join(fixed_root).is_dir());
+    for fixed_root in ["characters", "history", "settings"] {
+        assert!(anonymous_root.join("worldbook").join(fixed_root).is_dir());
     }
-    assert_cli_worldbook_is_clean(&anonymous_root.join("世界书"));
+    assert_cli_worldbook_is_clean(&anonymous_root.join("worldbook"));
     let raw = storage::load_world_session_json(app_dir, &anonymous.id).unwrap();
     let session: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(
@@ -589,7 +592,7 @@ fn test_external_jsonl_canonize_preview_and_apply() {
         .0
         .join("worlds")
         .join(&world.id)
-        .join("files/世界书/历史/开局方案/续章·茶馆夜谈.yaml");
+        .join("files/worldbook/history/opening-plans/续章·茶馆夜谈.yaml");
     assert!(plan_path.exists(), "合流后的开局方案文件应落盘");
     let files =
         storage::read_world_files_dir(&tmp.0.join("worlds").join(&world.id).join("files")).unwrap();
@@ -621,7 +624,7 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
     fs::write(&sentinel_theme, ":root { color: red; }\n").unwrap();
     let sentinel_novel_bytes = fs::read(&sentinel_novel).unwrap();
     let sentinel_theme_bytes = fs::read(&sentinel_theme).unwrap();
-    assert_cli_worldbook_is_clean(&files_root.join("世界书"));
+    assert_cli_worldbook_is_clean(&files_root.join("worldbook"));
 
     // 启动本地 mock 双模型 SSE 服务器：
     // 请求 1: 主力叙事模型（故意跨分片切开 3 字节汉字）
@@ -668,7 +671,7 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
             assert!(!system_prompt.contains("additionalProperties"));
 
             let keep_payload = json!({
-                "时间": { "方式": "写日期", "日期": "纪元0001年01月02日" },
+                "时间": { "方式": "写日期", "日期": "ER0001-01-02" },
                 "地点": { "地标": "灯塔石阶", "场景": "塔门前" },
                 "在场": ["阿澄"],
                 "新情况": [
@@ -677,7 +680,7 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
                         "摘要": "玩家次日清晨登上灯塔石阶并结识守灯人阿澄。",
                         "实际参与者": ["苏航", "阿澄"],
                         "变化": [
-                            { "路径": "角色.阿澄.知识", "操作": "新增", "值": "苏航来访" }
+                            { "路径": "角色.阿澄.knowledge", "操作": "新增", "值": "苏航来访" }
                         ]
                     }
                 ],
@@ -685,9 +688,9 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
                     "新增地点": [
                         {
                             "id": "灯塔石阶",
-                            "名称": "灯塔石阶",
-                            "类型": "场所",
-                            "概况": "通往灯塔顶层的石砌阶梯。"
+                            "name": "灯塔石阶",
+                            "type": "region",
+                            "summary": "通往灯塔顶层的石砌阶梯。"
                         }
                     ],
                     "新增角色": [
@@ -911,7 +914,7 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
         tmp.0
             .join("worlds")
             .join(&world.id)
-            .join("files/世界书/地点/灯塔石阶.txt"),
+            .join("files/worldbook/locations/灯塔石阶.txt"),
     )
     .unwrap();
     assert!(loc_yaml.contains("灯塔海雾石阶"));
@@ -936,16 +939,18 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
         !tmp.0
             .join("worlds")
             .join(&world.id)
-            .join("files/世界书/角色/阿澄/角色组.yaml")
+            .join("files/worldbook/characters/阿澄/group.yaml")
             .exists(),
         "丢弃后应删除该角色新增文件"
     );
     for path in &role_paths {
         assert!(!path.exists(), "丢弃后角色文件应删除：{}", path.display());
     }
-    assert!(!files_root.join("世界书/角色/阿澄").exists());
-    assert!(!files_root.join("世界书/角色/阿澄/档案").exists());
-    assert_cli_worldbook_is_clean(&files_root.join("世界书"));
+    assert!(!files_root.join("worldbook/characters/阿澄").exists());
+    assert!(!files_root
+        .join("worldbook/characters/阿澄/profiles")
+        .exists());
+    assert_cli_worldbook_is_clean(&files_root.join("worldbook"));
     assert_eq!(
         after_discard["save"]["floors"][1]["narration"].as_str(),
         Some(narration.as_str()),
@@ -966,20 +971,22 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
         !tmp.0
             .join("worlds")
             .join(&world.id)
-            .join("files/世界书/地点/灯塔石阶.txt")
+            .join("files/worldbook/locations/灯塔石阶.txt")
             .exists(),
         "回退至 0 楼后新增地点文件应被移除"
     );
     for path in &location_paths {
         assert!(!path.exists(), "回退后地点文件应删除：{}", path.display());
     }
-    assert!(!files_root.join("世界书/地点").exists());
+    assert!(files_root
+        .join("worldbook/locations/locations.txt")
+        .is_file());
     assert_eq!(fs::read(&sentinel_novel).unwrap(), sentinel_novel_bytes);
     assert_eq!(fs::read(&sentinel_theme).unwrap(), sentinel_theme_bytes);
-    for fixed_root in ["角色", "历史", "设定"] {
-        assert!(files_root.join("世界书").join(fixed_root).is_dir());
+    for fixed_root in ["characters", "history", "settings"] {
+        assert!(files_root.join("worldbook").join(fixed_root).is_dir());
     }
-    assert_cli_worldbook_is_clean(&files_root.join("世界书"));
+    assert_cli_worldbook_is_clean(&files_root.join("worldbook"));
 
     // Step 5: 最小连通性测试
     let ping = test_connection(
@@ -1689,7 +1696,7 @@ fn test_rollback_turn_with_options_keep_and_remove_growth() {
                     "摘要": "玩家登上灯塔石阶并结识阿澄。",
                     "实际参与者": ["苏航", "阿澄"],
                     "变化": [
-                        { "路径": "角色.阿澄.知识", "操作": "新增", "值": "苏航来访" }
+                        { "路径": "角色.阿澄.knowledge", "操作": "新增", "值": "苏航来访" }
                     ]
                 }
             ],
@@ -1698,9 +1705,9 @@ fn test_rollback_turn_with_options_keep_and_remove_growth() {
                 "新增地点": [
                     {
                         "id": "灯塔石阶",
-                        "名称": "灯塔石阶",
-                        "类型": "场所",
-                        "概况": "通往灯塔顶层的石砌阶梯。"
+                        "name": "灯塔石阶",
+                        "type": "region",
+                        "summary": "通往灯塔顶层的石砌阶梯。"
                     }
                 ],
                 "新增角色": [
@@ -1761,8 +1768,12 @@ fn test_rollback_turn_with_options_keep_and_remove_growth() {
     )
     .unwrap();
     assert_eq!(kept["meta"]["current_floor"].as_u64(), Some(0));
-    assert!(files_root1.join("世界书/角色/阿澄/角色组.yaml").is_file());
-    assert!(files_root1.join("世界书/地点/灯塔石阶.txt").is_file());
+    assert!(files_root1
+        .join("worldbook/characters/阿澄/group.yaml")
+        .is_file());
+    assert!(files_root1
+        .join("worldbook/locations/灯塔石阶.txt")
+        .is_file());
     assert_eq!(
         kept["save"]["state"]["开局"]["角色组"]["阿澄"]["启用"].as_bool(),
         Some(true)
@@ -1786,8 +1797,8 @@ fn test_rollback_turn_with_options_keep_and_remove_growth() {
         .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("阿澄"))));
     assert!(floor0["createdFiles"].as_array().is_some_and(|arr| arr
         .iter()
-        .any(|v| v.as_str() == Some("世界书/地点/灯塔石阶.txt"))));
-    assert_cli_worldbook_is_clean(&files_root1.join("世界书"));
+        .any(|v| v.as_str() == Some("worldbook/locations/灯塔石阶.txt"))));
+    assert_cli_worldbook_is_clean(&files_root1.join("worldbook"));
 
     // 保留下来的角色条目仍可正常丢弃
     let after_discard: Value = serde_json::from_str(
@@ -1801,10 +1812,12 @@ fn test_rollback_turn_with_options_keep_and_remove_growth() {
         .expect("丢弃保留角色条目失败"),
     )
     .unwrap();
-    assert!(!files_root1.join("世界书/角色/阿澄").exists());
-    assert!(files_root1.join("世界书/地点/灯塔石阶.txt").is_file());
+    assert!(!files_root1.join("worldbook/characters/阿澄").exists());
+    assert!(files_root1
+        .join("worldbook/locations/灯塔石阶.txt")
+        .is_file());
     assert!(after_discard["save"]["state"]["开局"]["角色组"]["阿澄"].is_null());
-    assert_cli_worldbook_is_clean(&files_root1.join("世界书"));
+    assert_cli_worldbook_is_clean(&files_root1.join("worldbook"));
 
     // 场景 2：已丢弃条目在 rollback_growth = false 时被清理
     let tmp2 = TempGuard(temp_test_dir("rollback-prune-discarded"));
@@ -1887,9 +1900,11 @@ fn test_rollback_turn_with_options_keep_and_remove_growth() {
         .as_array()
         .unwrap()
         .is_empty());
-    assert!(!files_root3.join("世界书/角色/阿澄").exists());
-    assert!(!files_root3.join("世界书/地点/灯塔石阶.txt").exists());
-    assert_cli_worldbook_is_clean(&files_root3.join("世界书"));
+    assert!(!files_root3.join("worldbook/characters/阿澄").exists());
+    assert!(!files_root3
+        .join("worldbook/locations/灯塔石阶.txt")
+        .exists());
+    assert_cli_worldbook_is_clean(&files_root3.join("worldbook"));
 }
 
 #[test]
@@ -1953,8 +1968,8 @@ fn test_creative_prefs_auto_approve_accept_all_and_post_accept_edit_discard() {
     }
     let local_root = tmp.0.join("local-project");
     copy_dir_recursive(
-        &tmp.0.join("worlds").join(&world.id).join("files/世界书"),
-        &local_root.join("世界书"),
+        &tmp.0.join("worlds").join(&world.id).join("files/worldbook"),
+        &local_root.join("worldbook"),
     );
     let local_res: Value = serde_json::from_str(
         &ygg_rust_core::workspace::workspace_prepare_local_play_session(
@@ -1989,9 +2004,9 @@ fn test_creative_prefs_auto_approve_accept_all_and_post_accept_edit_discard() {
                 }],
                 "新增地点": [{
                     "id": loc_id,
-                    "类型": "场所",
-                    "名称": loc_id,
-                    "概况": "海边的石阶。"
+                    "type": "region",
+                    "name": loc_id,
+                    "summary": "海边的石阶。"
                 }]
             }
         })

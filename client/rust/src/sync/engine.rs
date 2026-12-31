@@ -2713,9 +2713,16 @@ fn keep_work_conflict(
     manifest: &Manifest,
 ) -> Result<(String, Vec<u8>), String> {
     let timestamp = super::compact_time(&entry.updated_at).ok_or("sync_remote_date_invalid")?;
-    let (raw_dir, name) = path.rsplit_once('/').unwrap_or(("files/外观", path));
-    let directory = if raw_dir == "files" {
+    let default_dir = if dir.join("files/appearance").is_dir()
+        || (dir.join("files/worldbook").is_dir() && !dir.join("files/外观").is_dir())
+    {
+        "files/appearance"
+    } else {
         "files/外观"
+    };
+    let (raw_dir, name) = path.rsplit_once('/').unwrap_or((default_dir, path));
+    let directory = if raw_dir == "files" {
+        default_dir
     } else {
         raw_dir
     };

@@ -19,15 +19,15 @@ use crate::storage::{
     RecentLocalProject,
 };
 
+pub mod schema;
+
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const JPEG_MAGIC: &[u8; 3] = &[0xFF, 0xD8, 0xFF];
 pub(crate) const MAX_BASEMAP_BINARY_BYTES: u64 = 16 * 1024 * 1024;
 pub(crate) const MAX_BASEMAP_SVG_BYTES: usize = 2 * 1024 * 1024;
-pub(crate) const SOURCE_MATERIALS_PREFIX: &str = "来源资料/";
-pub(crate) const SOURCE_MATERIALS_READONLY_ERR: &str =
-    "来源资料/ 为只读原作参考目录，请将通读与构筑产物写入 作者资料/ 或 世界书/";
+pub(crate) const SOURCE_MATERIALS_READONLY_ERR: &str = schema::REFERENCE_READONLY_ERR;
 const MAX_SOURCE_PREVIEW_TRIGGER_BYTES: u64 = 512 * 1024;
 const MAX_SOURCE_PREVIEW_BYTES: usize = 256 * 1024;
 const SOURCE_PREVIEW_TRUNCATED_NOTICE: &str =
@@ -168,37 +168,37 @@ pub(crate) fn atomic_write_path_with_mode(
     Ok(())
 }
 
-/// 校验相对路径是否位于桌面 IDE 受管范围内（`世界书/**`、`卡面.yaml`、`外观/**`、`yggdrasill.yaml`、`AGENTS.md`、`小说/**`、`地图/**`、`规范/**`）。
+/// 校验相对路径是否位于桌面 IDE 受管范围内（英文规范路径及兼容旧中文路径）。
 pub(crate) fn ensure_managed_rel_path(
     rel_path: &str,
     allow_author_notes: bool,
 ) -> Result<String, String> {
     let norm = validate_rel_path(rel_path)?;
-    let is_managed = norm == "卡面.yaml"
-        || norm == "yggdrasill.yaml"
-        || norm == "AGENTS.md"
-        || norm.starts_with("世界书/")
-        || norm.starts_with("外观/")
-        || norm.starts_with("小说/")
-        || norm.starts_with("地图/")
-        || norm.starts_with("规范/")
-        || (allow_author_notes && norm.starts_with("作者资料/"));
+    let is_managed = schema::is_card_file(&norm)
+        || norm == schema::FILE_CONFIG
+        || norm == schema::FILE_AGENTS
+        || schema::is_worldbook_path(&norm)
+        || schema::is_appearance_path(&norm)
+        || schema::is_novel_path(&norm)
+        || schema::is_maps_path(&norm)
+        || schema::is_guidelines_path(&norm)
+        || (allow_author_notes && schema::is_author_path(&norm));
     if !is_managed {
         return Err(format!(
-            "路径不在受管项目范围内（仅允许 世界书/、卡面.yaml、外观/、yggdrasill.yaml、AGENTS.md、小说/、地图/、规范/）：{norm}"
+            "路径不在受管项目范围内（仅允许 worldbook/、card.yaml、appearance/、yggdrasill.yaml、AGENTS.md、novel/、maps/、guidelines/ 及对应旧中文别名）：{norm}"
         ));
     }
     Ok(norm)
 }
 
-/// 校验相对路径是否位于可读范围内（在受管范围基础上按需放行 `作者资料/` 与只读 `来源资料/`）。
+/// 校验相对路径是否位于可读范围内（在受管范围基础上按需放行 `author/`/`作者资料/` 与只读 `reference/`/`来源资料/`）。
 pub(crate) fn ensure_readable_rel_path(
     rel_path: &str,
     allow_author_notes: bool,
     allow_source_materials: bool,
 ) -> Result<String, String> {
     let norm = validate_rel_path(rel_path)?;
-    if allow_source_materials && norm.starts_with(SOURCE_MATERIALS_PREFIX) {
+    if allow_source_materials && schema::is_reference_path(&norm) {
         return Ok(norm);
     }
     ensure_managed_rel_path(&norm, allow_author_notes)
@@ -206,14 +206,14 @@ pub(crate) fn ensure_readable_rel_path(
 
 fn reject_source_materials_write(rel_path: &str) -> Result<(), String> {
     if let Ok(norm) = validate_rel_path(rel_path) {
-        if norm.starts_with(SOURCE_MATERIALS_PREFIX) {
+        if schema::is_reference_path(&norm) {
             return Err(SOURCE_MATERIALS_READONLY_ERR.to_string());
         }
     }
     Ok(())
 }
 
-/// 解析并规范化本地项目根目录：支持传入项目根（含 `世界书/`）或直接传入 `世界书/` 目录。
+/// 解析并规范化本地项目根目录：支持传入项目根（含 `worldbook/` 或 `世界书/`）或直接传入世界书目录。
 pub fn resolve_project_root(raw_path: &str) -> Result<PathBuf, String> {
     let trimmed = raw_path.trim();
     if trimmed.is_empty() {
@@ -228,7 +228,7 @@ pub fn resolve_project_root(raw_path: &str) -> Result<PathBuf, String> {
     }
     let canonical = fs::canonicalize(path).map_err(|e| format!("无法规范化目录路径：{e}"))?;
     let base_name = canonical.file_name().and_then(|s| s.to_str()).unwrap_or("");
-    if base_name == "世界书" {
+    if schema::is_worldbook_dir_name(base_name) {
         if let Some(parent) = canonical.parent() {
             if parent.is_dir() {
                 return fs::canonicalize(parent)
@@ -397,29 +397,7 @@ pub(crate) fn atomic_write_contained(
 }
 
 fn section_for_rel(rel: &str) -> String {
-    if rel.starts_with("世界书/") {
-        "世界书".to_string()
-    } else if rel == "卡面.yaml" {
-        "卡面.yaml".to_string()
-    } else if rel.starts_with("外观/") {
-        "外观".to_string()
-    } else if rel.starts_with("小说/") {
-        "小说".to_string()
-    } else if rel.starts_with("地图/") {
-        "地图".to_string()
-    } else if rel.starts_with("规范/") {
-        "规范".to_string()
-    } else if rel.starts_with("作者资料/") {
-        "作者资料".to_string()
-    } else if rel.starts_with(SOURCE_MATERIALS_PREFIX) {
-        "来源资料".to_string()
-    } else if rel == "yggdrasill.yaml" {
-        "yggdrasill.yaml".to_string()
-    } else if rel == "AGENTS.md" {
-        "AGENTS.md".to_string()
-    } else {
-        "其他".to_string()
-    }
+    schema::section_for_rel(rel).to_string()
 }
 
 fn valid_utf8_prefix(bytes: &[u8]) -> Option<&str> {
@@ -483,6 +461,7 @@ struct ManagedSnapshot {
 }
 
 fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, String> {
+    schema::check_top_slot_conflicts(canonical_root)?;
     let mut nodes = Vec::new();
     let mut text_files = BTreeMap::new();
     let mut raw_files = BTreeMap::new();
@@ -546,13 +525,13 @@ fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, Stri
                     fingerprints,
                 )?;
             } else if item_meta.is_file() {
-                if rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+                if schema::is_reference_path(&rel) {
                     let (preview, size, fp, _) =
                         read_source_preview_and_fingerprint(&path, &rel, item_meta.len())?;
                     if let Some(text) = preview {
                         text_files.insert(rel.clone(), text);
                     }
-                    // 来源资料/ 不写入 raw_files，避免大文件膨胀及备份/导出泄露
+                    // reference/ (来源资料/) 不写入 raw_files，避免大文件膨胀及备份/导出泄露
                     fingerprints.insert(rel.clone(), fp.clone());
                     nodes.push(WorkspaceFileNode {
                         path: rel.clone(),
@@ -586,7 +565,7 @@ fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, Stri
     }
 
     // 1. 顶层受管单文件
-    for single in ["卡面.yaml", "yggdrasill.yaml", "AGENTS.md"] {
+    for single in schema::ALL_TOP_FILES {
         let p = canonical_root.join(single);
         if let Ok(meta) = fs::symlink_metadata(&p) {
             if !meta.file_type().is_symlink() && meta.is_file() {
@@ -594,14 +573,14 @@ fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, Stri
                 let fp = fingerprint_for_bytes(&bytes);
                 let size = bytes.len() as u64;
                 if let Ok(text) = String::from_utf8(bytes.clone()) {
-                    text_files.insert(single.to_string(), text);
+                    text_files.insert((*single).to_string(), text);
                 }
-                raw_files.insert(single.to_string(), bytes);
-                fingerprints.insert(single.to_string(), fp.clone());
+                raw_files.insert((*single).to_string(), bytes);
+                fingerprints.insert((*single).to_string(), fp.clone());
                 nodes.push(WorkspaceFileNode {
-                    path: single.to_string(),
-                    name: single.to_string(),
-                    section: single.to_string(),
+                    path: (*single).to_string(),
+                    name: (*single).to_string(),
+                    section: section_for_rel(single),
                     is_dir: false,
                     size,
                     fingerprint: fp,
@@ -610,16 +589,8 @@ fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, Stri
         }
     }
 
-    // 2. 受管目录（含 作者资料/ 与只读 来源资料/）
-    for dir_name in [
-        "世界书",
-        "外观",
-        "小说",
-        "地图",
-        "规范",
-        "作者资料",
-        "来源资料",
-    ] {
+    // 2. 受管目录（含 author/作者资料 与只读 reference/来源资料）
+    for dir_name in schema::ALL_TOP_DIRS {
         let p = canonical_root.join(dir_name);
         if let Ok(meta) = fs::symlink_metadata(&p) {
             if !meta.file_type().is_symlink() && meta.is_dir() {
@@ -645,22 +616,14 @@ fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, Stri
 }
 
 fn infer_project_title(canonical_root: &Path, text_files: &BTreeMap<String, String>) -> String {
-    if let Some(face) = text_files.get("卡面.yaml") {
-        for line in face.lines() {
-            let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("名称:") {
-                let v = rest.trim().trim_matches('"').trim_matches('\'').trim();
-                if !v.is_empty() {
-                    return v.to_string();
-                }
-            }
-        }
+    if let (Some(title), _) = schema::card_face_title_and_desc(text_files) {
+        return title;
     }
     canonical_root
         .file_name()
         .and_then(|s| s.to_str())
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or("未命名项目")
+        .unwrap_or("Untitled Project")
         .to_string()
 }
 
@@ -723,6 +686,212 @@ fn yaml_scalar(raw: &str) -> String {
     serde_json::to_string(&cleaned).unwrap_or_else(|_| "\"\"".to_string())
 }
 
+pub(crate) const DEFAULT_EVENT_TYPES_EN: &str = "\
+main_types: [world, relationship, personal]
+world_event: world
+tags: [combat, training, travel, trade, family, disaster]
+outcomes:
+  relationship_change: [relationship, affinity]
+  ability_change: [equipment]
+  identity_change: [identity, position, profile_transition]
+  knowledge_change: [knowledge]
+  plot_condition_change: [plot_flags]
+";
+
+pub(crate) const DEFAULT_SESSION_VARS_EN: &str = "\
+vocab:
+  relationship_stage: [stranger, acquaintance, friendly, trusted, estranged]
+  equipment_state: [intact, damaged, destroyed]
+character:
+  relationship: {map: {key: {ref: character_group}, value: {values: vocab.relationship_stage}}}
+  affinity: {map: {key: {ref: character_group}, value: {number: [-100, 100]}}}
+  identity: {set: {shape: text}}
+  position: {map: {key: {ref: factions}, value: {shape: text}}}
+  knowledge: {set: {shape: text}}
+world: {}
+";
+
+pub(crate) const DEFAULT_CALENDAR_EN: &str = "\
+prefix: \"ER\"
+year_digits: 4
+months: 12
+days_per_month: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+format: iso
+";
+
+pub(crate) const DEFAULT_START_TIME_EN: &str = "ER0001-01-01";
+
+pub(crate) const DEFAULT_LIBRARIES_EN: &str = "\
+locations:
+  organization: hierarchy
+  allowed_parents:
+    region: []
+    town: [region]
+    landmark: [town]
+  fields:
+    type:
+      required: true
+      values: [region, town, landmark]
+    summary:
+      required: true
+      shape: text
+factions:
+  organization: category
+  levels: [type]
+  fields:
+    type:
+      values: [office, guild, order]
+    summary:
+      shape: text
+equipment:
+  organization: category
+  levels: [type]
+  fields:
+    type:
+      values: [item, weapon, attire]
+    summary:
+      shape: text
+";
+
+/// Build the canonical English scaffold file map for a new project/world.
+pub(crate) fn build_canonical_english_project_files(
+    card_id: &str,
+    title: &str,
+    premise: &str,
+    protagonist: &str,
+    opening_greeting: &str,
+) -> BTreeMap<String, String> {
+    let clean_premise = premise.trim();
+    let clean_title = if !title.trim().is_empty() {
+        title.trim().to_string()
+    } else if !clean_premise.is_empty() {
+        clean_premise.chars().take(16).collect()
+    } else {
+        "New World".to_string()
+    };
+
+    let world_bg_text = if clean_premise.is_empty() {
+        format!("World background for \"{clean_title}\" is waiting to be filled in.")
+    } else {
+        clean_premise.to_string()
+    };
+    let face_desc_text = if clean_premise.is_empty() {
+        format!("You are the narrator of \"{clean_title}\", advancing the story through events and character actions.")
+    } else {
+        clean_premise.to_string()
+    };
+    let face_opening_text = if opening_greeting.trim().is_empty() {
+        if clean_premise.is_empty() {
+            format!("Welcome to \"{clean_title}\".")
+        } else {
+            format!("Welcome to \"{clean_title}\". {clean_premise}")
+        }
+    } else {
+        opening_greeting.trim().to_string()
+    };
+    let player_yaml = if protagonist.is_empty() {
+        "    mode: custom\n    profile: {}".to_string()
+    } else {
+        format!(
+            "    mode: roleplay\n    roleplay_group: {}",
+            storage::yaml_inline(protagonist)
+        )
+    };
+
+    let mut files = BTreeMap::new();
+    if !protagonist.is_empty() {
+        let dir = format!("worldbook/characters/{protagonist}");
+        let profile_id = format!("{protagonist}-initial");
+        let profile = storage::yaml_inline(&profile_id);
+        let name = storage::yaml_inline(protagonist);
+        files.insert(
+            format!("{dir}/group.yaml"),
+            format!(
+                "display_name: {name}\npack: main\ncategory: protagonist\nenabled_by_default: true\ninit_mode: on_appearance\nprofiles:\n  - profile_id: {profile}\n    default: true\n"
+            ),
+        );
+        files.insert(
+            format!("{dir}/basic-info.txt"),
+            format!(
+                "name: {name}\ngender: unknown\nspecies: human\norigin: Origin yet to be revealed.\nappearance:\n  build: Ordinary build.\nabilities:\n  traits: []\n  skill_notes: []\n"
+            ),
+        );
+        files.insert(
+            format!("{dir}/profiles/{profile_id}/persona.txt"),
+            format!(
+                "core_identity: [{name}]\nprinciples:\n  - Act according to current circumstances and self-interest.\n  - Respond to others based on actual interactions.\nvalues: [personal safety, immediate goal]\nspeech:\n  self_and_address: Use natural self-reference and forms of address.\ngeneral_reactions:\n  - When probed by a stranger: Observe cautiously.\n  - When surprised by a sudden shift: Steady the situation before deciding.\ntaboos: [Do not assert unknown facts ahead of time.]\n"
+            ),
+        );
+    }
+
+    files.insert(
+        "worldbook/settings/calendar.yaml".to_string(),
+        DEFAULT_CALENDAR_EN.to_string(),
+    );
+    files.insert(
+        "worldbook/settings/event-types.yaml".to_string(),
+        DEFAULT_EVENT_TYPES_EN.to_string(),
+    );
+    files.insert(
+        "worldbook/settings/session-vars.yaml".to_string(),
+        DEFAULT_SESSION_VARS_EN.to_string(),
+    );
+    files.insert(
+        "worldbook/settings/character-types.yaml".to_string(),
+        "packs: [main]\ncategories: [protagonist, major, supporting]\n".to_string(),
+    );
+    files.insert(
+        "worldbook/settings/libraries.yaml".to_string(),
+        DEFAULT_LIBRARIES_EN.to_string(),
+    );
+    files.insert(
+        "worldbook/locations/locations.txt".to_string(),
+        format!(
+            "summary: {}\n",
+            yaml_scalar(&format!(
+                "Regions, towns, and landmarks of \"{clean_title}\"."
+            ))
+        ),
+    );
+    files.insert(
+        "worldbook/factions/factions.txt".to_string(),
+        format!(
+            "summary: {}\n",
+            yaml_scalar(&format!(
+                "Offices, guilds, and orders across \"{clean_title}\"."
+            ))
+        ),
+    );
+    files.insert(
+        "worldbook/equipment/equipment.txt".to_string(),
+        format!(
+            "summary: {}\n",
+            yaml_scalar(&format!(
+                "Everyday gear and notable items in \"{clean_title}\"."
+            ))
+        ),
+    );
+    files.insert(
+        "worldbook/overview/overview.txt".to_string(),
+        format!("background: {}\n", yaml_scalar(&world_bg_text)),
+    );
+    files.insert(
+        "worldbook/roleplay-rules/roleplay-rules.txt".to_string(),
+        "tone: Keep prose restrained and grounded, focusing on action and concrete detail.\n"
+            .to_string(),
+    );
+    files.insert(
+        "card.yaml".to_string(),
+        format!(
+            "card_id: {card_id}\ncard_version: 1.0.0\nname: {}\ndescription: {}\nopening:\n  start_time: {DEFAULT_START_TIME_EN}\n  player:\n{player_yaml}\ngreeting: {}\n",
+            yaml_scalar(&clean_title),
+            yaml_scalar(&face_desc_text),
+            yaml_scalar(&face_opening_text),
+        ),
+    );
+    files
+}
+
 /// 在指定空目录初始化 0 错误最小规范世界树项目并打开。
 pub fn workspace_init_local_project(
     app_data_dir: &str,
@@ -732,7 +901,7 @@ pub fn workspace_init_local_project(
     workspace_init_local_project_with_options(app_data_dir, root_path, title, "", "", "")
 }
 
-/// 在指定目录按统一作品表单（名称、世界背景、主角、开场白）初始化 0 错误世界树项目并打开。
+/// 在指定目录按统一作品表单（名称、世界背景、主角、开场白）初始化 0 错误规范英文世界树项目并打开。
 pub fn workspace_init_local_project_with_options(
     app_data_dir: &str,
     root_path: &str,
@@ -749,6 +918,7 @@ pub fn workspace_init_local_project_with_options(
     let root = Path::new(trimmed);
     fs::create_dir_all(root).map_err(|e| format!("创建项目目录失败：{e}"))?;
     let canonical_root = fs::canonicalize(root).map_err(|e| format!("规范化项目目录失败：{e}"))?;
+    schema::check_top_slot_conflicts(&canonical_root)?;
 
     let clean_premise = premise.trim();
     let clean_title = if !title.trim().is_empty() {
@@ -760,156 +930,40 @@ pub fn workspace_init_local_project_with_options(
             .file_name()
             .and_then(|s| s.to_str())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("新世界")
+            .unwrap_or("New World")
             .to_string()
     };
 
-    let world_bg_text = if clean_premise.is_empty() {
-        format!("「{clean_title}」的世界背景尚待补充。")
-    } else {
-        clean_premise.to_string()
-    };
-    let face_desc_text = if clean_premise.is_empty() {
-        format!("你是「{clean_title}」这个世界的叙述者，依照局势演变与人物言行推进长篇故事。")
-    } else {
-        clean_premise.to_string()
-    };
-    let face_opening_text = if opening_greeting.trim().is_empty() {
-        if clean_premise.is_empty() {
-            format!("欢迎来到「{clean_title}」。")
-        } else {
-            format!("欢迎来到「{clean_title}」。{clean_premise}")
-        }
-    } else {
-        opening_greeting.trim().to_string()
-    };
-    let player_yaml = if protagonist.is_empty() {
-        "    模式: 自建\n    档案: {}".to_string()
-    } else {
-        format!(
-            "    模式: 扮演\n    扮演角色组: {}",
-            storage::yaml_inline(&protagonist)
-        )
-    };
-
-    // 读取随包默认声明
-    let defaults_val: Value = serde_json::from_str(engine::EMBEDDED_DEFAULTS_JSON)
-        .map_err(|e| format!("解析内置默认声明失败：{e}"))?;
-    let default_events_cls = defaults_val
-        .pointer("/defaults/设定~1事件分类.yaml")
-        .and_then(Value::as_str)
-        .unwrap_or(
-            "主类型: [世界, 关系, 个人]\n世界事件: 世界\n标签: [战斗, 修习, 旅行, 交易, 家庭, 天灾]\n事件结果:\n  关系变化: [关系, 好感度]\n  能力变化: [装备]\n  身份变化: [身份, 职位, 档案切期]\n  知识变化: [知识]\n  剧情条件变化: [剧情标记]\n",
-        );
-    let default_vars = defaults_val
-        .pointer("/defaults/设定~1本局变量.yaml")
-        .and_then(Value::as_str)
-        .unwrap_or("世界: {}\n角色: {}\n");
-
     for sub in [
-        "世界书/设定",
-        "世界书/角色",
-        "世界书/历史",
-        "世界书/历史/事件",
-        "世界书/历史/事件串",
-        "世界书/历史/世界线",
-        "世界书/历史/开局方案",
-        "世界书/世界概况",
-        "世界书/扮演准则",
-        "世界书/地点",
-        "世界书/势力",
-        "世界书/装备",
+        "worldbook/settings",
+        "worldbook/characters",
+        "worldbook/history",
+        "worldbook/history/events",
+        "worldbook/history/arcs",
+        "worldbook/history/worldlines",
+        "worldbook/history/opening-plans",
+        "worldbook/overview",
+        "worldbook/roleplay-rules",
+        "worldbook/locations",
+        "worldbook/factions",
+        "worldbook/equipment",
     ] {
         fs::create_dir_all(join_rel_path(&canonical_root, sub))
             .map_err(|e| format!("创建标准目录失败 {sub}：{e}"))?;
     }
 
-    if !protagonist.is_empty() {
-        let dir = format!("世界书/角色/{protagonist}");
-        let profile_id = format!("{protagonist}·初遇期");
-        let profile = storage::yaml_inline(&profile_id);
-        let name = storage::yaml_inline(&protagonist);
-        let profile_file = format!("档案/{profile_id}/角色印象.txt");
-        let role_files = [
-            (
-                "角色组.yaml",
-                format!(
-                    "显示名: {name}\n角色包: 主线\n分类: 主角\n默认启用: true\n初始化方式: 出场自动\n档案:\n  - 档案ID: {profile}\n    默认: true\n"
-                ),
-            ),
-            (
-                "基本信息.txt",
-                format!(
-                    "姓名: {name}\n性别: 未知\n种族: 人类\n出身: 来历尚待展开。\n稳定体貌:\n  体型: 寻常身形。\n能力特征:\n  特征: []\n  技能补充: []\n"
-                ),
-            ),
-            (
-                profile_file.as_str(),
-                format!(
-                    "核心身份: [{name}]\n行为准则:\n  - 按当下处境与自身利害行事。\n  - 依据实际相处态度回应他人。\n价值优先: [自身安危, 眼前目标]\n表达规律:\n  自称与称呼: 按常理自称与称呼他人。\n通用反应:\n  - 面对陌生试探: 保持观察。\n  - 面对突发变故: 先稳住局面再作决断。\n表现禁区: [不提前断言未知之事。]\n"
-                ),
-            ),
-        ];
-        for (name, content) in role_files {
-            let rel = format!("{dir}/{name}");
-            if !join_rel_path(&canonical_root, &rel).exists() {
-                atomic_write_bytes(&canonical_root, &rel, content.as_bytes())?;
-            }
-        }
-    }
-
-    let initial_files: Vec<(&str, String)> = vec![
-        (
-            "世界书/设定/纪年.yaml",
-            "前缀: 纪元\n年位数: 4\n月数: 12\n每月天数: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]\n"
-                .to_string(),
-        ),
-        ("世界书/设定/事件分类.yaml", default_events_cls.to_string()),
-        ("世界书/设定/本局变量.yaml", default_vars.to_string()),
-        (
-            "世界书/设定/角色分类.yaml",
-            "角色包: [主线]\n分类: [主角, 重要, 配角]\n".to_string(),
-        ),
-        (
-            "世界书/设定/条目库.yaml",
-            "地点:\n  分法: 按上下级\n  上级类型:\n    区域: []\n    城镇: [区域]\n    地标: [城镇]\n  字段:\n    类型:\n      必填: true\n      取值: [区域, 城镇, 地标]\n    概况:\n      必填: true\n      形态: 文本\n势力:\n  分法: 按种类\n  分级: [类型]\n  字段:\n    类型:\n      取值: [官署, 商会, 行会]\n    概况:\n      形态: 文本\n装备:\n  分法: 按种类\n  分级: [类型]\n  字段:\n    类型:\n      取值: [器物, 兵刃, 衣装]\n    概况:\n      形态: 文本\n"
-                .to_string(),
-        ),
-        (
-            "世界书/地点/地点.txt",
-            format!("概况: 「{clean_title}」天地间各处山川城镇与往来聚落。\n"),
-        ),
-        (
-            "世界书/势力/势力.txt",
-            format!("概况: 「{clean_title}」各地行会、官署与民间结社。\n"),
-        ),
-        (
-            "世界书/装备/装备.txt",
-            format!("概况: 「{clean_title}」行旅随身器物与常见用具。\n"),
-        ),
-        (
-            "世界书/世界概况/世界概况.txt",
-            format!("背景: {}\n", yaml_scalar(&world_bg_text)),
-        ),
-        (
-            "世界书/扮演准则/扮演准则.txt",
-            "叙事口吻: 保持克制平实的笔触，着重人物言行与环境细节。\n".to_string(),
-        ),
-        (
-            "卡面.yaml",
-            format!(
-                "卡ID: yggdrasill.local.project\n卡版本: 1.0.0\n名称: {}\n描述: {}\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n{player_yaml}\n开场白: {}\n",
-                yaml_scalar(&clean_title),
-                yaml_scalar(&face_desc_text),
-                yaml_scalar(&face_opening_text),
-            ),
-        ),
-    ];
+    let initial_files = build_canonical_english_project_files(
+        "yggdrasill.local.project",
+        &clean_title,
+        clean_premise,
+        &protagonist,
+        opening_greeting,
+    );
 
     for (rel, content) in initial_files {
-        let target = join_rel_path(&canonical_root, rel);
+        let target = join_rel_path(&canonical_root, &rel);
         if !target.exists() {
-            atomic_write_bytes(&canonical_root, rel, content.as_bytes())?;
+            atomic_write_bytes(&canonical_root, &rel, content.as_bytes())?;
         }
     }
 
@@ -922,7 +976,7 @@ pub fn workspace_read_file(root_path: &str, rel_path: &str) -> Result<String, St
     if !target.is_file() {
         return Err(format!("文件不存在：{norm}"));
     }
-    if norm.starts_with(SOURCE_MATERIALS_PREFIX) {
+    if schema::is_reference_path(&norm) {
         let meta =
             fs::symlink_metadata(&target).map_err(|e| format!("读取文件元数据失败 {norm}：{e}"))?;
         let (preview, size, fp, truncated) =
@@ -952,7 +1006,7 @@ pub fn workspace_read_file(root_path: &str, rel_path: &str) -> Result<String, St
     .map_err(|e| format!("序列化文件内容失败：{e}"))
 }
 
-/// 校验底图目标路径：强制位于 `地图/` 下，拒绝绝对路径、反斜杠、空字节、`..`、隐藏点段、Windows 保留设备名及非法后缀。
+/// 校验底图目标路径：强制位于 `maps/` 或 `地图/` 下，拒绝绝对路径、反斜杠、空字节、`..`、隐藏点段、Windows 保留设备名及非法后缀。
 pub(crate) fn validate_basemap_target_rel(
     raw_rel: &str,
 ) -> Result<(String, String, String), String> {
@@ -965,8 +1019,11 @@ pub(crate) fn validate_basemap_target_rel(
         return Err(format!("安全拦截：非法底图目标路径 {raw_rel}"));
     }
     let norm = validate_rel_path(trimmed)?;
-    let Some(map_file) = norm.strip_prefix("地图/") else {
-        return Err(format!("安全拦截：底图路径必须位于 地图/ 目录下：{norm}"));
+    let Some(map_file) = schema::strip_slot_prefix(&norm, schema::DIR_MAPS_EN, schema::DIR_MAPS_ZH)
+    else {
+        return Err(format!(
+            "安全拦截：底图路径必须位于 maps/ (地图/) 目录下：{norm}"
+        ));
     };
     if map_file.is_empty() {
         return Err("安全拦截：底图文件名不能为空".to_string());
@@ -1399,8 +1456,8 @@ pub fn workspace_export_card_png(
     let canonical_root = resolve_project_root(root_path)?;
     let snapshot = scan_managed_workspace(&canonical_root)?;
     let files = engine_files_subset(&snapshot.text_files);
-    if !files.keys().any(|k| k.starts_with("世界书/")) {
-        return Err("当前目录未找到 `世界书/` 文件，无法导出成品卡".to_string());
+    if !files.keys().any(|k| schema::is_worldbook_path(k)) {
+        return Err("当前目录未找到 worldbook/ (世界书/) 文件，无法导出成品卡".to_string());
     }
 
     let title = infer_project_title(&canonical_root, &snapshot.text_files);
@@ -1410,6 +1467,8 @@ pub fn workspace_export_card_png(
 
     // 优先使用项目内封面图片，否则生成编辑部默认书脊封面 PNG
     let cover_bytes = [
+        canonical_root.join("appearance").join("cover.png"),
+        canonical_root.join("appearance").join("封面.png"),
         canonical_root.join("外观").join("封面.png"),
         canonical_root.join("cover.png"),
     ]
@@ -1498,7 +1557,7 @@ pub fn workspace_export_zip(
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
     for (rel, data) in &snapshot.raw_files {
-        if rel.starts_with("作者资料/") || rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+        if schema::is_author_path(rel) || schema::is_reference_path(rel) {
             continue;
         }
         writer
@@ -1546,18 +1605,19 @@ fn read_and_unpack_card(card_path: &str) -> Result<Value, String> {
 
 fn normalize_card_import_rel(raw_rel: &str) -> Result<String, String> {
     let checked_raw = validate_rel_path(raw_rel)?;
-    let norm_rel = if checked_raw == "卡面.yaml"
-        || checked_raw == "yggdrasill.yaml"
-        || checked_raw.starts_with("世界书/")
-        || checked_raw.starts_with("外观/")
-        || checked_raw.starts_with("小说/")
-        || checked_raw.starts_with("规范/")
-        || checked_raw.starts_with("地图/")
-        || checked_raw.starts_with("来源资料/")
+    let norm_rel = if schema::is_card_file(&checked_raw)
+        || checked_raw == schema::FILE_CONFIG
+        || schema::is_worldbook_path(&checked_raw)
+        || schema::is_appearance_path(&checked_raw)
+        || schema::is_novel_path(&checked_raw)
+        || schema::is_guidelines_path(&checked_raw)
+        || schema::is_maps_path(&checked_raw)
+        || schema::is_reference_path(&checked_raw)
+        || schema::is_author_path(&checked_raw)
     {
         checked_raw
     } else {
-        format!("世界书/{checked_raw}")
+        format!("worldbook/{checked_raw}")
     };
     Ok(norm_rel)
 }
@@ -1581,14 +1641,14 @@ fn collect_existing_for_merge(target_dir: &Path) -> Result<ExistingMergeContext,
     let snapshot = scan_managed_workspace(&canonical_root)?;
     let mut existing_files = BTreeMap::new();
     for (rel, content) in snapshot.text_files {
-        if !rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+        if !schema::is_reference_path(&rel) {
             existing_files.insert(rel, content);
         }
     }
     let existing_source_paths = snapshot
         .nodes
         .into_iter()
-        .filter(|n| !n.is_dir && n.path.starts_with(SOURCE_MATERIALS_PREFIX))
+        .filter(|n| !n.is_dir && schema::is_reference_path(&n.path))
         .map(|n| n.path)
         .collect();
     Ok(ExistingMergeContext {
@@ -1623,30 +1683,40 @@ fn query_target_save_stats(
 }
 
 fn cleanup_empty_worldbook_parents(canonical_root: &Path, file_path: &Path) {
-    let wb_root = canonical_root.join("世界书");
-    let fixed_dirs = [
-        wb_root.join("角色"),
-        wb_root.join("历史"),
-        wb_root.join("设定"),
+    let candidates = [
+        (
+            canonical_root.join(schema::DIR_WORLDBOOK_EN),
+            schema::WORLDBOOK_FIXED_ROOTS_EN,
+        ),
+        (
+            canonical_root.join(schema::DIR_WORLDBOOK_ZH),
+            schema::WORLDBOOK_FIXED_ROOTS_ZH,
+        ),
     ];
-    let mut cursor = file_path.parent();
-    while let Some(dir) = cursor {
-        if dir == wb_root || dir == canonical_root || !dir.starts_with(&wb_root) {
-            break;
+    for (wb_root, fixed_names) in candidates {
+        if !file_path.starts_with(&wb_root) {
+            continue;
         }
-        if fixed_dirs.iter().any(|fixed| fixed == dir) {
-            break;
+        let fixed_dirs = fixed_names.map(|name| wb_root.join(name));
+        let mut cursor = file_path.parent();
+        while let Some(dir) = cursor {
+            if dir == wb_root || dir == canonical_root || !dir.starts_with(&wb_root) {
+                break;
+            }
+            if fixed_dirs.iter().any(|fixed| fixed == dir) {
+                break;
+            }
+            let is_empty = fs::read_dir(dir)
+                .map(|mut it| it.next().is_none())
+                .unwrap_or(false);
+            if !is_empty {
+                break;
+            }
+            if fs::remove_dir(dir).is_err() {
+                break;
+            }
+            cursor = dir.parent();
         }
-        let is_empty = fs::read_dir(dir)
-            .map(|mut it| it.next().is_none())
-            .unwrap_or(false);
-        if !is_empty {
-            break;
-        }
-        if fs::remove_dir(dir).is_err() {
-            break;
-        }
-        cursor = dir.parent();
     }
 }
 
@@ -1714,7 +1784,7 @@ pub fn workspace_import_card_with_mode(
     let existing_has_worldbook = existing
         .existing_files
         .keys()
-        .any(|k| k.starts_with("世界书/"));
+        .any(|k| schema::is_worldbook_path(k));
 
     let payload = json!({
         "existingFiles": existing.existing_files,
@@ -1743,7 +1813,7 @@ pub fn workspace_import_card_with_mode(
             continue;
         };
         let norm = validate_rel_path(rel)?;
-        if !norm.starts_with("世界书/") {
+        if !schema::is_worldbook_path(&norm) {
             return Err(format!("安全拦截：禁止在导入合并时删除非世界书文件 {norm}"));
         }
         let (safe_norm, target_path) = resolve_safe_target(&canonical_root, &norm)?;
@@ -1756,7 +1826,7 @@ pub fn workspace_import_card_with_mode(
             continue;
         };
         let norm_rel = normalize_card_import_rel(raw_rel)?;
-        if norm_rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+        if schema::is_reference_path(&norm_rel) {
             let _ = resolve_contained_target(&canonical_root, &norm_rel)?;
         } else {
             let _ = resolve_managed_target(&canonical_root, &norm_rel, false)?;
@@ -1777,12 +1847,12 @@ pub fn workspace_import_card_with_mode(
     let mut written_count = 0usize;
     let mut has_worldbook_files = existing_has_worldbook;
     for (norm_rel, bytes) in &validated_writes {
-        if norm_rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+        if schema::is_reference_path(norm_rel) {
             atomic_write_contained(&canonical_root, norm_rel, bytes)?;
         } else {
             atomic_write_bytes(&canonical_root, norm_rel, bytes)?;
         }
-        if norm_rel.starts_with("世界书/") {
+        if schema::is_worldbook_path(norm_rel) {
             has_worldbook_files = true;
         }
         written_count += 1;
@@ -1830,12 +1900,12 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
             continue;
         };
         let norm_rel = normalize_card_import_rel(raw_rel)?;
-        if norm_rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+        if schema::is_reference_path(&norm_rel) {
             atomic_write_contained(&canonical_root, &norm_rel, text.as_bytes())?;
         } else {
             atomic_write_bytes(&canonical_root, &norm_rel, text.as_bytes())?;
         }
-        if norm_rel.starts_with("世界书/") {
+        if schema::is_worldbook_path(&norm_rel) {
             has_worldbook_files = true;
         }
         written_count += 1;

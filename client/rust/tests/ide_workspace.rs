@@ -410,16 +410,16 @@ fn test_workspace_external_change_polling() {
 
     // 模拟外部工具/CLI/Git 修改、创建与删除文件
     fs::write(
-        Path::new(root_str).join("世界书/世界概况/外部新增.txt"),
-        "概述: 外部新增风物。\n",
+        Path::new(root_str).join("worldbook/overview/外部新增.txt"),
+        "summary: 外部新增风物。\n",
     )
     .unwrap();
     fs::write(
-        Path::new(root_str).join("世界书/扮演准则/扮演准则.txt"),
-        "叙事口吻: 外部修订后的白描风格。\n",
+        Path::new(root_str).join("worldbook/roleplay-rules/roleplay-rules.txt"),
+        "tone: 外部修订后的白描风格。\n",
     )
     .unwrap();
-    fs::remove_file(Path::new(root_str).join("世界书/地点/地点.txt")).unwrap();
+    fs::remove_file(Path::new(root_str).join("worldbook/locations/locations.txt")).unwrap();
 
     let poll1: Value =
         serde_json::from_str(&workspace::workspace_poll_changes(root_str, &known_fp).unwrap())
@@ -445,9 +445,12 @@ fn test_workspace_external_change_polling() {
         .filter_map(Value::as_str)
         .collect();
 
-    assert_eq!(created, vec!["世界书/世界概况/外部新增.txt"]);
-    assert_eq!(modified, vec!["世界书/扮演准则/扮演准则.txt"]);
-    assert_eq!(deleted, vec!["世界书/地点/地点.txt"]);
+    assert_eq!(created, vec!["worldbook/overview/外部新增.txt"]);
+    assert_eq!(
+        modified,
+        vec!["worldbook/roleplay-rules/roleplay-rules.txt"]
+    );
+    assert_eq!(deleted, vec!["worldbook/locations/locations.txt"]);
 
     let _ = fs::remove_dir_all(&tmp);
 }
@@ -663,20 +666,20 @@ fn init_local_project_with_options_preserves_premise_protagonist_and_opening() {
     assert_eq!(parsed["ok"], Value::Bool(true));
     assert_eq!(parsed["title"].as_str(), Some("潮汐灯塔镇"));
 
-    let bg = fs::read_to_string(proj_dir.join("世界书/世界概况/世界概况.txt")).unwrap();
+    let bg = fs::read_to_string(proj_dir.join("worldbook/overview/overview.txt")).unwrap();
     assert!(bg.contains("旧灯塔每逢满潮都会响起钟声"));
 
-    let face = fs::read_to_string(proj_dir.join("卡面.yaml")).unwrap();
+    let face = fs::read_to_string(proj_dir.join("card.yaml")).unwrap();
     assert!(face.contains("潮汐灯塔镇"));
     assert!(face.contains("林墨"));
     assert!(face.contains("木栈道尽头的铜灯次第亮起"));
 
-    assert!(face.contains("模式: 扮演"));
-    let role = proj_dir.join("世界书/角色/林墨");
+    assert!(face.contains("mode: roleplay"));
+    let role = proj_dir.join("worldbook/characters/林墨");
     for file in [
-        "角色组.yaml",
-        "基本信息.txt",
-        "档案/林墨·初遇期/角色印象.txt",
+        "group.yaml",
+        "basic-info.txt",
+        "profiles/林墨-initial/persona.txt",
     ] {
         assert!(role.join(file).is_file(), "{file}");
     }
@@ -713,11 +716,11 @@ fn init_local_project_with_options_preserves_premise_protagonist_and_opening() {
         "",
     )
     .unwrap();
-    let anonymous_face = fs::read_to_string(anonymous_dir.join("卡面.yaml")).unwrap();
-    assert!(anonymous_face.contains("模式: 自建"));
-    assert!(anonymous_face.contains("档案: {}"));
+    let anonymous_face = fs::read_to_string(anonymous_dir.join("card.yaml")).unwrap();
+    assert!(anonymous_face.contains("mode: custom"), "{anonymous_face}");
+    assert!(anonymous_face.contains("profile: {}"), "{anonymous_face}");
     assert_eq!(
-        fs::read_dir(anonymous_dir.join("世界书/角色"))
+        fs::read_dir(anonymous_dir.join("worldbook/characters"))
             .unwrap()
             .count(),
         0
@@ -787,8 +790,8 @@ fn source_materials_and_author_notes_scan_preview_permissions_and_export_isolati
 
     let nodes = opened["nodes"].as_array().unwrap();
     let find_node = |p: &str| nodes.iter().find(|n| n["path"] == p).unwrap();
-    assert_eq!(find_node("来源资料/第一卷.txt")["section"], "来源资料");
-    assert_eq!(find_node("作者资料/通读/总账.yaml")["section"], "作者资料");
+    assert_eq!(find_node("来源资料/第一卷.txt")["section"], "reference");
+    assert_eq!(find_node("作者资料/通读/总账.yaml")["section"], "author");
     let big_node = find_node("来源资料/大部头.txt");
     assert_eq!(big_node["size"].as_u64(), Some(huge_len));
     let fp = big_node["fingerprint"].as_str().unwrap();
@@ -837,7 +840,7 @@ fn source_materials_and_author_notes_scan_preview_permissions_and_export_isolati
         .unwrap_err(),
     ] {
         assert!(
-            err.contains("来源资料/ 为只读原作参考目录"),
+            err.contains("reference/ (来源资料/) is a read-only reference directory"),
             "实际报错：{err}"
         );
     }

@@ -18,23 +18,15 @@ use crate::norms;
 use crate::package::generate_default_cover_png;
 use crate::storage::{engine_files_subset, validate_rel_path};
 use crate::workspace::{
-    ensure_managed_rel_path, join_rel_path, resolve_readable_target, validate_basemap_target_rel,
-    validate_safe_svg_bytes, SOURCE_MATERIALS_PREFIX, SOURCE_MATERIALS_READONLY_ERR,
+    ensure_managed_rel_path, join_rel_path, resolve_readable_target, schema,
+    validate_basemap_target_rel, validate_safe_svg_bytes, SOURCE_MATERIALS_READONLY_ERR,
 };
 
 pub(super) const MAX_TOOL_OUTPUT: usize = 48 * 1024;
 const MAX_PROJECT_TEXT: usize = 24 * 1024 * 1024;
 const MAX_SEARCH_MATCHES: usize = 200;
-const DIRECTORIES: &[&str] = &[
-    "世界书",
-    "外观",
-    "小说",
-    "地图",
-    "规范",
-    "作者资料",
-    "来源资料",
-];
-const TOP_LEVEL_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml", "AGENTS.md"];
+const DIRECTORIES: &[&str] = schema::ALL_TOP_DIRS;
+const TOP_LEVEL_FILES: &[&str] = schema::ALL_TOP_FILES;
 
 type TextFiles = BTreeMap<String, String>;
 
@@ -128,7 +120,7 @@ const TOOLS: &[Tool] = &[
     ),
     tool!(
         "ygg_map_save_svg_basemap",
-        "Validate a safe static SVG, atomically write it under the maps directory, and bind it to the world root or a location in one undoable snapshot.",
+        "Validate a safe static SVG, atomically write it under maps/ (or legacy Chinese alias), and bind it to the world root or a location in one undoable snapshot.",
         ["file", "svg_content", "bounds"],
         ["location_id"]
     ),
@@ -181,7 +173,7 @@ const TOOLS: &[Tool] = &[
     ),
     tool!(
         "ygg_novel_export",
-        "Preview book export. Provide output_path under the novel or author exports directory to write to disk.",
+        "Preview book export. Provide output_path under novel/exports/ or author/exports/ (or legacy Chinese aliases) to write to disk.",
         [],
         ["format", "scope", "options", "output_path"]
     ),
@@ -199,19 +191,19 @@ const TOOLS: &[Tool] = &[
     ),
     tool!(
         "ygg_norms_save",
-        "Save or create a preset strictly inside the current project's norms directory (undoable via turn snapshot; global writes disallowed).",
+        "Save or create a preset strictly inside the current project's guidelines/ directory (or legacy Chinese alias; undoable via turn snapshot; global writes disallowed).",
         ["category", "name", "body"],
         ["meta"]
     ),
     tool!(
         "ygg_norms_delete",
-        "Delete a project-level preset and reset project norms config if referenced (undoable via turn snapshot; global deletes disallowed).",
+        "Delete a project-level preset and reset guidelines/config.yaml (or legacy Chinese alias) if referenced (undoable via turn snapshot; global deletes disallowed).",
         ["category", "name"],
         []
     ),
     tool!(
         "ygg_norms_use",
-        "Update shared default bindings in the current project's norms config (undoable via turn snapshot).",
+        "Update shared default bindings in guidelines/config.yaml (or legacy Chinese alias; undoable via turn snapshot).",
         [],
         ["text_norms", "style_preset"]
     ),
@@ -230,7 +222,7 @@ const TOOLS: &[Tool] = &[
     tool!("ygg_pack_preview", "Generate a character card packaging preview.", [], []),
     tool!(
         "ygg_pack",
-        "Preview packaging. Writes to disk only when output_path points to a PNG under author exports.",
+        "Preview packaging. Writes to disk only when output_path points to a PNG under author/exports/ (or legacy Chinese alias).",
         [],
         ["output_path"]
     ),
@@ -260,7 +252,7 @@ fn parameter_schema(name: &str) -> Value {
             "description": "Physical bounds ordered as [west, south, east, north]. Can reuse boundsFormatted from ygg_map_canvas."
         }),
         "file" => {
-            json!({"type":"string","description":"Relative filename inside the maps directory, must end with .svg"})
+            json!({"type":"string","description":"Relative filename inside maps/ (or legacy Chinese alias), must end with .svg"})
         }
         "svg_content" => {
             json!({"type":"string","description":"Complete static SVG markup using the viewBox returned by ygg_map_canvas"})
@@ -293,7 +285,9 @@ fn parameter_schema(name: &str) -> Value {
         "options" | "proposal" | "fast_check" | "json_schema" | "meta" => {
             json!({"type":"object"})
         }
-        "category" => json!({"type":"string","enum":["文本规范","文风","旁白"]}),
+        "category" => {
+            json!({"type":"string","enum":["rules","styles","narrators","文本规范","文风","旁白"]})
+        }
         "name" => json!({"type":"string","description":"Preset name"}),
         "body" => json!({"type":"string","description":"Preset Markdown body"}),
         "text_norms" => {
@@ -577,7 +571,7 @@ impl TurnTools {
     ) -> Result<Value, String> {
         let raw_path = string_arg(args, "path")?;
         if let Ok(norm) = validate_rel_path(raw_path) {
-            if norm.starts_with(SOURCE_MATERIALS_PREFIX) {
+            if schema::is_reference_path(&norm) {
                 return Err(SOURCE_MATERIALS_READONLY_ERR.into());
             }
         }
@@ -611,7 +605,7 @@ impl TurnTools {
             _ => unreachable!(),
         };
         if let Some(bytes) = next.as_deref() {
-            if path.starts_with("地图/") && path.to_ascii_lowercase().ends_with(".svg") {
+            if schema::is_maps_path(&path) && path.to_ascii_lowercase().ends_with(".svg") {
                 validate_safe_svg_bytes(bytes)?;
             }
         }
@@ -644,10 +638,11 @@ impl TurnTools {
             {
                 return Err(format!("安全拦截：非法底图相对路径 {raw_file}"));
             }
-            let rel_with_dir = if raw_file.starts_with("地图/") {
+            let rel_with_dir = if schema::is_maps_path(raw_file) {
                 raw_file.to_string()
             } else {
-                format!("地图/{raw_file}")
+                let maps_dir = schema::resolve_maps_dir_for_write(&project.root)?;
+                format!("{maps_dir}/{raw_file}")
             };
             let (svg_rel_path, map_file, ext_lower) = validate_basemap_target_rel(&rel_with_dir)?;
             if ext_lower != "svg" {
@@ -843,7 +838,20 @@ impl TurnTools {
             "ygg_pack" | "ygg_pack_preview" => {
                 let shell: Value = serde_json::from_str(engine::blank_card_shell_json()?)
                     .map_err(|_| "内置卡壳 JSON 无效")?;
-                let cover = project.resolve("外观/封面.png")?.1;
+                let cover_rel = if project
+                    .resolve("appearance/cover.png")
+                    .is_ok_and(|(_, p)| p.is_file())
+                {
+                    "appearance/cover.png"
+                } else if project
+                    .resolve("appearance/封面.png")
+                    .is_ok_and(|(_, p)| p.is_file())
+                {
+                    "appearance/封面.png"
+                } else {
+                    "外观/封面.png"
+                };
+                let cover = project.resolve(cover_rel)?.1;
                 let bytes = if cover.is_file() {
                     fs::read(cover).map_err(|e| format!("无法读取封面：{e}"))?
                 } else {
@@ -873,10 +881,11 @@ impl TurnTools {
                     value["updatedChapterPath"].as_str(),
                     value["updatedChapterMarkdown"].as_str(),
                 ) {
-                    let path = if path.starts_with("小说/") {
+                    let path = if schema::is_novel_path(path) {
                         path.into()
                     } else {
-                        format!("小说/{path}")
+                        let novel_dir = schema::resolve_novel_dir_for_write(&project.root)?;
+                        format!("{novel_dir}/{path}")
                     };
                     changes.insert(path, Some(text.as_bytes().to_vec()));
                 }
@@ -1005,12 +1014,9 @@ impl TurnTools {
                     .get("meta")
                     .map(Value::to_string)
                     .unwrap_or_else(|| "{}".into());
-                let raw = engine::norms_stringify_preset(cat.into(), meta_json, body.into())?;
-                let markdown = parse_engine(&raw)?["markdown"]
-                    .as_str()
-                    .ok_or("预设序列化失败")?
-                    .to_string();
-                let rel = format!("规范/{cat}/{safe_name}.md");
+                let dir_name = schema::resolve_guidelines_dir_for_write(&project.root)?;
+                let markdown = norms::stringify_preset_for_dir(dir_name, cat, &meta_json, body)?;
+                let rel = norms::preset_rel_for_dir(dir_name, cat, &safe_name);
                 let _ = project.resolve(&rel)?;
                 self.apply(
                     project,
@@ -1029,7 +1035,13 @@ impl TurnTools {
             "ygg_norms_delete" => {
                 let cat = norms::normalize_category(string_arg(args, "category")?)?;
                 let safe_name = validate_name(string_arg(args, "name")?)?;
-                let rel = format!("规范/{cat}/{safe_name}.md");
+                let dir_name = schema::resolve_slot_dir(
+                    &project.root,
+                    schema::DIR_GUIDELINES_EN,
+                    schema::DIR_GUIDELINES_ZH,
+                )?
+                .unwrap_or(schema::DIR_GUIDELINES_EN);
+                let rel = norms::preset_rel_for_dir(dir_name, cat, &safe_name);
                 let (_, target) = project.resolve(&rel)?;
                 if !target.is_file() {
                     return Err(format!("找不到当前作品的预设：{rel}"));
@@ -1037,8 +1049,8 @@ impl TurnTools {
                 let mut changes: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
                 changes.insert(rel.clone(), None);
                 let mut config_reset = false;
-                if (cat == "文本规范" || cat == "文风")
-                    && project_norms.contains_key(norms::NORMS_CONFIG_REL)
+                let cfg_rel = norms::config_rel_for_dir(dir_name);
+                if (cat == "文本规范" || cat == "文风") && project_norms.contains_key(cfg_rel)
                 {
                     let pool = scan_pool()?;
                     let mut cur_text = pool
@@ -1060,14 +1072,9 @@ impl TurnTools {
                         config_reset = true;
                     }
                     if config_reset {
-                        let raw = engine::norms_stringify_config(
-                            json!({"文本规范": cur_text, "文风": cur_style}).to_string(),
-                        )?;
-                        let yaml = parse_engine(&raw)?["yaml"]
-                            .as_str()
-                            .ok_or("规范配置序列化失败")?
-                            .to_string();
-                        changes.insert(norms::NORMS_CONFIG_REL.into(), Some(yaml.into_bytes()));
+                        let yaml =
+                            norms::stringify_config_for_dir(dir_name, &cur_text, &cur_style)?;
+                        changes.insert(cfg_rel.into(), Some(yaml.into_bytes()));
                     }
                 }
                 self.apply(project, changes, cancel)?;
@@ -1098,14 +1105,9 @@ impl TurnTools {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .unwrap_or(cur_style);
-                let raw = engine::norms_stringify_config(
-                    json!({"文本规范": next_text, "文风": next_style}).to_string(),
-                )?;
-                let yaml = parse_engine(&raw)?["yaml"]
-                    .as_str()
-                    .ok_or("规范配置序列化失败")?
-                    .to_string();
-                let rel = norms::NORMS_CONFIG_REL.to_string();
+                let dir_name = schema::resolve_guidelines_dir_for_write(&project.root)?;
+                let yaml = norms::stringify_config_for_dir(dir_name, next_text, next_style)?;
+                let rel = norms::config_rel_for_dir(dir_name).to_string();
                 let _ = project.resolve(&rel)?;
                 self.apply(
                     project,
@@ -1184,8 +1186,10 @@ impl TurnTools {
                 let files = project_text_files(project, cancel)?;
                 let novel_files: BTreeMap<String, String> = files
                     .into_iter()
-                    .filter(|(k, _)| k.starts_with("小说/"))
+                    .filter(|(k, _)| schema::is_novel_path(k))
                     .collect();
+                let novel_dir = schema::resolve_novel_dir_for_write(&project.root)?;
+                let is_en_novel = novel_dir == schema::DIR_NOVEL_EN;
                 let tree = parse_engine(&engine::novel_scan_tree(
                     serde_json::to_string(&novel_files).map_err(|e| e.to_string())?,
                 )?)?;
@@ -1204,20 +1208,34 @@ impl TurnTools {
                     else {
                         return Err(format!("故事线不存在：{bid}"));
                     };
-                    (format!("小说/番外/{bid}/支线.yaml"), meta)
+                    let rel = if is_en_novel {
+                        format!("novel/branches/{bid}/branch.yaml")
+                    } else {
+                        format!("小说/番外/{bid}/支线.yaml")
+                    };
+                    (rel, meta)
                 } else {
                     let meta = tree
                         .get("book")
                         .and_then(Value::as_object)
                         .cloned()
                         .unwrap_or_default();
-                    ("小说/书目.yaml".to_string(), meta)
+                    let rel = if is_en_novel {
+                        "novel/book.yaml".to_string()
+                    } else {
+                        "小说/书目.yaml".to_string()
+                    };
+                    (rel, meta)
                 };
                 let apply_binding = |map: &mut Map<String, Value>,
                                      key: &str,
+                                     zh_key: &str,
                                      raw: &str,
                                      is_text: bool|
                  -> Result<(), String> {
+                    if is_en_novel {
+                        map.remove(zh_key);
+                    }
                     let t = raw.trim();
                     let lower = t.to_ascii_lowercase();
                     if t.is_empty()
@@ -1227,13 +1245,37 @@ impl TurnTools {
                         map.remove(key);
                     } else if is_text && (t == "关闭" || matches!(lower.as_str(), "off" | "none"))
                     {
-                        map.insert(key.into(), Value::String("关闭".into()));
+                        map.insert(
+                            key.into(),
+                            Value::String(if is_en_novel { "off" } else { "关闭" }.into()),
+                        );
                     } else if is_text && (t == "内置默认" || lower == "builtin") {
-                        map.insert(key.into(), Value::String("内置默认".into()));
+                        map.insert(
+                            key.into(),
+                            Value::String(
+                                if is_en_novel {
+                                    "builtin"
+                                } else {
+                                    "内置默认"
+                                }
+                                .into(),
+                            ),
+                        );
                     } else if !is_text
-                        && (t == "不限定" || matches!(lower.as_str(), "off" | "none"))
+                        && (t == "不限定"
+                            || matches!(lower.as_str(), "off" | "none" | "unrestricted"))
                     {
-                        map.insert(key.into(), Value::String("不限定".into()));
+                        map.insert(
+                            key.into(),
+                            Value::String(
+                                if is_en_novel {
+                                    "unrestricted"
+                                } else {
+                                    "不限定"
+                                }
+                                .into(),
+                            ),
+                        );
                     } else {
                         let valid = validate_name(t)?;
                         map.insert(key.into(), Value::String(valid));
@@ -1241,17 +1283,35 @@ impl TurnTools {
                     Ok(())
                 };
                 if let Some(tn) = args["text_norms"].as_str() {
-                    apply_binding(&mut obj, "文本规范", tn, true)?;
+                    let k = if is_en_novel {
+                        "writing_rules"
+                    } else {
+                        "文本规范"
+                    };
+                    apply_binding(&mut obj, k, "文本规范", tn, true)?;
                 }
                 if let Some(sp) = args["style_preset"].as_str() {
-                    apply_binding(&mut obj, "文风预设", sp, false)?;
+                    let k = if is_en_novel {
+                        "style_preset"
+                    } else {
+                        "文风预设"
+                    };
+                    apply_binding(&mut obj, k, "文风预设", sp, false)?;
                 }
                 if let Some(ds) = args["default_style"].as_str() {
+                    let k = if is_en_novel {
+                        "default_style"
+                    } else {
+                        "默认文风"
+                    };
+                    if is_en_novel {
+                        obj.remove("默认文风");
+                    }
                     let trimmed = ds.trim();
                     if trimmed.is_empty() {
-                        obj.remove("默认文风");
+                        obj.remove(k);
                     } else {
-                        obj.insert("默认文风".into(), Value::String(trimmed.into()));
+                        obj.insert(k.into(), Value::String(trimmed.into()));
                     }
                 }
                 let yaml_raw =
@@ -1429,11 +1489,15 @@ fn search(project: &Project, args: &Value, cancel: &CancellationToken) -> Result
 }
 
 fn project_binary_basemap_paths(project: &Project) -> Result<Vec<String>, String> {
-    let paths = list_paths(project, Some("地图"))?;
-    Ok(paths
-        .into_iter()
-        .filter(|p| p.starts_with("地图/") && !p.to_ascii_lowercase().ends_with(".svg"))
-        .collect())
+    let mut out = Vec::new();
+    for dir in [schema::DIR_MAPS_EN, schema::DIR_MAPS_ZH] {
+        for p in list_paths(project, Some(dir))? {
+            if schema::is_maps_path(&p) && !p.to_ascii_lowercase().ends_with(".svg") {
+                out.push(p);
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn project_text_files(project: &Project, cancel: &CancellationToken) -> Result<TextFiles, String> {
@@ -1443,16 +1507,16 @@ fn project_text_files(project: &Project, cancel: &CancellationToken) -> Result<T
         if cancel.is_cancelled() {
             return Err("轮次已取消".into());
         }
-        // 引擎仅消费世界书、卡面、外观配置、地图 SVG 与小说文稿；跳过作者资料、只读来源资料、作品指令 AGENTS.md 及非文本位图/字体资产
-        if path.starts_with("作者资料/")
-            || path.starts_with(SOURCE_MATERIALS_PREFIX)
-            || path == "AGENTS.md"
+        // 引擎仅消费世界书、卡面、外观配置、地图 SVG 与小说文稿；跳过作者资料、只读参考资料、作品指令 AGENTS.md 及非文本位图/字体资产
+        if schema::is_author_path(&path)
+            || schema::is_reference_path(&path)
+            || path == schema::FILE_AGENTS
         {
             continue;
         }
         let (_, file) = project.resolve(&path)?;
         let metadata = fs::metadata(&file).map_err(|e| format!("无法检查引擎文件 {path}：{e}"))?;
-        if (path.starts_with("外观/") || path.starts_with("地图/"))
+        if (schema::is_appearance_path(&path) || schema::is_maps_path(&path))
             && Path::new(&path)
                 .extension()
                 .and_then(|e| e.to_str())
@@ -1542,8 +1606,8 @@ fn apply_moved_files(
 
 fn export_path(raw: &str, format: &str, allow_novel: bool) -> Result<String, String> {
     let path = ensure_managed_rel_path(raw, true)?;
-    let allowed =
-        path.starts_with("作者资料/导出/") || (allow_novel && path.starts_with("小说/导出/"));
+    let allowed = schema::is_author_export_path(&path)
+        || (allow_novel && schema::is_novel_export_path(&path));
     if !allowed || Path::new(&path).extension().and_then(|s| s.to_str()) != Some(format) {
         return Err(format!("请使用受管导出目录下的 .{format} 文件路径"));
     }

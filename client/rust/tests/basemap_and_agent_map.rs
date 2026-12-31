@@ -185,7 +185,7 @@ fn maps_workspace_scan_import_and_security_guards() {
         .iter()
         .find(|n| n["path"] == "地图/terrain.png")
         .expect("nodes 应列出位图底图");
-    assert_eq!(png_node["section"], "地图");
+    assert_eq!(png_node["section"], "maps");
 
     // 3. workspace_read_binary_file 正常读取与安全拦截
     assert_eq!(

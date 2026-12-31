@@ -348,7 +348,7 @@ fn storage_novel_three_tier_inheritance_and_png_excludes_norms() {
     )
     .unwrap();
     let bound: Value = serde_json::from_str(&bound_raw).unwrap();
-    assert_eq!(bound["manifest"]["text_norms"], "内置默认");
+    assert_eq!(bound["manifest"]["text_norms"], "builtin");
     assert_eq!(bound["manifest"]["style_preset"], "冷峻简练");
     let br = bound["branches"]
         .as_array()
@@ -356,7 +356,7 @@ fn storage_novel_three_tier_inheritance_and_png_excludes_norms() {
         .iter()
         .find(|b| b["id"] == branch_id)
         .unwrap();
-    assert_eq!(br["text_norms"], "关闭");
+    assert_eq!(br["text_norms"], "off");
     assert_eq!(br["style_preset"], "古风古典");
     assert_eq!(br["effective_norms"]["textNorms"]["enabled"], false);
     assert_eq!(br["effective_norms"]["style"]["active"], "古风古典");
@@ -412,12 +412,17 @@ fn storage_novel_three_tier_inheritance_and_png_excludes_norms() {
     let mut archive = zip::ZipArchive::new(fs::File::open(&zip_path).unwrap()).unwrap();
     let mut has_norms_in_zip = false;
     for i in 0..archive.len() {
-        if archive.by_index(i).unwrap().name().starts_with("规范/") {
+        if archive
+            .by_index(i)
+            .unwrap()
+            .name()
+            .starts_with("guidelines/")
+        {
             has_norms_in_zip = true;
             break;
         }
     }
-    assert!(has_norms_in_zip, "ZIP export must include 规范/");
+    assert!(has_norms_in_zip, "ZIP export must include guidelines/");
 
     let png_path = env.root.join("card.png");
     let png_res =
@@ -672,13 +677,13 @@ async fn agent_norms_tools_respect_project_boundary_and_snapshot_rollback() {
         1
     );
     // 确认全局目录绝未被写入 越界测试.md，也未被删掉 全局只读规范.md
-    assert!(!env.app.join("norms/文本规范/越界测试.md").exists());
-    assert!(env.app.join("norms/文本规范/全局只读规范.md").is_file());
+    assert!(!env.app.join("norms/rules/越界测试.md").exists());
+    assert!(env.app.join("norms/rules/全局只读规范.md").is_file());
     // 确认作品级写入已生效
-    let saved_file = files_dir.join("规范/文本规范/助手共创.md");
+    let saved_file = files_dir.join("guidelines/rules/助手共创.md");
     assert!(saved_file.is_file());
-    assert!(files_dir.join("规范/配置.yaml").is_file());
-    let book_yaml = fs::read_to_string(files_dir.join("小说/书目.yaml")).unwrap();
+    assert!(files_dir.join("guidelines/config.yaml").is_file());
+    let book_yaml = fs::read_to_string(files_dir.join("novel/book.yaml")).unwrap();
     assert!(book_yaml.contains("助手共创"), "{book_yaml}");
 
     // 回合快照撤销：作品级预设与配置回滚干净，全局目录毫发无损
@@ -699,8 +704,8 @@ async fn agent_norms_tools_respect_project_boundary_and_snapshot_rollback() {
     )
     .unwrap();
     assert!(!saved_file.exists());
-    assert!(!files_dir.join("规范/配置.yaml").exists());
-    assert!(env.app.join("norms/文本规范/全局只读规范.md").is_file());
+    assert!(!files_dir.join("guidelines/config.yaml").exists());
+    assert!(env.app.join("norms/rules/全局只读规范.md").is_file());
 
     // 确认引擎仍可读取刚写回的世界书并保持洁净
     let raw_zip = env.root.join("check-clean.zip");
@@ -1234,7 +1239,7 @@ fn global_norms_config_persists_and_is_inherited_by_projects_without_override() 
     assert_eq!(updated["hasGlobalConfig"], true);
     assert_eq!(updated["globalConfig"]["文本规范"], "内置默认");
     assert_eq!(updated["globalConfig"]["文风"], "冷峻简练");
-    assert!(env.app.join("norms/配置.yaml").is_file());
+    assert!(env.app.join("norms/config.yaml").is_file());
 
     // 未建作品级 规范/配置.yaml 的作品自动继承全局默认
     let ov_inherited: Value = serde_json::from_str(

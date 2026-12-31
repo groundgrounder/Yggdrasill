@@ -496,7 +496,7 @@ async fn test_agent_sandbox_play_preserves_existing_disk_worldbook_files() {
         let app = TempDir::new("yg-mcp-sandbox-app");
         let project = TempDir::new("yg-mcp-sandbox-project");
         workspace::workspace_init_local_project(app.str(), project.str(), "原作品").unwrap();
-        let sentinel = workspace::join_rel_path(project.path(), "世界书/世界概况/原书标记.txt");
+        let sentinel = workspace::join_rel_path(project.path(), "worldbook/overview/原书标记.txt");
         let original_text = "不可被沙盒演练清空的原书内容";
         fs::write(&sentinel, original_text).unwrap();
         let sandbox_background =
@@ -842,8 +842,8 @@ async fn test_webdav_files_conflict_routes_to_appearance_and_passes_validate_pat
         .expect("expected conflict on files/卡面.yaml");
     let copy_path = conflict.copy_path.as_deref().unwrap();
     assert!(
-        copy_path.starts_with("files/外观/卡面.conflict-"),
-        "expected conflict copy routed into files/外观/, got {copy_path}"
+        copy_path.starts_with("files/appearance/卡面.conflict-"),
+        "expected conflict copy routed into files/appearance/, got {copy_path}"
     );
     assert!(a
         .path()

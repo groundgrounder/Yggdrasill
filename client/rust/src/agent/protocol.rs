@@ -96,7 +96,7 @@ pub(super) fn prompt_instructions(tools: &str) -> String {
     format!(
         r#"可用工具（参数为 JSON 对象）：
 {tools}
-调用格式：<ygg_tool_call>{{"name":"read_file","arguments":{{"path":"小说/正文/01.md"}}}}</ygg_tool_call>
+调用格式：<ygg_tool_call>{{"name":"read_file","arguments":{{"path":"novel/chapters/001.md"}}}}</ygg_tool_call>
 可以连续输出多个完整的调用块。工具结果将作为 <ygg_tool_result> 内的 JSON 返回。完成时用普通文字回复。"#
     )
 }
