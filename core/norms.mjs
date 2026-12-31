@@ -46,7 +46,7 @@ const CONFIG_KEYS = new Set(['文本规范', '文风']);
 const WINDOWS_RESERVED_RE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\s*\.|$)/iu;
 const INVALID_NAME_CHAR_RE = /[<>:"/\\|?*\u0000-\u001f\u007f]/u;
 const DIVIDER_LINE_RE = /^[ \t]*([-*_])\1{2,}[ \t]*$/u;
-const OPTION_LEAD_RE = /^[ \t]*(?:你可以(?:选择|尝试)?|行动参考|可选行动|行动选项|可选操作|下一步(?:行动)?|你的选择|可供参考)[：:][ \t]*$/u;
+const OPTION_LEAD_RE = /^[ \t]*(?:(?:你可以(?:选择|尝试)?|行动参考|可选行动|行动选项|可选操作|下一步(?:行动)?|你的选择|可供参考)[：:]|(?:suggested actions|action choices|choices|available actions|possible actions|next actions|your options|your choices|what do you do|what will you do|you may|you can)[：:?？])[ \t]*$/iu;
 const OPTION_ITEM_RE = /^[ \t]*(?:[（(](\d+)[)）]|[【\[](\d+)[】\]]|(\d+)[.、)）])[ \t]*(.+)$/u;
 const MARKDOWN_HEADING_RE = /^[ \t]*#{1,6}[ \t]+/u;
 
@@ -95,13 +95,24 @@ export const BUILTIN_TEXT_NORMS = freeze([
   {
     id: 'builtin',
     name: '内置默认',
-    aliases: ['builtin', '内置默认'],
+    aliases: ['builtin', '内置默认', 'Built-in Default', 'built-in default'],
     category: '文本规范',
     source: 'builtin',
     readonly: true,
     meta: {
       标题: '内置默认',
       简介: '面向叙事正文与续写改编的标点、套话禁区与视角收束规范（不限制自然分段）。',
+    },
+    i18n: {
+      en: {
+        title: 'Built-in Default',
+        summary: 'Punctuation, anti-cliche, and closing-perspective rules for narrative prose and adaptations.',
+        body: [
+          '1. Punctuation & syntax: Avoid using em dashes (—) for explanations, pivots, or trailing pauses; avoid mechanical "not A, but B" / "rather than X, it was Y" contrasts; keep phrasing natural and idiomatic.',
+          '2. Cliches & micro-expressions: Avoid vague hedging ("somehow", "almost", "seemed to", "as if"); avoid worn-out metaphors, stock physiological tells (smirking slightly, eyes flashing, pupils dilating, swallowing hard, knuckles turning white, air freezing), and hollow precision timings (e.g., "gazed for 1.5 seconds").',
+          '3. Perspective & closing: Avoid false subjects and write direct character actions; never foreshadow future events from an omniscient vantage; end paragraphs and turns on concrete action, objects, or dialogue without moralizing or lyrical wrap-ups.',
+        ].join('\n'),
+      },
     },
     body: [
       '1. 标点与句式：不用破折号（——）作解释、转折或拖腔；不用「不是 A，而是 B」「与其说……不如说……」机械否定对比；避免生硬翻译腔。',
@@ -115,13 +126,24 @@ export const BUILTIN_STYLE_PRESETS = freeze([
   {
     id: '冷峻简练',
     name: '冷峻简练',
-    aliases: ['冷峻简练'],
+    aliases: ['冷峻简练', 'Crisp & Minimal', 'crisp & minimal'],
     category: '文风',
     source: 'builtin',
     readonly: true,
     meta: {
       标题: '冷峻简练',
       简介: '短句白描，少形容词与心理铺陈，用动作、器物和结果说话。',
+    },
+    i18n: {
+      en: {
+        title: 'Crisp & Minimal',
+        summary: 'Lean, verb-driven sentences with sparse adjectives; let action, objects, and outcomes speak.',
+        body: [
+          'Drive the prose with short sentences and strong verbs; strip excess modifiers and emotional adjectives.',
+          'Keep environmental detail to physical facts that affect judgment or action; reveal feeling through pauses, placement of objects, and terse phrasing.',
+          'Keep the pacing brisk and paragraphs clean; land turns and conflicts directly without over-explaining.',
+        ].join('\n'),
+      },
     },
     body: [
       '以短句和动词驱动叙事，删去多余修饰与情绪形容词。',
@@ -132,13 +154,24 @@ export const BUILTIN_STYLE_PRESETS = freeze([
   {
     id: '轻对话感',
     name: '轻对话感',
-    aliases: ['轻对话感'],
+    aliases: ['轻对话感', 'Dialogue-Driven', 'dialogue-driven'],
     category: '文风',
     source: 'builtin',
     readonly: true,
     meta: {
       标题: '轻对话感',
       简介: '提高对白密度与交锋节奏，台词自然口语，旁白简省明快。',
+    },
+    i18n: {
+      en: {
+        title: 'Dialogue-Driven',
+        summary: 'Higher dialogue density and crisp banter with natural speech and light, agile narration.',
+        body: [
+          'Increase the share of dialogue so character traits, motives, and shifting relationships emerge through back-and-forth exchange.',
+          'Fit each line to the speaker and moment with natural spoken cadence; avoid long monologues or lecturing.',
+          'Keep narration nimble and concise, handling expression, blocking, and key physical reactions.',
+        ].join('\n'),
+      },
     },
     body: [
       '适当提高对白占比，让人物个性、意图和关系变化通过来回接话呈现。',
@@ -149,13 +182,24 @@ export const BUILTIN_STYLE_PRESETS = freeze([
   {
     id: '电影感慢节奏',
     name: '电影感慢节奏',
-    aliases: ['电影感慢节奏'],
+    aliases: ['电影感慢节奏', 'Cinematic Slow Burn', 'cinematic slow burn'],
     category: '文风',
     source: 'builtin',
     readonly: true,
     meta: {
       标题: '电影感慢节奏',
       简介: '注重景别切换、光影声响与动作留白，营造沉静的临场质感。',
+    },
+    i18n: {
+      en: {
+        title: 'Cinematic Slow Burn',
+        summary: 'Deliberate framing, light, ambient sound, and pauses that build quiet immersion.',
+        body: [
+          'Move through scenes like camera framing: establish light, space, and ambient sound before narrowing onto small gestures and sightlines.',
+          'Allow breathing room and pauses between beats, carrying tension through silence, slight object motion, and shifting atmosphere.',
+          'Slow the build-up before turning points so decisive actions and single lines land clearly.',
+        ].join('\n'),
+      },
     },
     body: [
       '按镜头远近推进画面，先立空间光影与背景声响，再收拢到具体人物的细小动作与视线落点。',
@@ -166,13 +210,24 @@ export const BUILTIN_STYLE_PRESETS = freeze([
   {
     id: '古风古典',
     name: '古风古典',
-    aliases: ['古风古典'],
+    aliases: ['古风古典', 'Classical Literary', 'classical literary'],
     category: '文风',
     source: 'builtin',
     readonly: true,
     meta: {
       标题: '古风古典',
       简介: '半文半白，讲究称谓礼数、器物雅称与章法节制，避免生造堆砌。',
+    },
+    i18n: {
+      en: {
+        title: 'Classical Literary',
+        summary: 'Measured, classic register attentive to forms of address, etiquette, and restraint.',
+        body: [
+          'Adopt a poised, classical literary tone rooted in traditional narrative craft, favoring crisp cadence and period-appropriate diction without obscurity.',
+          'Keep speech and conduct faithful to social rank, etiquette, and setting; avoid modern slang or jarring anachronisms.',
+          'Evoke scenery and sentiment with restraint rather than ornate excess; keep events and human stakes at the spine.',
+        ].join('\n'),
+      },
     },
     body: [
       '行文端雅沉稳，语词取法白话古典小说传统，适度点缀文言虚词与古雅器物称谓，确保读来流畅自然。',
@@ -183,13 +238,24 @@ export const BUILTIN_STYLE_PRESETS = freeze([
   {
     id: '克制悬疑',
     name: '克制悬疑',
-    aliases: ['克制悬疑'],
+    aliases: ['克制悬疑', 'Restrained Suspense', 'restrained suspense'],
     category: '文风',
     source: 'builtin',
     readonly: true,
     meta: {
       标题: '克制悬疑',
       简介: '控速放线索，保持信息不对称与冷静观察，以反常细节制造张力。',
+    },
+    i18n: {
+      en: {
+        title: 'Restrained Suspense',
+        summary: 'Measured clue release, information asymmetry, and cool observation built on subtle anomalies.',
+        body: [
+          'Keep narration cool and restrained rather than shouting danger; let unease gather inside small anomalies, conflicting accounts, and guarded silences.',
+          'Pace information tightly: show only what the current viewpoint can observe, without tipping off answers early.',
+          'Close beats on unresolved details or abruptly halted actions to sustain quiet pressure.',
+        ].join('\n'),
+      },
     },
     body: [
       '保持叙述冷静克制，避免直接渲染惊悚或大喊危机，将不安藏在反常细节、矛盾证词与刻意遮掩的空白里。',
@@ -200,13 +266,24 @@ export const BUILTIN_STYLE_PRESETS = freeze([
   {
     id: '轻松群像',
     name: '轻松群像',
-    aliases: ['轻松群像'],
+    aliases: ['轻松群像', 'Lively Ensemble', 'lively ensemble'],
     category: '文风',
     source: 'builtin',
     readonly: true,
     meta: {
       标题: '轻松群像',
       简介: '多角色互动鲜活，善用性格反差、小插曲与生活气营造明快氛围。',
+    },
+    i18n: {
+      en: {
+        title: 'Lively Ensemble',
+        summary: 'Warm, buoyant group dynamics powered by contrasting personalities, small mishaps, and lived-in detail.',
+        body: [
+          'Bring out each character\'s distinct voice, habits, and private agenda so group scenes spark with natural chemistry and light humor.',
+          'Use everyday errands, minor misunderstandings, and quick interruptions to give scenes warmth and lived-in texture.',
+          'Even in tense moments, leave room for banter and care while keeping stakes grounded and sincere.',
+        ].join('\n'),
+      },
     },
     body: [
       '突出在场各人的不同性格、说话习惯与小算盘，让众人互动产生自然的化学反应与轻幽默。',
@@ -220,7 +297,7 @@ export const BUILTIN_NARRATOR_PRESETS = freeze([
   {
     id: '客观史官',
     name: '客观史官',
-    aliases: ['客观史官'],
+    aliases: ['客观史官', 'Impartial Chronicler', 'impartial chronicler'],
     category: '旁白',
     source: 'builtin',
     readonly: true,
@@ -230,12 +307,23 @@ export const BUILTIN_NARRATOR_PRESETS = freeze([
       性格立场: '冷静克制，重因果与时序，不偏袒任何一方',
       口吻: '平实雅正，简省议论，偶以一句冷笔点出局势反差',
     },
+    i18n: {
+      en: {
+        title: 'Impartial Chronicler',
+        summary: 'An observant historian recording events faithfully in order.',
+        name: 'Chronicler',
+        role: 'An observant historian recording events faithfully',
+        traits: 'Calm and restrained, attentive to cause and chronology, partial to no side',
+        voice: 'Plain, dignified, sparing of commentary, occasionally noting stark irony in a single dry line',
+        body: 'Frame background and transitions with the detached clarity of a chronicle, never speaking feelings for characters or hinting at events yet to occur.',
+      },
+    },
     body: '以编年与纪事的冷静视角交代局势背景与必要过渡，不替角色抒情，也不泄露未发生的后事。',
   },
   {
     id: '场外吐槽役',
     name: '场外吐槽役',
-    aliases: ['场外吐槽役'],
+    aliases: ['场外吐槽役', 'Wry Commentator', 'wry commentator'],
     category: '旁白',
     source: 'builtin',
     readonly: true,
@@ -244,6 +332,17 @@ export const BUILTIN_NARRATOR_PRESETS = freeze([
       身份: '坐在幕布外的局外观众',
       性格立场: '敏锐机灵，善抓人物反差与尴尬瞬间，但不剧透不护短',
       口吻: '口语轻快，点到即止的冷幽默，绝不抢占正文重心',
+    },
+    i18n: {
+      en: {
+        title: 'Wry Commentator',
+        summary: 'A sharp-eyed spectator perched just beyond the curtain.',
+        name: 'Commentator',
+        role: 'A sharp-eyed spectator perched just beyond the curtain',
+        traits: 'Quick-witted, observant of contradictions and awkward moments, never spoiling or playing favorites',
+        voice: 'Light, conversational, deadpan humor delivered sparingly without stealing focus from the scene',
+        body: 'Slip in brief dry asides at scene shifts or ironic contrasts while keeping the narrative itself grounded and leaving in-world behavior undisturbed.',
+      },
     },
     body: '在场景转换或人物言行反差处简短插科打诨，正文主体依然保持扎实叙事，不干扰世界内人物行为。',
   },
@@ -255,7 +354,17 @@ export const BUILTIN_NORMS_PRESETS = freeze({
   旁白: BUILTIN_NARRATOR_PRESETS,
 });
 
+function cloneI18n(i18n) {
+  if (!isMap(i18n)) return undefined;
+  const out = {};
+  for (const [lang, entry] of Object.entries(i18n)) {
+    if (isMap(entry)) out[lang] = {...entry};
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function clonePreset(preset) {
+  const i18n = cloneI18n(preset.i18n);
   return {
     id: preset.id,
     name: preset.name,
@@ -266,6 +375,7 @@ function clonePreset(preset) {
     ...(preset.overridesBuiltin ? {overridesBuiltin: true} : {}),
     ...(preset.path ? {path: preset.path} : {}),
     meta: {...preset.meta},
+    ...(i18n ? {i18n} : {}),
     body: preset.body,
   };
 }

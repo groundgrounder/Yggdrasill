@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
@@ -28,6 +29,41 @@ const String kNormsMetaNarratorRole = '身份';
 const String kNormsMetaNarratorTraits = '性格立场';
 const String kNormsMetaNarratorVoice = '口吻';
 
+const Map<String, String> _kBuiltinPresetEnLabels = <String, String>{
+  'builtin': 'Built-in Default',
+  '内置默认': 'Built-in Default',
+  '冷峻简练': 'Crisp & Minimal',
+  '轻对话感': 'Dialogue-Driven',
+  '电影感慢节奏': 'Cinematic Slow Burn',
+  '古风古典': 'Classical Literary',
+  '克制悬疑': 'Restrained Suspense',
+  '轻松群像': 'Lively Ensemble',
+  '客观史官': 'Impartial Chronicler',
+  '场外吐槽役': 'Wry Commentator',
+};
+
+/// 将内置预设名称按当前界面语言映射为展示标签（自定义预设与中文 UI 原样返回）。
+String localizedBuiltinPresetLabel(String rawName, Locale locale) {
+  if (locale.languageCode != 'en') return rawName;
+  return _kBuiltinPresetEnLabels[rawName.trim()] ?? rawName;
+}
+
+/// 在给定预设池中按语言解析预设展示标签，尊重作品级同名覆写（overridesBuiltin）。
+String localizedPresetLabel(
+  NormsOverviewModel? overview,
+  String category,
+  String rawName,
+  Locale locale,
+) {
+  if (locale.languageCode != 'en') return rawName;
+  final preset = overview?.findPreset(category, rawName);
+  if (preset != null) {
+    if (preset.overridesBuiltin || !preset.isBuiltin) return rawName;
+    return preset.localizedTitle(locale);
+  }
+  return localizedBuiltinPresetLabel(rawName, locale);
+}
+
 /// 单条创作规范 / 文风 / 旁白预设模型。
 @immutable
 class NormPresetModel {
@@ -39,6 +75,7 @@ class NormPresetModel {
     required this.readonly,
     required this.body,
     this.meta = const <String, dynamic>{},
+    this.i18n = const <String, Map<String, String>>{},
     this.path,
     this.overridesBuiltin = false,
   });
@@ -51,6 +88,7 @@ class NormPresetModel {
   final bool overridesBuiltin;
   final String? path;
   final Map<String, dynamic> meta;
+  final Map<String, Map<String, String>> i18n;
   final String body;
 
   bool get isBuiltin => source == 'builtin';
@@ -77,6 +115,60 @@ class NormPresetModel {
   String get narratorTraits => meta['性格立场']?.toString().trim() ?? '';
   String get narratorVoice => meta['口吻']?.toString().trim() ?? '';
 
+  String? _i18nField(Locale locale, String key) {
+    if (overridesBuiltin || locale.languageCode != 'en') return null;
+    final val = i18n['en']?[key]?.trim();
+    return (val != null && val.isNotEmpty) ? val : null;
+  }
+
+  String localizedTitle(Locale locale) {
+    final en = _i18nField(locale, 'title');
+    if (en != null) return en;
+    if (isBuiltin && !overridesBuiltin && locale.languageCode == 'en') {
+      final mapped =
+          _kBuiltinPresetEnLabels[name.trim()] ??
+          _kBuiltinPresetEnLabels[id.trim()];
+      if (mapped != null) return mapped;
+    }
+    return displayTitle;
+  }
+
+  String localizedSummary(Locale locale) =>
+      _i18nField(locale, 'summary') ?? summary;
+
+  String localizedBody(Locale locale) => _i18nField(locale, 'body') ?? body;
+
+  String localizedNarratorName(Locale locale) =>
+      _i18nField(locale, 'name') ?? narratorName;
+
+  String localizedNarratorRole(Locale locale) =>
+      _i18nField(locale, 'role') ?? narratorRole;
+
+  String localizedNarratorTraits(Locale locale) =>
+      _i18nField(locale, 'traits') ?? narratorTraits;
+
+  String localizedNarratorVoice(Locale locale) =>
+      _i18nField(locale, 'voice') ?? narratorVoice;
+
+  static Map<String, Map<String, String>> _parseI18n(Object? raw) {
+    if (raw is! Map) return const <String, Map<String, String>>{};
+    final out = <String, Map<String, String>>{};
+    for (final entry in raw.entries) {
+      if (entry.value is! Map) continue;
+      final fields = <String, String>{};
+      for (final f in (entry.value as Map).entries) {
+        final v = f.value?.toString();
+        if (v != null && v.isNotEmpty) {
+          fields[f.key.toString()] = v;
+        }
+      }
+      if (fields.isNotEmpty) {
+        out[entry.key.toString()] = fields;
+      }
+    }
+    return out;
+  }
+
   factory NormPresetModel.fromJson(Map<String, dynamic> json) {
     return NormPresetModel(
       id: (json['id'] ?? json['name'] ?? '').toString(),
@@ -89,6 +181,7 @@ class NormPresetModel {
       meta: json['meta'] is Map
           ? Map<String, dynamic>.from(json['meta'] as Map)
           : const <String, dynamic>{},
+      i18n: _parseI18n(json['i18n']),
       body: (json['body'] ?? '').toString(),
     );
   }
