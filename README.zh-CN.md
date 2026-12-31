@@ -8,7 +8,7 @@
 <p align="right"><sub><a href="README.md">English</a></sub></p>
 
 <p align="center">
-  <a href="https://groundgrounder.github.io/Yggdrasill/#doc=docs/%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-quickstart-dark.svg"><img alt="快速上手 — 安装客户端、连接模型与初体验" src="docs/assets/card-quickstart-light.svg" width="31.8%"></picture></a>&nbsp;<a href="https://groundgrounder.github.io/Yggdrasill/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-docs-dark.svg"><img alt="文档 — 结构图谱、创作指南与规范手册" src="docs/assets/card-docs-light.svg" width="31.8%"></picture></a>&nbsp;<a href="https://github.com/groundgrounder/yggdrasill-skills"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-skill-dark.svg"><img alt="Skill — 官方 AI Agent 技能库" src="docs/assets/card-skill-light.svg" width="31.8%"></picture></a>
+  <a href="https://groundgrounder.github.io/Yggdrasill/#doc=docs/%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-quickstart-dark.svg"><img alt="快速上手 — 安装客户端、连接模型与初体验" src="docs/assets/card-quickstart-light.svg" width="31.8%"></picture></a>&nbsp;<a href="https://groundgrounder.github.io/Yggdrasill/#doc=docs/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-docs-dark.svg"><img alt="文档 — 结构图谱、创作指南与规范手册" src="docs/assets/card-docs-light.svg" width="31.8%"></picture></a>&nbsp;<a href="https://github.com/groundgrounder/yggdrasill-skills"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-skill-dark.svg"><img alt="Skill — 官方 AI Agent 技能库" src="docs/assets/card-skill-light.svg" width="31.8%"></picture></a>
 </p>
 
 ## 项目结构

@@ -555,6 +555,18 @@ test('docs-site-7：README 顶图与导航卡片 SVG 移动端 @media 自适应�
     );
   }
 
+  const expectedCardHrefs = new Map([
+    ['README.md', [
+      'https://groundgrounder.github.io/Yggdrasill/#doc=docs/en/quickstart.md',
+      'https://groundgrounder.github.io/Yggdrasill/#doc=docs/en/README.md',
+      'https://github.com/groundgrounder/yggdrasill-skills',
+    ]],
+    ['README.zh-CN.md', [
+      'https://groundgrounder.github.io/Yggdrasill/#doc=docs/%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B.md',
+      'https://groundgrounder.github.io/Yggdrasill/#doc=docs/README.md',
+      'https://github.com/groundgrounder/yggdrasill-skills',
+    ]],
+  ]);
   for (const [relPath, marker] of [
     ['README.md', 'card-quickstart-en-light.svg'],
     ['README.zh-CN.md', 'card-quickstart-light.svg'],
@@ -565,5 +577,7 @@ test('docs-site-7：README 顶图与导航卡片 SVG 移动端 @media 自适应�
     assert.equal((cardLine.match(/width="31\.8%"/g) ?? []).length, 3, `${relPath} 三张卡片应保持 width="31.8%"`);
     assert.equal((cardLine.match(/<\/a>&nbsp;<a /g) ?? []).length, 2, `${relPath} 三张卡片之间应以单个 &nbsp; 分隔`);
     assert.equal(cardLine.includes('&nbsp;&nbsp;'), false, `${relPath} 不应残留导致窄屏孤行折行的 &nbsp;&nbsp;`);
+    const cardHrefs = [...cardLine.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]);
+    assert.deepEqual(cardHrefs, expectedCardHrefs.get(relPath), `${relPath} 三张卡片链接应精确指向在线文档站对应语言页面`);
   }
 });
