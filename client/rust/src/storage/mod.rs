@@ -19,9 +19,75 @@ static PENDING_TURN_TARGETS: LazyLock<Mutex<HashMap<PathBuf, (String, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 const SETTINGS_PORTABLE_META: &str = ".settings_portable_meta.json";
 pub const BUNDLED_WORLD_ID: &str = "sanguo-bundled";
+pub const BUNDLED_CAMELOT_WORLD_ID: &str = "camelot-bundled";
+pub const BUNDLED_SANGUO_CARD_ID: &str = "yggdrasill.sanguo-yanyi.ch01-03";
+pub const BUNDLED_CAMELOT_CARD_ID: &str = "yggdrasill.camelot.rise";
+pub const BUNDLED_WORLD_IDS: &[&str] = &[BUNDLED_WORLD_ID, BUNDLED_CAMELOT_WORLD_ID];
 pub const BUNDLED_SOURCE_TYPE: &str = "bundled";
 pub const BUNDLED_MANIFEST_FILENAME: &str = ".bundled_manifest.json";
 pub const CREATIVE_PREFS_FILE_NAME: &str = "creative_prefs.json";
+
+pub fn is_bundled_world_id(world_id: &str) -> bool {
+    BUNDLED_WORLD_IDS.contains(&world_id)
+}
+
+/// 根据内置示例 `.zip` 内根级 `card.yaml` / `卡面.yaml` 的 `card_id` / `卡ID` 解析目标世界 ID。
+pub fn detect_bundled_world_id(zip_bytes: &[u8]) -> Result<&'static str, String> {
+    use std::io::{Cursor, Read};
+    let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes))
+        .map_err(|e| format!("无效的 ZIP 归档文件：{e}"))?;
+    let mut root_card_index = None;
+    let mut wrapped_card_index = None;
+    for i in 0..archive.len() {
+        let entry = archive
+            .by_index(i)
+            .map_err(|e| format!("读取 ZIP 条目 #{i} 失败：{e}"))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry.name().replace('\\', "/");
+        let trimmed = name.trim_start_matches("./");
+        if trimmed == schema::FILE_CARD_EN || trimmed == schema::FILE_CARD_ZH {
+            root_card_index = Some(i);
+            break;
+        }
+        let parts: Vec<&str> = trimmed.split('/').collect();
+        if parts.len() == 2
+            && (parts[1] == schema::FILE_CARD_EN || parts[1] == schema::FILE_CARD_ZH)
+            && wrapped_card_index.is_none()
+        {
+            wrapped_card_index = Some(i);
+        }
+    }
+    if let Some(idx) = root_card_index.or(wrapped_card_index) {
+        let entry = archive
+            .by_index(idx)
+            .map_err(|e| format!("读取卡面文件失败：{e}"))?;
+        let mut buf = Vec::new();
+        entry
+            .take(256 * 1024)
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("解压卡面文件失败：{e}"))?;
+        if let Ok(text) = String::from_utf8(buf) {
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed
+                    .strip_prefix("card_id:")
+                    .or_else(|| trimmed.strip_prefix("卡ID:"))
+                {
+                    let card_id = rest.trim().trim_matches('"').trim_matches('\'');
+                    if card_id == BUNDLED_CAMELOT_CARD_ID {
+                        return Ok(BUNDLED_CAMELOT_WORLD_ID);
+                    }
+                    if card_id == BUNDLED_SANGUO_CARD_ID {
+                        return Ok(BUNDLED_WORLD_ID);
+                    }
+                }
+            }
+        }
+    }
+    Ok(BUNDLED_WORLD_ID)
+}
 
 fn default_true() -> bool {
     true
@@ -1557,7 +1623,7 @@ pub(crate) fn is_unmodified_bundled_world_dir(wdir: &Path) -> bool {
     let Ok(meta) = read_world_meta(wdir) else {
         return false;
     };
-    if meta.id != BUNDLED_WORLD_ID
+    if !is_bundled_world_id(&meta.id)
         || meta.source_type != BUNDLED_SOURCE_TYPE
         || meta.current_floor != 0
         || meta.novel_chapter_count != 0
@@ -1586,7 +1652,7 @@ pub(crate) fn is_unmodified_bundled_world_dir(wdir: &Path) -> bool {
 }
 
 fn should_auto_upgrade_bundled_world(wdir: &Path, meta: &WorldMeta, zip_bytes: &[u8]) -> bool {
-    if meta.id != BUNDLED_WORLD_ID
+    if !is_bundled_world_id(&meta.id)
         || meta.source_type != BUNDLED_SOURCE_TYPE
         || meta.current_floor != 0
         || meta.pending_growth_count != 0
@@ -1641,19 +1707,20 @@ pub fn init_workspace(
         let _ = fs::write(&seeded_marker, b"1\n");
     }
     if let Some(zip_bytes) = bundled_sanguo_zip.filter(|b| !b.is_empty()) {
+        let target_id = detect_bundled_world_id(zip_bytes)?;
         if existing.is_empty() && !seeded_marker.exists() {
             let _ = package::import_world_zip_bytes(
                 app_data_dir,
                 zip_bytes,
                 Some(BUNDLED_SOURCE_TYPE),
-                Some(BUNDLED_WORLD_ID),
+                Some(target_id),
             )?;
             let _ = fs::write(&seeded_marker, b"1\n");
         } else if let Some(bundled_meta) = existing
             .iter()
-            .find(|m| m.id == BUNDLED_WORLD_ID && m.source_type == BUNDLED_SOURCE_TYPE)
+            .find(|m| m.id == target_id && m.source_type == BUNDLED_SOURCE_TYPE)
         {
-            let bundled_dir = world_dir(app_data_dir, BUNDLED_WORLD_ID)?;
+            let bundled_dir = world_dir(app_data_dir, target_id)?;
             if should_auto_upgrade_bundled_world(&bundled_dir, bundled_meta, zip_bytes) {
                 let _ = install_bundled_world(app_data_dir, zip_bytes)?;
             }
@@ -1666,10 +1733,11 @@ pub fn install_bundled_world(
     app_data_dir: &str,
     bundled_sanguo_zip: &[u8],
 ) -> Result<WorldMeta, String> {
+    let target_id = detect_bundled_world_id(bundled_sanguo_zip)?;
     let root = Path::new(app_data_dir);
     fs::create_dir_all(worlds_root(app_data_dir))
         .map_err(|e| format!("初始化数据目录失败：{e}"))?;
-    let target_dir = world_dir(app_data_dir, BUNDLED_WORLD_ID)?;
+    let target_dir = world_dir(app_data_dir, target_id)?;
     let temporary = root.join(format!(".{}", generate_id("bundled-stage")));
     fs::create_dir(&temporary).map_err(|e| format!("创建内置示例暂存目录失败：{e}"))?;
 
@@ -1681,10 +1749,10 @@ pub fn install_bundled_world(
             temp_dir,
             bundled_sanguo_zip,
             Some(BUNDLED_SOURCE_TYPE),
-            Some(BUNDLED_WORLD_ID),
+            Some(target_id),
         )?;
-        let staged = world_dir(temp_dir, BUNDLED_WORLD_ID)?;
-        let backup = temporary.join("old-sanguo-bundled");
+        let staged = world_dir(temp_dir, target_id)?;
+        let backup = temporary.join(format!("old-{target_id}"));
         let moved_old = if target_dir.exists() {
             fs::rename(&target_dir, &backup).map_err(|e| format!("暂存旧示例作品失败：{e}"))?;
             true
@@ -1829,7 +1897,7 @@ pub fn delete_world(app_data_dir: &str, world_id: &str) -> Result<(), String> {
     if wdir.exists() {
         fs::remove_dir_all(&wdir).map_err(|e| format!("删除世界目录失败：{e}"))?;
     }
-    if world_id == BUNDLED_WORLD_ID {
+    if is_bundled_world_id(world_id) {
         let _ = fs::write(Path::new(app_data_dir).join(BUNDLED_SEEDED_MARKER), b"1\n");
     }
     let _ = crate::sync::config::record_deleted_work(app_data_dir, world_id);

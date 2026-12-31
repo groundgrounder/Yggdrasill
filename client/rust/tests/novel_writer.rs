@@ -207,30 +207,32 @@ fn test_novel_isolation_check_png_and_zip_roundtrip() {
     .expect("创建支线章失败");
     let br_ch: Value = serde_json::from_str(&br_ch_raw).unwrap();
     let br_ch_id = br_ch["active_chapter_id"].as_str().unwrap().to_string();
-    assert!(br_ch_id.starts_with(&format!("番外/{branch_id}/")));
+    assert!(br_ch_id.starts_with(&format!("branches/{branch_id}/")));
 
-    // 核实文件确实按标准 小说/ 格式落盘且 WorldMeta 统计准确
+    // 核实文件确实按标准 novel/ 格式落盘且 WorldMeta 统计准确
     let wdir = storage::world_dir(&app_dir, &sanguo.id).unwrap();
-    assert!(wdir.join("files/小说/书目.yaml").is_file());
+    assert!(wdir.join("files/novel/book.yaml").is_file());
     assert!(wdir
-        .join(format!("files/小说/番外/{branch_id}/支线.yaml"))
+        .join(format!("files/novel/branches/{branch_id}/branch.yaml"))
         .is_file());
-    assert!(wdir.join(format!("files/小说/{ch1_id}")).is_file());
-    let ch1_raw_md = fs::read_to_string(wdir.join(format!("files/小说/{ch1_id}"))).unwrap();
+    assert!(wdir.join(format!("files/novel/{ch1_id}")).is_file());
+    let ch1_raw_md = fs::read_to_string(wdir.join(format!("files/novel/{ch1_id}"))).unwrap();
     assert!(ch1_raw_md.starts_with("---\n"));
-    assert!(ch1_raw_md.contains("标题: 第一章 · 涿县榜文"));
-    assert!(ch1_raw_md.contains("视角: 刘备"));
-    assert!(ch1_raw_md.contains("已记账: false"));
-    assert!(!wdir.join("files/小说/manifest.json").exists());
+    assert!(ch1_raw_md.contains("title: 第一章 · 涿县榜文"));
+    assert!(ch1_raw_md.contains("pov: 刘备"));
+    assert!(ch1_raw_md.contains("synced: false"));
+    assert!(!wdir.join("files/novel/manifest.json").exists());
     let listed = storage::list_worlds(&app_dir).unwrap();
     assert_eq!(listed[0].novel_chapter_count, 3);
 
-    // 1. check_worldbook 必须 0 错误且不受 小说/ 影响
+    // 1. check_worldbook 必须 0 错误且不受 novel/ 影响
     let engine_files =
         storage::engine_files_subset(&storage::read_world_files_dir(&wdir.join("files")).unwrap());
     assert!(
-        !engine_files.keys().any(|k| k.starts_with("小说/")),
-        "engine_files_subset 绝不能包含 小说/ 前缀"
+        !engine_files
+            .keys()
+            .any(|k| k.starts_with("novel/") || k.starts_with("小说/")),
+        "engine_files_subset 绝不能包含 novel/ 或 小说/ 前缀"
     );
     let checked_raw = engine::check_worldbook_with_options(
         serde_json::to_string(&engine_files).unwrap(),
@@ -263,8 +265,8 @@ fn test_novel_isolation_check_png_and_zip_roundtrip() {
             .as_object()
             .unwrap()
             .keys()
-            .any(|k| k.starts_with("小说/")),
-        "PNG 成品卡绝不能被 小说/ 污染"
+            .any(|k| k.starts_with("novel/") || k.starts_with("小说/")),
+        "PNG 成品卡绝不能被 novel/ 或 小说/ 污染"
     );
 
     // 3. 导出 .zip 完整世界包并再导入：必须 100% 无损保留 小说/
@@ -824,8 +826,8 @@ fn test_novel_sync_prompt_dry_run_and_apply_roundtrip() {
 
     // dry_run 不应修改磁盘章节 已记账 状态
     let wdir = storage::world_dir(&app_dir, &sanguo.id).unwrap();
-    let md_before = fs::read_to_string(wdir.join(format!("files/小说/{chap_id}"))).unwrap();
-    assert!(md_before.contains("已记账: false"));
+    let md_before = fs::read_to_string(wdir.join(format!("files/novel/{chap_id}"))).unwrap();
+    assert!(md_before.contains("synced: false"));
 
     // 3. 真实写入（dry_run = false）
     let apply_raw =
@@ -835,9 +837,9 @@ fn test_novel_sync_prompt_dry_run_and_apply_roundtrip() {
     assert_eq!(apply_val["ok"], true, "真实回写应成功：{apply_val}");
     assert_eq!(apply_val["dryRun"], false);
 
-    // 验证章节 Frontmatter 已更新为 已记账: true 且新地点文件落盘且世界书 0 错误
-    let md_after = fs::read_to_string(wdir.join(format!("files/小说/{chap_id}"))).unwrap();
-    assert!(md_after.contains("已记账: true"));
+    // 验证章节 Frontmatter 已更新为 synced: true 且新地点文件落盘且世界书 0 错误
+    let md_after = fs::read_to_string(wdir.join(format!("files/novel/{chap_id}"))).unwrap();
+    assert!(md_after.contains("synced: true"));
     let reloaded_ws: Value =
         serde_json::from_str(&novel::load_workspace_json(&app_dir, &sanguo.id).unwrap()).unwrap();
     assert_eq!(reloaded_ws["manifest"]["chapters"][0]["accounted"], true);
@@ -902,7 +904,7 @@ fn test_sanguo_sync_filters_existing_entries_and_invalid_event_changes() {
     assert!(warnings.contains("桃园") && warnings.contains("角色.刘备.关系.张飞"));
     let after = storage::read_world_files_dir(&directory).unwrap();
     assert_eq!(after.get(peach.0), Some(peach.1));
-    assert!(after.keys().any(|key| key.ends_with("/桃园相议/事件.txt")));
+    assert!(after.keys().any(|key| key.ends_with("/桃园相议/event.txt")));
     let engine_files = storage::engine_files_subset(&after);
     let check = engine::check_worldbook_with_options(
         serde_json::to_string(&engine_files).unwrap(),

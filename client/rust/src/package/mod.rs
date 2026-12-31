@@ -462,7 +462,7 @@ pub fn import_world_zip_bytes(
         write_world_meta(&staged_dir, &meta)?;
 
         if source_type_override == Some(storage::BUNDLED_SOURCE_TYPE)
-            && fixed_world_id == Some(storage::BUNDLED_WORLD_ID)
+            && fixed_world_id.is_some_and(storage::is_bundled_world_id)
         {
             let manifest = storage::BundledManifest {
                 zip_sha256: crate::workspace::sha256_bytes_hex(zip_bytes),

@@ -1328,7 +1328,7 @@ fn strip_maps_from_zip(raw_zip: &[u8]) -> Vec<u8> {
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).expect("读取 ZIP 条目失败");
             let name = entry.name().to_string();
-            if entry.is_dir() || name.starts_with("地图/") {
+            if entry.is_dir() || name.starts_with("地图/") || name.starts_with("maps/") {
                 continue;
             }
             let mut buf = Vec::new();
@@ -1370,8 +1370,8 @@ fn test_bundled_sanguo_auto_upgrade_legacy_and_idempotent() {
         "安装内置示例应生成 .bundled_manifest.json"
     );
     assert!(
-        !bundled_dir.join("files/地图").exists(),
-        "旧版包应不含 地图/"
+        !bundled_dir.join("files/maps").exists(),
+        "旧版包应不含 maps/"
     );
 
     fs::remove_file(&manifest_path).unwrap();
@@ -1392,8 +1392,8 @@ fn test_bundled_sanguo_auto_upgrade_legacy_and_idempotent() {
         "自动升级不得影响其他用户作品"
     );
     assert!(
-        bundled_dir.join("files/地图/天下.svg").is_file(),
-        "无清单的未改动旧版示例应自动升级并包含 地图/天下.svg"
+        bundled_dir.join("files/maps/天下.svg").is_file(),
+        "无清单的未改动旧版示例应自动升级并包含 maps/天下.svg"
     );
     assert!(
         manifest_path.is_file(),
@@ -1403,10 +1403,10 @@ fn test_bundled_sanguo_auto_upgrade_legacy_and_idempotent() {
     let manifest: storage::BundledManifest =
         serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
     assert_eq!(manifest.zip_sha256, sha256_hex(&new_zip));
-    assert!(manifest.files.contains_key("地图/天下.svg"));
+    assert!(manifest.files.contains_key("maps/天下.svg"));
     assert_eq!(
-        manifest.files.get("地图/天下.svg").map(String::as_str),
-        Some(sha256_hex(&fs::read(bundled_dir.join("files/地图/天下.svg")).unwrap()).as_str())
+        manifest.files.get("maps/天下.svg").map(String::as_str),
+        Some(sha256_hex(&fs::read(bundled_dir.join("files/maps/天下.svg")).unwrap()).as_str())
     );
 
     // 确认导出 .zip 不混入 .bundled_manifest.json
@@ -1502,7 +1502,7 @@ fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
         let app_dir = tmp.0.to_str().unwrap();
         storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
         let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
-        let face_path = bundled_dir.join("files/卡面.yaml");
+        let face_path = bundled_dir.join("files/card.yaml");
         let modified = format!(
             "{}\n# 用户自定义注释\n",
             fs::read_to_string(&face_path).unwrap()
@@ -1511,7 +1511,7 @@ fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
 
         storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
         assert!(
-            !bundled_dir.join("files/地图").exists(),
+            !bundled_dir.join("files/maps").exists(),
             "已编辑文件时不得自动覆盖"
         );
         assert_eq!(fs::read_to_string(&face_path).unwrap(), modified);
@@ -1529,7 +1529,7 @@ fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
 
         storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
         assert!(
-            !bundled_dir.join("files/地图").exists(),
+            !bundled_dir.join("files/maps").exists(),
             "存在写作章节时不得自动覆盖"
         );
         assert!(chapter_path.is_file());
@@ -1541,12 +1541,12 @@ fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
         let app_dir = tmp.0.to_str().unwrap();
         storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
         let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
-        let target = bundled_dir.join("files/卡面.yaml");
+        let target = bundled_dir.join("files/card.yaml");
         fs::remove_file(&target).unwrap();
 
         storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
         assert!(
-            !bundled_dir.join("files/地图").exists(),
+            !bundled_dir.join("files/maps").exists(),
             "用户删除文件时不得自动覆盖"
         );
         assert!(!target.exists());
@@ -1571,7 +1571,7 @@ fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
         let meta = storage::read_world_meta(&bundled_dir).unwrap();
         assert_eq!(meta.current_floor, 1, "已游玩楼层必须完整保留");
         assert!(
-            !bundled_dir.join("files/地图").exists(),
+            !bundled_dir.join("files/maps").exists(),
             "已游玩时不得自动覆盖"
         );
     }
@@ -1587,7 +1587,7 @@ fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
 
         storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
         assert!(
-            !bundled_dir.join("files/地图").exists(),
+            !bundled_dir.join("files/maps").exists(),
             "存在自定义存档槽时不得自动覆盖"
         );
     }
@@ -1609,7 +1609,7 @@ fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
 
         storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
         assert!(
-            !bundled_dir.join("files/地图").exists(),
+            !bundled_dir.join("files/maps").exists(),
             "老版本存在 {rel_path} 时不得自动覆盖"
         );
         assert_eq!(fs::read_to_string(&marker).unwrap(), content);
@@ -1629,10 +1629,94 @@ fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
 
         storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
         assert!(
-            !bundled_dir.join("files/地图").exists(),
+            !bundled_dir.join("files/maps").exists(),
             "清单损坏时应保护现场"
         );
     }
+}
+
+#[test]
+fn test_dual_bundled_examples_coexist_upgrade_and_reset() {
+    let tmp = TempGuard(temp_test_dir("dual-bundled-examples"));
+    let app_dir = tmp.0.to_str().unwrap();
+    let sanguo_zip = fs::read(client_root().join("assets/bundled/sanguo.generated.zip")).unwrap();
+    let camelot_zip = fs::read(client_root().join("assets/bundled/camelot.generated.zip")).unwrap();
+    let camelot_old = strip_maps_from_zip(&camelot_zip);
+    assert_ne!(sha256_hex(&camelot_old), sha256_hex(&camelot_zip));
+
+    assert_eq!(
+        storage::detect_bundled_world_id(&sanguo_zip).unwrap(),
+        storage::BUNDLED_WORLD_ID
+    );
+    assert_eq!(
+        storage::detect_bundled_world_id(&camelot_zip).unwrap(),
+        storage::BUNDLED_CAMELOT_WORLD_ID
+    );
+
+    // 1. 英文环境首启仅装入 camelot-bundled，并写入独立 .bundled_manifest.json
+    let first = storage::init_workspace(app_dir, Some(&camelot_old)).unwrap();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].id, storage::BUNDLED_CAMELOT_WORLD_ID);
+    assert_eq!(first[0].source_type, storage::BUNDLED_SOURCE_TYPE);
+    let camelot_dir = tmp.0.join("worlds").join(storage::BUNDLED_CAMELOT_WORLD_ID);
+    let camelot_manifest = camelot_dir.join(storage::BUNDLED_MANIFEST_FILENAME);
+    assert!(camelot_manifest.is_file());
+    assert!(!camelot_dir.join("files/maps").exists());
+
+    // 2. 再次以 sanguo_zip 调用 init_workspace 不覆盖 camelot 也不重复自动装入
+    let after_other_init = storage::init_workspace(app_dir, Some(&sanguo_zip)).unwrap();
+    assert_eq!(after_other_init.len(), 1);
+    assert_eq!(after_other_init[0].id, storage::BUNDLED_CAMELOT_WORLD_ID);
+
+    // 3. 显式安装 sanguo-bundled，验证双内置示例共存且各有 .bundled_manifest.json
+    let sanguo_meta = storage::install_bundled_world(app_dir, &sanguo_zip).unwrap();
+    assert_eq!(sanguo_meta.id, storage::BUNDLED_WORLD_ID);
+    assert_eq!(sanguo_meta.source_type, storage::BUNDLED_SOURCE_TYPE);
+    let sanguo_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+    let sanguo_manifest = sanguo_dir.join(storage::BUNDLED_MANIFEST_FILENAME);
+    assert!(sanguo_manifest.is_file());
+    assert_eq!(storage::list_worlds(app_dir).unwrap().len(), 2);
+
+    // 4. 修改 sanguo-bundled 后升级 camelot-bundled：仅升级未改动的 camelot，不影响 sanguo
+    let sanguo_card_path = if sanguo_dir.join("files/card.yaml").is_file() {
+        sanguo_dir.join("files/card.yaml")
+    } else {
+        sanguo_dir.join("files/卡面.yaml")
+    };
+    let sanguo_modified = format!(
+        "{}\n# user edit in sanguo\n",
+        fs::read_to_string(&sanguo_card_path).unwrap()
+    );
+    fs::write(&sanguo_card_path, &sanguo_modified).unwrap();
+
+    let upgraded = storage::init_workspace(app_dir, Some(&camelot_zip)).unwrap();
+    assert_eq!(upgraded.len(), 2);
+    assert!(camelot_dir.join("files/maps/Britain.svg").is_file());
+    let cm: storage::BundledManifest =
+        serde_json::from_str(&fs::read_to_string(&camelot_manifest).unwrap()).unwrap();
+    assert_eq!(cm.zip_sha256, sha256_hex(&camelot_zip));
+    assert_eq!(
+        fs::read_to_string(&sanguo_card_path).unwrap(),
+        sanguo_modified
+    );
+
+    // 5. 独立重置 camelot-bundled 不影响已编辑的 sanguo-bundled
+    let camelot_note = camelot_dir.join("files/novel/chapters/001.md");
+    fs::create_dir_all(camelot_note.parent().unwrap()).unwrap();
+    fs::write(&camelot_note, "# Chapter 1\n\nCustom draft.\n").unwrap();
+    storage::install_bundled_world(app_dir, &camelot_zip).unwrap();
+    assert!(!camelot_note.exists());
+    assert_eq!(
+        fs::read_to_string(&sanguo_card_path).unwrap(),
+        sanguo_modified
+    );
+
+    // 6. 独立重置 sanguo-bundled 后恢复原始内容
+    storage::install_bundled_world(app_dir, &sanguo_zip).unwrap();
+    assert_ne!(
+        fs::read_to_string(&sanguo_card_path).unwrap(),
+        sanguo_modified
+    );
 }
 
 #[test]
@@ -1673,7 +1757,7 @@ fn test_install_bundled_world_force_reset_and_atomic_failure() {
     assert_eq!(reset_meta.current_floor, 0);
     assert_eq!(reset_meta.novel_chapter_count, 0);
     assert!(!novel_path.exists());
-    assert!(bundled_dir.join("files/地图/天下.svg").is_file());
+    assert!(bundled_dir.join("files/maps/天下.svg").is_file());
 
     let manifest: storage::BundledManifest = serde_json::from_str(
         &fs::read_to_string(bundled_dir.join(storage::BUNDLED_MANIFEST_FILENAME)).unwrap(),

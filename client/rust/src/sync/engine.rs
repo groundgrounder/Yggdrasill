@@ -746,7 +746,7 @@ pub(super) async fn sync_all(
                 tokio::task::spawn_blocking(move || {
                     let files = local_files(&work_dir)?;
                     let local = file_hashes(&files);
-                    let local_is_unmodified_bundled = work_id == storage::BUNDLED_WORLD_ID
+                    let local_is_unmodified_bundled = storage::is_bundled_world_id(&work_id)
                         && local.contains_key("meta.json")
                         && storage::is_unmodified_bundled_world_dir(&work_dir);
                     Ok::<_, String>((files, local, local_is_unmodified_bundled))
@@ -812,7 +812,7 @@ pub(super) async fn sync_all(
         }
         // Skip empty un-uploaded ids unless a deleted unmodified bundled world needs a tombstone.
         let needs_bundled_tombstone =
-            item.id == storage::BUNDLED_WORLD_ID && (had_world || item.locally_deleted);
+            storage::is_bundled_world_id(&item.id) && (had_world || item.locally_deleted);
         if !have_local
             && item.files.is_empty()
             && item.index_entry.is_none()
@@ -1984,7 +1984,7 @@ impl WorkSync<'_> {
         let base = baseline.unwrap_or(&empty);
         let had_world = base.contains_key("meta.json");
 
-        // 空远端跳过上传未改动的内置示例 sanguo-bundled，仅将本地哈希记入基线
+        // 空远端跳过上传未改动的内置示例（sanguo-bundled / camelot-bundled），仅将本地哈希记入基线
         if local_is_unmodified_bundled && self.index_entry.is_none() {
             return Ok((IndexUpdate::Keep, local, report));
         }
@@ -1995,7 +1995,7 @@ impl WorkSync<'_> {
         }
 
         // 本地删除了此前跳过上传的未改动内置示例，仅写入轻量删除墓碑供其他设备让位清理
-        if self.id == storage::BUNDLED_WORLD_ID
+        if storage::is_bundled_world_id(&self.id)
             && !have_local
             && (had_world || self.locally_deleted)
             && self.index_entry.is_none()
