@@ -31,7 +31,7 @@ test('SIMPLIFY-01-A1：移除 .omp 与已迁出 .agents/skills，且公开文档
   await assert.rejects(fs.lstat(path.join(project, '.omp')), {code: 'ENOENT'});
   await assert.rejects(fs.lstat(path.join(project, '.agents', 'skills')), {code: 'ENOENT'});
 
-  for (const rel of ['README.md', 'docs/作者指南.md']) {
+  for (const rel of ['README.md', 'README.zh-CN.md', 'docs/作者指南.md']) {
     const content = await fs.readFile(path.join(project, rel), 'utf8');
     assert.doesNotMatch(content, /(?:^|[^a-zA-Z])omp(?:[^a-zA-Z]|$)/u, `${rel} 仍含 omp`);
     assert.doesNotMatch(content, /skills\.customDirectories|skill:\/\/|\.omp\/skills/u, `${rel} 仍含专有加载词`);
@@ -163,8 +163,10 @@ test('SIMPLIFY-01-A4：node-url-shim 已清除「原型」字样且 presets 口�
   assert.doesNotMatch(shim, /原型/u);
   assert.match(shim, /浏览器环境中不可用：fileURLToPath/u);
 
-  for (const rel of ['README.md', 'docs/作者指南.md', 'docs/06-酒馆适配.md']) {
+  for (const rel of ['README.zh-CN.md', 'docs/作者指南.md', 'docs/06-酒馆适配.md']) {
     const text = await fs.readFile(path.join(project, rel), 'utf8');
     assert.match(text, /可选对话补全预设/u, `${rel} 应标明 presets/yggdrasill.json 为可选对话补全预设`);
   }
+  const enReadme = await fs.readFile(path.join(project, 'README.md'), 'utf8');
+  assert.match(enReadme, /optional Chat Completion preset/u, 'README.md 应标明 presets/yggdrasill.json 为 optional Chat Completion preset');
 });

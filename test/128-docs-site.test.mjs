@@ -60,11 +60,11 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   assert.doesNotMatch(siteCss, /@import\b/i);
   assert.doesNotMatch(siteAppJs, /\bfetch\s*\(/i);
 
-  // 确认 docs/assets/ 全部 18 个唯一媒体文件均已复制且覆盖所有 HTML <img>/<source> 引用
+  // 确认 docs/assets/ 全部 26 个唯一媒体文件均已复制且覆盖所有 HTML <img>/<source> 引用
   const sourceAssets = (await fs.readdir(path.join(project, 'docs', 'assets'))).filter(n => !n.startsWith('.')).sort();
   const builtMedia = (await fs.readdir(path.join(outDir, 'media'))).sort();
   assert.deepEqual(builtMedia, sourceAssets);
-  assert.equal(builtMedia.length, 18);
+  assert.equal(builtMedia.length, 26);
 
   // 确认全部 28 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
   for (const doc of siteData.docs) {
@@ -405,6 +405,21 @@ test('docs-site-7：README 顶图与导航卡片 SVG 移动端 @media 自适应�
   assert.equal(heroTreeRects.length, 560, `data.meta.heroTreeSvg 应完整包含 560 个 <rect，实际 ${heroTreeRects.length}`);
   assert.equal(data.meta.heroTreeSvg.includes('<text'), false, 'data.meta.heroTreeSvg 不应包含 <text');
 
+  const heroEnLight = await fs.readFile(path.join(assetsDir, 'hero-en-light.svg'), 'utf8');
+  const heroEnDark = await fs.readFile(path.join(assetsDir, 'hero-en-dark.svg'), 'utf8');
+  for (const [name, svg] of [['hero-en-light.svg', heroEnLight], ['hero-en-dark.svg', heroEnDark]]) {
+    assert.ok(svg.includes('@media (max-width: 520px)'), `${name} 应包含 @media (max-width: 520px)`);
+    assert.ok(svg.includes('.hero-copy-desktop'), `${name} 应包含 .hero-copy-desktop`);
+    assert.ok(svg.includes('.hero-copy-mobile'), `${name} 应包含 .hero-copy-mobile`);
+    const firstG = svg.match(/<g\b[^>]*>/);
+    assert.equal(firstG?.[0], '<g>', `${name} 首个 <g> 标签必须保持无属性以兼容粒子树提取`);
+  }
+  assert.equal(
+    normalizeHero(heroEnLight, 'light'),
+    normalizeHero(heroEnDark, 'dark'),
+    'hero-en-light.svg 与 hero-en-dark.svg 归一化色板后应逐字节一致',
+  );
+
   for (const card of ['quickstart', 'docs', 'skill']) {
     const light = await fs.readFile(path.join(assetsDir, `card-${card}-light.svg`), 'utf8');
     const dark = await fs.readFile(path.join(assetsDir, `card-${card}-dark.svg`), 'utf8');
@@ -418,12 +433,30 @@ test('docs-site-7：README 顶图与导航卡片 SVG 移动端 @media 自适应�
       normalizeCard(dark, 'dark'),
       `card-${card}-{light,dark}.svg 归一化色板后应逐字节一致`,
     );
+
+    const enLight = await fs.readFile(path.join(assetsDir, `card-${card}-en-light.svg`), 'utf8');
+    const enDark = await fs.readFile(path.join(assetsDir, `card-${card}-en-dark.svg`), 'utf8');
+    for (const [name, svg] of [[`card-${card}-en-light.svg`, enLight], [`card-${card}-en-dark.svg`, enDark]]) {
+      assert.ok(svg.includes('@media (max-width: 175px)'), `${name} 应包含 @media (max-width: 175px)`);
+      assert.ok(svg.includes('.card-desktop'), `${name} 应包含 .card-desktop`);
+      assert.ok(svg.includes('.card-mobile'), `${name} 应包含 .card-mobile`);
+    }
+    assert.equal(
+      normalizeCard(enLight, 'light'),
+      normalizeCard(enDark, 'dark'),
+      `card-${card}-en-{light,dark}.svg 归一化色板后应逐字节一致`,
+    );
   }
 
-  const readme = await fs.readFile(path.join(project, 'README.md'), 'utf8');
-  const cardLine = readme.split(/\r?\n/).find(line => line.includes('card-quickstart-light.svg'));
-  assert.ok(cardLine, 'README.md 应包含首屏导航卡片行');
-  assert.equal((cardLine.match(/width="31\.8%"/g) ?? []).length, 3, '三张卡片应保持 width="31.8%"');
-  assert.equal((cardLine.match(/<\/a>&nbsp;<a /g) ?? []).length, 2, '三张卡片之间应以单个 &nbsp; 分隔');
-  assert.equal(cardLine.includes('&nbsp;&nbsp;'), false, '不应残留导致窄屏孤行折行的 &nbsp;&nbsp;');
+  for (const [relPath, marker] of [
+    ['README.md', 'card-quickstart-en-light.svg'],
+    ['README.zh-CN.md', 'card-quickstart-light.svg'],
+  ]) {
+    const readme = await fs.readFile(path.join(project, relPath), 'utf8');
+    const cardLine = readme.split(/\r?\n/).find(line => line.includes(marker));
+    assert.ok(cardLine, `${relPath} 应包含首屏导航卡片行`);
+    assert.equal((cardLine.match(/width="31\.8%"/g) ?? []).length, 3, `${relPath} 三张卡片应保持 width="31.8%"`);
+    assert.equal((cardLine.match(/<\/a>&nbsp;<a /g) ?? []).length, 2, `${relPath} 三张卡片之间应以单个 &nbsp; 分隔`);
+    assert.equal(cardLine.includes('&nbsp;&nbsp;'), false, `${relPath} 不应残留导致窄屏孤行折行的 &nbsp;&nbsp;`);
+  }
 });

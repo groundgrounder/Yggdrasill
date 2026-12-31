@@ -410,5 +410,54 @@
   ],
   "key_allowlists": {
     "ideViewYaml": "编辑器分段条保留标准配置文件格式名 YAML"
+  },
+  "en": {
+    "slogan": "Create stories, create worlds.",
+    "preferred": {
+      "Worldbook": [
+        "world book"
+      ],
+      "Workbench": [
+        "IDE"
+      ],
+      "Continuity Check": [
+        "anti-eat-book",
+        "anti-retcon"
+      ],
+      "Lore Updates": [
+        "hot growth"
+      ],
+      "Background Model": [
+        "bookkeeper model"
+      ],
+      "Storyline": [
+        "main route",
+        "spin-off route"
+      ],
+      "Character Perspective": [
+        "character position"
+      ],
+      "Character Voice & Persona": [
+        "character impression"
+      ],
+      "Writing Rules": [
+        "text norms"
+      ]
+    },
+    "forbidden": [
+      "dream-making tool",
+      "one-prompt world",
+      "seamless",
+      "seamlessly",
+      "revolutionary",
+      "game-changing",
+      "next-gen",
+      "zero-pollution",
+      "out-of-the-box",
+      "supercharge",
+      "effortlessly",
+      "delve into",
+      "it is worth noting that"
+    ]
   }
 }

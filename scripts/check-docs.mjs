@@ -6,6 +6,7 @@ const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const GLOSSARY_REL_PATH = 'client/lib/l10n/copy-glossary.json';
 const SINGLE_DOC_FILES = [
   'README.md',
+  'README.zh-CN.md',
   'CHANGELOG.md',
   'presets/README.md',
   'client/README.md',
@@ -135,6 +136,28 @@ function stripNonProseUnquoted(line) {
     .replace(QUOTED_SPAN_RE, '');
 }
 
+function buildEnPhraseRegex(phrase) {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const startBoundary = /^[A-Za-z0-9]/.test(phrase) ? '(?<![A-Za-z0-9_-])' : '';
+  const endBoundary = /[A-Za-z0-9]$/.test(phrase) ? '(?![A-Za-z0-9_-])' : '';
+  return new RegExp(`${startBoundary}${escaped}${endBoundary}`, 'i');
+}
+
+function isEnglishDoc(relFile, text) {
+  if (relFile.startsWith('docs/en/') || relFile.endsWith('.en.md')) return true;
+  if (relFile !== 'README.md') return false;
+  let fence = null;
+  for (const line of text.split(/\r?\n/)) {
+    const state = updateFence(line, fence);
+    fence = state.nextFence;
+    if (state.inFence || state.toggled) continue;
+    const withoutSwitcher = line.replace(/<a\b[^>]*href=["']README\.zh-CN\.md["'][^>]*>.*?<\/a>/gi, '');
+    const prose = stripNonProseUnquoted(withoutSwitcher).replace(/<[^>]+>/g, '');
+    if (CN_CHAR_RE.test(prose)) return false;
+  }
+  return true;
+}
+
 async function loadCopyGlossary(absRoot) {
   const glossaryPath = path.join(absRoot, GLOSSARY_REL_PATH);
   if (!(await isRegularFile(glossaryPath))) return null;
@@ -151,7 +174,23 @@ async function loadCopyGlossary(absRoot) {
   const forbidden = Array.isArray(raw?.forbidden)
     ? raw.forbidden.filter(word => typeof word === 'string' && word)
     : [];
-  return {preferred, forbidden};
+  const enPreferred = [];
+  if (raw?.en?.preferred && typeof raw.en.preferred === 'object') {
+    for (const [pref, badList] of Object.entries(raw.en.preferred)) {
+      if (!Array.isArray(badList)) continue;
+      for (const bad of badList) {
+        if (typeof bad === 'string' && bad) {
+          enPreferred.push({bad, preferred: pref, regex: buildEnPhraseRegex(bad)});
+        }
+      }
+    }
+  }
+  const enForbidden = Array.isArray(raw?.en?.forbidden)
+    ? raw.en.forbidden
+      .filter(word => typeof word === 'string' && word)
+      .map(word => ({word, regex: buildEnPhraseRegex(word)}))
+    : [];
+  return {preferred, forbidden, enPreferred, enForbidden};
 }
 
 export async function checkDocs(root = DEFAULT_ROOT) {
@@ -188,8 +227,11 @@ export async function checkDocs(root = DEFAULT_ROOT) {
 
   for (const relFile of files) {
     const absFile = path.join(absRoot, relFile);
-    const lines = fileTexts.get(relFile).split(/\r?\n/);
+    const fullText = fileTexts.get(relFile);
+    const lines = fullText.split(/\r?\n/);
+    const enDoc = isEnglishDoc(relFile, fullText);
     const isGlossary = relFile === 'docs/术语.md';
+    const isEnGlossary = relFile === 'docs/en/glossary.md';
     let inGlossaryTable = false;
     let fence = null;
 
@@ -200,18 +242,24 @@ export async function checkDocs(root = DEFAULT_ROOT) {
       fence = state.nextFence;
       if (state.inFence || state.toggled) continue;
 
-      if (isGlossary) {
+      if (isGlossary || isEnGlossary) {
         const headingMatch = line.match(/^(#{1,6})\s+(.+?)\s*$/);
         if (headingMatch) {
           const title = headingMatch[2].replace(/\s+#+\s*$/, '').trim();
-          if (headingMatch[1].length <= 2) inGlossaryTable = title === '统一用语';
+          if (headingMatch[1].length <= 2) {
+            inGlossaryTable = isGlossary ? title === '统一用语' : title === 'Unified Terminology';
+          }
         }
       }
 
-      const termScanLine = (isGlossary && inGlossaryTable) ? stripGlossaryUnusedColumn(line) : line;
-      for (const term of BANNED_TERMS) {
-        if (termScanLine.includes(term)) {
-          errors.push({rule: 'banned-term', file: relFile, line: lineNo, detail: `禁用术语“${term}”`});
+      const termScanLine = ((isGlossary || isEnGlossary) && inGlossaryTable)
+        ? stripGlossaryUnusedColumn(line)
+        : line;
+      if (!enDoc) {
+        for (const term of BANNED_TERMS) {
+          if (termScanLine.includes(term)) {
+            errors.push({rule: 'banned-term', file: relFile, line: lineNo, detail: `禁用术语“${term}”`});
+          }
         }
       }
       for (const check of PRIVACY_CHECKS) {
@@ -229,74 +277,118 @@ export async function checkDocs(root = DEFAULT_ROOT) {
         const fullProseUnquoted = stripNonProseUnquoted(line);
         const isBlockquote = line.trim().startsWith('>');
 
-        for (const entry of glossary.preferred) {
-          if (proseUnquoted.includes(entry.bad)) {
-            errors.push({
-              rule: 'glossary-preferred',
-              file: relFile,
-              line: lineNo,
-              detail: `废弃词「${entry.bad}」，请统一为「${entry.preferred}」`,
-            });
+        if (enDoc) {
+          for (const entry of glossary.enPreferred) {
+            if (entry.regex.test(proseUnquoted)) {
+              errors.push({
+                rule: 'glossary-preferred',
+                file: relFile,
+                line: lineNo,
+                detail: `Deprecated term "${entry.bad}"; use "${entry.preferred}"`,
+              });
+            }
           }
-        }
-        if (CN_CHAR_RE.test(proseUnquoted) && LOWERCASE_AGENT_RE.test(proseUnquoted)) {
-          errors.push({
-            rule: 'glossary-preferred',
-            file: relFile,
-            line: lineNo,
-            detail: '正文中的「agent」请统一为「Agent」',
-          });
-        }
-        for (const word of glossary.forbidden) {
-          if (proseUnquoted.includes(word)) {
-            errors.push({
-              rule: 'glossary-forbidden',
-              file: relFile,
-              line: lineNo,
-              detail: `禁用词「${word}」`,
-            });
+          for (const entry of glossary.enForbidden) {
+            if (entry.regex.test(proseUnquoted)) {
+              errors.push({
+                rule: 'glossary-forbidden',
+                file: relFile,
+                line: lineNo,
+                detail: `Forbidden term "${entry.word}"`,
+              });
+            }
           }
-        }
-
-        const headingMatch = line.match(/^#{1,6}\s+(.+?)\s*$/);
-        if (headingMatch) {
-          const headingText = stripUrlsAndLinkTargets(headingMatch[1]).replace(INLINE_CODE_RE, '').trim();
-          if (headingText.endsWith('。')) {
+          const headingMatch = line.match(/^#{1,6}\s+(.+?)\s*$/);
+          if (headingMatch) {
+            const headingText = stripUrlsAndLinkTargets(headingMatch[1]).replace(INLINE_CODE_RE, '').trim();
+            if (headingText.endsWith('.') || headingText.endsWith('!')) {
+              errors.push({
+                rule: 'format-punctuation',
+                file: relFile,
+                line: lineNo,
+                detail: `Heading must not end with "." or "!": "${headingText}"`,
+              });
+            }
+          }
+          const enBangLine = fullProseUnquoted.replace(/<!--[^>]*-->/g, '').replace(/!(?=\[)/g, '');
+          if (!isBlockquote && enBangLine.includes('!')) {
             errors.push({
               rule: 'format-punctuation',
               file: relFile,
               line: lineNo,
-              detail: `标题末尾不加句号：「${headingText}」`,
+              detail: 'Exclamation mark "!" is not allowed in prose',
             });
           }
-        }
-        if (!isBlockquote && fullProseUnquoted.includes('！')) {
-          errors.push({
-            rule: 'format-punctuation',
-            file: relFile,
-            line: lineNo,
-            detail: '正文禁用感叹号「！」',
-          });
-        }
-        if (NESTED_COLON_RE.test(fullProseUnquoted)) {
-          errors.push({
-            rule: 'format-punctuation',
-            file: relFile,
-            line: lineNo,
-            detail: '禁止冒号套冒号',
-          });
-        }
-        const enumMatch =
-          DIGIT_ENUM_COMMA_RE.exec(fullProseUnquoted)
-          ?? ASCII_ENUM_COMMA_RE.exec(fullProseUnquoted)
-          ?? CODE_ASCII_ENUM_COMMA_RE.exec(proseWithCode);
-        if (enumMatch) {
-          errors.push({
-            rule: 'format-punctuation',
-            file: relFile,
-            line: lineNo,
-            detail: `并列数字或外文应使用逗号而非顿号：「${enumMatch[0]}」`,
-          });
+        } else {
+          for (const entry of glossary.preferred) {
+            if (proseUnquoted.includes(entry.bad)) {
+              errors.push({
+                rule: 'glossary-preferred',
+                file: relFile,
+                line: lineNo,
+                detail: `废弃词「${entry.bad}」，请统一为「${entry.preferred}」`,
+              });
+            }
+          }
+          if (CN_CHAR_RE.test(proseUnquoted) && LOWERCASE_AGENT_RE.test(proseUnquoted)) {
+            errors.push({
+              rule: 'glossary-preferred',
+              file: relFile,
+              line: lineNo,
+              detail: '正文中的「agent」请统一为「Agent」',
+            });
+          }
+          for (const word of glossary.forbidden) {
+            if (proseUnquoted.includes(word)) {
+              errors.push({
+                rule: 'glossary-forbidden',
+                file: relFile,
+                line: lineNo,
+                detail: `禁用词「${word}」`,
+              });
+            }
+          }
+
+          const headingMatch = line.match(/^#{1,6}\s+(.+?)\s*$/);
+          if (headingMatch) {
+            const headingText = stripUrlsAndLinkTargets(headingMatch[1]).replace(INLINE_CODE_RE, '').trim();
+            if (headingText.endsWith('。')) {
+              errors.push({
+                rule: 'format-punctuation',
+                file: relFile,
+                line: lineNo,
+                detail: `标题末尾不加句号：「${headingText}」`,
+              });
+            }
+          }
+          if (!isBlockquote && fullProseUnquoted.includes('！')) {
+            errors.push({
+              rule: 'format-punctuation',
+              file: relFile,
+              line: lineNo,
+              detail: '正文禁用感叹号「！」',
+            });
+          }
+          if (NESTED_COLON_RE.test(fullProseUnquoted)) {
+            errors.push({
+              rule: 'format-punctuation',
+              file: relFile,
+              line: lineNo,
+              detail: '禁止冒号套冒号',
+            });
+          }
+          const enumMatch =
+            DIGIT_ENUM_COMMA_RE.exec(fullProseUnquoted)
+            ?? ASCII_ENUM_COMMA_RE.exec(fullProseUnquoted)
+            ?? CODE_ASCII_ENUM_COMMA_RE.exec(proseWithCode);
+          if (enumMatch) {
+            errors.push({
+              rule: 'format-punctuation',
+              file: relFile,
+              line: lineNo,
+              detail: `并列数字或外文应使用逗号而非顿号：「${enumMatch[0]}」`,
+            });
+          }
         }
       }
 

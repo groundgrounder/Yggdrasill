@@ -30,7 +30,7 @@ async function runCli(args, cwd = project) {
 test('docs-1：当前仓库全量文档门禁通过且统计规模符合预期', async () => {
   const result = await checkDocs(project);
   assert.deepEqual(result.errors, []);
-  assert.equal(result.files.length, 29, `应扫描 29 份文档，实际 ${result.files.length}`);
+  assert.equal(result.files.length, 36, `应扫描 36 份文档，实际 ${result.files.length}`);
   assert.ok(result.linkCount > 90, `相对链接数应大于 90，实际 ${result.linkCount}`);
   assert.ok(result.anchorCount > 25, `锚点数应大于 25，实际 ${result.anchorCount}`);
 
@@ -255,4 +255,75 @@ test('docs-8：HTML <img> src 与 <source> srcset 缺失相对静态资源被检
   const cli = await runCli([root]);
   assert.equal(cli.code, 1);
   assert.match(cli.stderr, /broken-asset/);
+});
+
+test('docs-9：英文文档启用 copy-glossary.json en 词表、标题句号/感叹号拦截与 docs/en/glossary.md 首列豁免', async t => {
+  const root = await createTempDocsRepo(t, {
+    'client/lib/l10n/copy-glossary.json': JSON.stringify({
+      preferred: {
+        写作: ['小说'],
+      },
+      forbidden: ['零污染'],
+      en: {
+        slogan: 'Create stories, create worlds.',
+        preferred: {
+          Worldbook: ['world book'],
+          Workbench: ['IDE'],
+          'Writing Rules': ['text norms'],
+        },
+        forbidden: ['seamless', 'revolutionary'],
+      },
+    }),
+    'README.md': [
+      '<p align="right"><sub><a href="README.zh-CN.md">简体中文</a></sub></p>',
+      '',
+      '# Yggdrasill',
+      '',
+      'A seamless desktop IDE for managing a world book.',
+      '',
+    ].join('\n'),
+    'README.zh-CN.md': '# 首页\n\n这里是中文说明，不触发英文规则。\n',
+    'docs/en/guide.md': [
+      '# Bad heading.',
+      '',
+      'Another bad heading!',
+      '',
+      'Avoid text norms and revolutionary claims here!',
+      'Safe: `world book`, `IDE`, "seamless", and an idea inside a guide.',
+      '> Quoted exclamation! stays allowed.',
+      '![Diagram](../assets/ok.png)',
+      '',
+      '```text',
+      'seamless IDE world book!',
+      '```',
+      '',
+    ].join('\n'),
+    'docs/assets/ok.png': 'png',
+    'docs/en/glossary.md': [
+      '# Glossary',
+      '',
+      '## Unified Terminology',
+      '',
+      '| Avoid / Do Not Use | Preferred Term |',
+      '|---|---|',
+      '| world book, IDE | Worldbook, Workbench |',
+      '| old phrase | still uses seamless here |',
+      '',
+    ].join('\n'),
+  });
+  const result = await checkDocs(root);
+  assert.deepEqual(
+    result.errors.map(item => [item.rule, item.file, item.line]),
+    [
+      ['glossary-preferred', 'README.md', 5],
+      ['glossary-preferred', 'README.md', 5],
+      ['glossary-forbidden', 'README.md', 5],
+      ['glossary-forbidden', 'docs/en/glossary.md', 8],
+      ['format-punctuation', 'docs/en/guide.md', 1],
+      ['format-punctuation', 'docs/en/guide.md', 3],
+      ['glossary-preferred', 'docs/en/guide.md', 5],
+      ['glossary-forbidden', 'docs/en/guide.md', 5],
+      ['format-punctuation', 'docs/en/guide.md', 5],
+    ],
+  );
 });

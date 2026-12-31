@@ -788,7 +788,7 @@ async function walkMarkdown(absRoot, relDir) {
       const nextRel = toPosix(path.join(currentRel, entry.name));
       const nextAbs = path.join(currentAbs, entry.name);
       if (entry.isDirectory()) {
-        if (nextRel === 'docs/归档') continue;
+        if (nextRel === 'docs/归档' || nextRel === 'docs/en') continue;
         await visit(nextAbs, nextRel);
       } else if (entry.isFile() && entry.name.endsWith('.md')) {
         out.push(nextRel);

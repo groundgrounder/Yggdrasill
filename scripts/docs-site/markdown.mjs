@@ -265,6 +265,15 @@ export function renderMarkdownDoc(docId, source, ctx) {
       resolvedLinks.push({raw: cleaned, from: docId, to: href, anchor: '', kind: 'external'});
       return {kind: 'external', href};
     }
+    // README.zh-CN.md and docs/en/** remain outside the docs site until Wave 4; route to GitHub blob URLs.
+    if (targetPath === 'README.zh-CN.md' || targetPath.startsWith('docs/en/')) {
+      const repoUrl = ctx.repoUrl || DEFAULT_REPO_URL;
+      const href = decodedAnchor
+        ? `${repoUrl}/blob/main/${targetPath}#${decodedAnchor}`
+        : `${repoUrl}/blob/main/${targetPath}`;
+      resolvedLinks.push({raw: cleaned, from: docId, to: href, anchor: '', kind: 'external'});
+      return {kind: 'external', href};
+    }
     if (ctx.assetMap.has(targetPath)) {
       const built = ctx.assetMap.get(targetPath);
       assetRefs.push({repoPath: targetPath, builtPath: built});
