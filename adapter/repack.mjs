@@ -7,8 +7,11 @@ import {validateManifest} from './records.mjs';
 import {validateThemeEntry} from './themes.mjs';
 
 const root = '/项目/世界书';
+const enRoot = '/项目/worldbook';
+const isWorldbookRoot = value => value === root || value === enRoot;
 const settingsPath = '/项目/yggdrasill.yaml';
 const authorDirectory = ['/', '作者', '资料', '/'].join('');
+const enAuthorDirectory = ['/', 'author', '/'].join('');
 const encoder = new TextEncoder();
 const cardV2TopFields = ['spec', 'spec_version', 'name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'data'];
 const textFields = new Map([
@@ -19,25 +22,26 @@ const overrideFields = [...textFields.keys(), '默认方案', '玩家'];
 const failure = (code, message, errors = [], dryRunErrors = []) => ({ok: false, code, message, errors, dryRunErrors});
 const reject = (code, message) => { throw Object.assign(new Error(message), {code}); };
 
-function fileEntries(files) {
+function fileEntries(files, wbRoot = root) {
   if (!isMap(files)) reject('repack.文件', '世界书文件须为路径到文本的映射');
   const entries = pairs(files).sort(([left], [right]) => codepointCompare(left, right)).map(([path, text]) => {
-    const allowed = path === settingsPath || path.startsWith(`${root}/`);
-    if (!allowed || path.includes(authorDirectory) || /[\\\0]/u.test(path)
+    const allowed = path === settingsPath || path.startsWith(`${wbRoot}/`);
+    if (!allowed || path.includes(authorDirectory) || path.includes(enAuthorDirectory) || /[\\\0]/u.test(path)
       || path.slice(1).split('/').some(part => ['', '.', '..'].includes(part)))
       reject('repack.路径', '世界书文件表含越界路径、作者资料或非规范路径');
     if (typeof text !== 'string') reject('repack.文件', `文件须为 UTF-8 文本：${path}`);
     const bytes = encoder.encode(text);
     return {路径: path, 长度: bytes.byteLength, SHA256: sha256Hex(bytes)};
   });
-  if (!entries.some(entry => entry.路径.startsWith(`${root}/`)))
+  if (!entries.some(entry => entry.路径.startsWith(`${wbRoot}/`)))
     reject('repack.文件', '文件表须包含世界书文件');
   return entries;
 }
 
 export function assertBundleWorldbookHash(bundle) {
   validateManifest(bundle.manifest, bundle.files);
-  if (digestWorldbookEntries(fileEntries(bundle.files)) !== bundle.manifest.世界书哈希)
+  const wbRoot = isWorldbookRoot(bundle.root) ? bundle.root : root;
+  if (digestWorldbookEntries(fileEntries(bundle.files, wbRoot)) !== bundle.manifest.世界书哈希)
     reject('repack.卡', '原卡的世界书哈希校验失败');
 }
 
@@ -70,7 +74,10 @@ function updateOverrides(card, bundle, overrides) {
   if (has(overrides, '卡版本')) bundle.manifest.卡版本 = overrides.卡版本;
   if (has(overrides, '默认方案')) {
     bundle.opening.方案 = overrides.默认方案;
-    const planFile = `${root}/历史/开局方案/${overrides.默认方案}.yaml`;
+    const wbRoot = isWorldbookRoot(bundle.root) ? bundle.root : root;
+    const planFile = wbRoot === enRoot
+      ? `${wbRoot}/history/opening-plans/${overrides.默认方案}.yaml`
+      : `${wbRoot}/历史/开局方案/${overrides.默认方案}.yaml`;
     if (!has(bundle.files, planFile)) reject('repack.卡面', '默认方案不存在');
     const plan = parseYaml(bundle.files[planFile]);
     for (const key of ['世界线', '开局时间', '角色组', '历史选择']) {
@@ -109,8 +116,9 @@ export async function repackCardInMemory({
     const nextCard = sanitizeCardV2(card);
     const script = locateYggScript(nextCard);
     const {start, end, value: prevBundle} = locateBundleLiteralSpan(script.content);
-    if (prevBundle.root !== root || !isMap(prevBundle.files) || !isMap(prevBundle.opening))
+    if (!isWorldbookRoot(prevBundle.root) || !isMap(prevBundle.files) || !isMap(prevBundle.opening))
       reject('repack.卡', '角色卡缺少有效的世界书或默认开局');
+    const wbRoot = prevBundle.root;
     assertBundleWorldbookHash(prevBundle);
     if (has(prevBundle, 'themes')) {
       if (!Array.isArray(prevBundle.themes)) reject('repack.卡', '外观主题须为列表');
@@ -119,7 +127,7 @@ export async function repackCardInMemory({
     }
     if (!isMap(planOpenings) || (opening !== undefined && !isMap(opening)))
       reject('repack.卡面', '方案开场和默认开局须为映射');
-    const overrides = structuredClone(faceOverrides), entries = fileEntries(files);
+    const overrides = structuredClone(faceOverrides), entries = fileEntries(files, wbRoot);
     const nextBundle = {
       ...prevBundle,
       files: {...files},
@@ -136,7 +144,7 @@ export async function repackCardInMemory({
     updateOverrides(nextCard, nextBundle, overrides);
 
     const {ok, errors, dryRunErrors, summary} = await validateCanonizedWorldbook({
-      files: nextBundle.files, root, planOpenings: nextBundle.planOpenings, openingSpec: nextBundle.opening,
+      files: nextBundle.files, root: wbRoot, planOpenings: nextBundle.planOpenings, openingSpec: nextBundle.opening,
       defaults: {
         开场命令: nextBundle.openingCommands ?? [],
         开场白: nextBundle.openingGreeting,
@@ -150,7 +158,7 @@ export async function repackCardInMemory({
     const serialized = staticJSON(nextBundle);
     script.content = script.content.slice(0, start) + serialized + script.content.slice(end);
     const cardJsonText = JSON.stringify(nextCard, null, 2) + '\n';
-    if (cardJsonText.includes(authorDirectory)) reject('repack.路径', '角色卡含作者资料路径');
+    if (cardJsonText.includes(authorDirectory) || cardJsonText.includes(enAuthorDirectory)) reject('repack.路径', '角色卡含作者资料路径');
     const {value: readback} = locateBundleLiteralSpan(script.content);
     if (readback.manifest.世界书哈希 !== nextBundle.manifest.世界书哈希
       || readback.manifest.程序指纹 !== prevBundle.manifest.程序指纹)

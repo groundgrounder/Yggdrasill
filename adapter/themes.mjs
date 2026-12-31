@@ -1,4 +1,5 @@
 // 声明式多套前端主题引擎、安全校验与无损正文美化。浏览器与 Node 同构、零第三方依赖。
+import {normalizeThemeConfig} from '../core/schema-i18n.mjs';
 
 export const MAX_THEME_CSS_BYTES = 64 * 1024;
 export const BUILTIN_THEME_IDS = Object.freeze(['modern', 'classic', 'fantasy', 'cyber']);
@@ -466,7 +467,13 @@ function pickField(raw, keys) {
 export function validateThemeEntry(raw, {existingIds = new Set()} = {}) {
   if (!isPlainObject(raw)) throw new Error('主题配置须为对象映射');
 
-  const id = pickField(raw, ['id', 'ID']);
+  const norm = normalizeThemeConfig(raw);
+  if (norm.issues.length) {
+    throw new Error(norm.issues.map(item => `${item.规则}：${item.说明}`).join('；'));
+  }
+  const normalized = norm.value;
+
+  const id = pickField(normalized, ['id', 'ID']);
   if (typeof id !== 'string' || !id.trim()) throw new Error('主题缺少非空 id');
   const trimmedId = id.trim();
   if (!THEME_ID_PATTERN.test(trimmedId)) {
@@ -482,28 +489,28 @@ export function validateThemeEntry(raw, {existingIds = new Set()} = {}) {
     throw new Error(`主题 id 重复：${trimmedId}`);
   }
 
-  const name = pickField(raw, ['name', '名称']);
+  const name = pickField(normalized, ['name', '名称']);
   if (typeof name !== 'string' || !name.trim()) throw new Error(`主题“${trimmedId}”缺少非空名称`);
 
-  const descriptionRaw = pickField(raw, ['description', '说明', '简介']);
+  const descriptionRaw = pickField(normalized, ['description', '说明', '简介']);
   if (descriptionRaw !== undefined && typeof descriptionRaw !== 'string') {
     throw new Error(`主题“${trimmedId}”的说明须为文本`);
   }
   const description = (descriptionRaw ?? '').trim();
 
-  const defaultRaw = pickField(raw, ['default', '默认']);
+  const defaultRaw = pickField(normalized, ['default', '默认']);
   if (defaultRaw !== undefined && typeof defaultRaw !== 'boolean') {
     throw new Error(`主题“${trimmedId}”的 default/默认 须为布尔值`);
   }
   const isDefault = defaultRaw === true;
 
-  const baseRaw = pickField(raw, ['base', '基座', '继承']);
+  const baseRaw = pickField(normalized, ['base', '基座', '继承']);
   const base = baseRaw === undefined ? 'modern' : String(baseRaw).trim();
   if (!BUILTIN_MAP.has(base)) {
     throw new Error(`主题“${trimmedId}”的基座主题不存在（允许 ${BUILTIN_THEME_IDS.join(' / ')}）：${base}`);
   }
 
-  const tokensRaw = pickField(raw, ['tokens', '令牌']);
+  const tokensRaw = pickField(normalized, ['tokens', '令牌']);
   const tokens = {};
   if (tokensRaw !== undefined) {
     if (!isPlainObject(tokensRaw)) throw new Error(`主题“${trimmedId}”的令牌须为键值映射`);
@@ -522,7 +529,7 @@ export function validateThemeEntry(raw, {existingIds = new Set()} = {}) {
     }
   }
 
-  const layoutRaw = pickField(raw, ['layout', '布局']);
+  const layoutRaw = pickField(normalized, ['layout', '布局']);
   const layout = {};
   if (layoutRaw !== undefined) {
     if (!isPlainObject(layoutRaw)) throw new Error(`主题“${trimmedId}”的布局须为映射`);
@@ -544,7 +551,7 @@ export function validateThemeEntry(raw, {existingIds = new Set()} = {}) {
     }
   }
 
-  const cssRaw = pickField(raw, ['css', '样式']);
+  const cssRaw = pickField(normalized, ['css', '样式']);
   let css = '';
   if (cssRaw !== undefined) {
     if (typeof cssRaw !== 'string') throw new Error(`主题“${trimmedId}”的样式须为文本`);

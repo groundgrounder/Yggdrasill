@@ -10,6 +10,7 @@ import {loadRouter} from '../core/router.mjs';
 import {seal} from '../core/protocol.mjs';
 import {compileWorldbook} from '../core/catalog.mjs';
 import {applyCommands} from '../core/commands.mjs';
+import {detectProjectSlotConflicts, normalizeCard, normalizeThemeConfig} from '../core/schema-i18n.mjs';
 import {codepointCompare, isMap} from '../core/utils.mjs';
 import {adaptOpeningCommands} from './opening.mjs';
 import {assertProgramMatches, collectProgram, collectWorldbook, createManifest, PROGRAM_TEMPLATES, RUNTIME_ROOT} from './manifest.mjs';
@@ -92,8 +93,15 @@ async function loadThemeDir(dir, realThemeRoot, existingIds) {
     const stat = await fs.lstat(full);
     if (stat.isSymbolicLink()) throw new PackError(`外观目录不跟随符号链接：${full}`);
   }
-  const yamlPath = path.join(dir, '主题.yaml');
-  const yamlStat = await lstatOrNull(yamlPath);
+  const enYamlPath = path.join(dir, 'theme.yaml');
+  const zhYamlPath = path.join(dir, '主题.yaml');
+  const enYamlStat = await lstatOrNull(enYamlPath);
+  const zhYamlStat = await lstatOrNull(zhYamlPath);
+  if (enYamlStat && zhYamlStat) {
+    throw new PackError(`目录.双语冲突：同一外观目录内同时存在 theme.yaml 与 主题.yaml：${dir}`);
+  }
+  const yamlPath = enYamlStat ? enYamlPath : zhYamlPath;
+  const yamlStat = enYamlStat ?? zhYamlStat;
   if (!yamlStat) return null;
   if (yamlStat.isSymbolicLink() || !yamlStat.isFile()) {
     throw new PackError(`主题配置须为普通文件且不得是符号链接：${yamlPath}`);
@@ -106,10 +114,15 @@ async function loadThemeDir(dir, realThemeRoot, existingIds) {
     throw new PackError(`解析主题配置失败 ${yamlPath}：${error.message}`);
   }
   if (!isMap(raw)) throw new PackError(`主题配置须为 YAML 映射：${yamlPath}`);
+  const normTheme = normalizeThemeConfig(raw, yamlPath);
+  if (normTheme.issues.length) {
+    throw new PackError(`外观主题配置冲突（${yamlPath}）：${normTheme.issues.map(item => item.说明).join('；')}`);
+  }
+  const normalizedRaw = normTheme.value;
 
-  const cssFileName = typeof raw.样式文件 === 'string' && raw.样式文件.trim()
-    ? raw.样式文件.trim()
-    : (typeof raw.cssFile === 'string' && raw.cssFile.trim() ? raw.cssFile.trim() : null);
+  const cssFileName = typeof normalizedRaw.样式文件 === 'string' && normalizedRaw.样式文件.trim()
+    ? normalizedRaw.样式文件.trim()
+    : null;
 
   let fileCss = '';
   if (cssFileName) {
@@ -124,7 +137,7 @@ async function loadThemeDir(dir, realThemeRoot, existingIds) {
     await ensureContained(realThemeRoot, cssPath, '主题样式文件');
     fileCss = await readUtf8Checked(cssPath, '主题样式文件');
   } else {
-    for (const candidate of ['样式.css', 'theme.css']) {
+    for (const candidate of ['theme.css', '样式.css']) {
       const cssPath = path.join(dir, candidate);
       const cssStat = await lstatOrNull(cssPath);
       if (!cssStat) continue;
@@ -137,7 +150,7 @@ async function loadThemeDir(dir, realThemeRoot, existingIds) {
     }
   }
 
-  const inlineCss = typeof raw.css === 'string' ? raw.css : (typeof raw.样式 === 'string' ? raw.样式 : '');
+  const inlineCss = typeof normalizedRaw.样式 === 'string' ? normalizedRaw.样式 : '';
   const mergedCss = [fileCss, inlineCss].filter(Boolean).join('\n');
   const payload = {...raw};
   if (mergedCss) {
@@ -154,8 +167,15 @@ async function loadThemeDir(dir, realThemeRoot, existingIds) {
 
 async function collectThemes(projectDir) {
   const realProject = await fs.realpath(projectDir);
-  const themesRoot = path.join(realProject, '外观');
-  const rootStat = await lstatOrNull(themesRoot);
+  const enThemesRoot = path.join(realProject, 'appearance');
+  const zhThemesRoot = path.join(realProject, '外观');
+  const enStat = await lstatOrNull(enThemesRoot);
+  const zhStat = await lstatOrNull(zhThemesRoot);
+  if (enStat && zhStat) {
+    throw new PackError('目录.双语冲突：同一项目根内同时存在 appearance/ 与 外观/');
+  }
+  const themesRoot = enStat ? enThemesRoot : zhThemesRoot;
+  const rootStat = enStat ?? zhStat;
   if (!rootStat) return [];
   if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
     throw new PackError(`外观目录须为普通目录且不得是符号链接：${themesRoot}`);
@@ -205,14 +225,28 @@ export async function packCard({
   if (!projectDir) throw new PackError('缺少项目目录');
   if (!faceFile) throw new PackError('缺少卡面文件');
 
+  const projectChildren = (await fs.readdir(projectDir)).filter(name => !name.startsWith('.'));
+  const topConflicts = detectProjectSlotConflicts(projectChildren);
+  if (topConflicts.length > 0) {
+    throw new PackError(`目录.双语冲突：同一项目根内同时存在中英同义路径：${topConflicts.map(c => `${c.en} / ${c.zh}`).join('、')}`);
+  }
+  const hasEnWb = projectChildren.includes('worldbook');
+  const wbDirName = hasEnWb ? 'worldbook' : '世界书';
+  const wbPath = path.join(projectDir, wbDirName);
+
   let faceRaw;
   try { faceRaw = await fs.readFile(faceFile, 'utf8'); }
   catch (error) { throw new PackError(`无法读取卡面文件 ${faceFile}：${error.message}`); }
 
-  const face = parseYaml(faceRaw);
-  if (!isMap(face)) throw new PackError('卡面须为 YAML 映射');
+  const rawFace = parseYaml(faceRaw);
+  if (!isMap(rawFace)) throw new PackError('卡面须为 YAML 映射');
+  const normFace = normalizeCard(rawFace, faceFile);
+  if (normFace.issues.length) {
+    throw new PackError(`卡面配置冲突：${normFace.issues.map(item => item.说明).join('；')}`);
+  }
+  const face = normFace.value;
   const required = ['卡ID', '卡版本', '名称', '描述', '开场白'];
-  const optional = ['开局', '开场命令', '可选在场', '必需角色组', '按方案'];
+  const optional = ['开局', '开场命令', '可选在场', '必需角色组', '玩家', '按方案'];
   for (const key of required) nonEmptyText(face[key], key);
   for (const key of Object.keys(face)) {
     if (![...required, ...optional].includes(key)) throw new PackError(`卡面含未授权字段：${key}`);
@@ -249,7 +283,7 @@ export async function packCard({
 
   // 先由清单收集器拒绝符号链接、非法 UTF-8、宿主绝对路径与重叠路径，再进入内容检查。
   const worldbook = await collectWorldbook(projectDir);
-  const check = await checkWorldbook(path.join(projectDir, '世界书'));
+  const check = await checkWorldbook(wbPath);
   if (check.errors.length) {
     for (const item of check.errors) stderr.write(`${item.规则} ${item.文件}：${item.说明}\n`);
     throw new PackError(`世界书检查存在 ${check.errors.length} 处错误`, {alreadyPrinted: true});
@@ -273,8 +307,8 @@ export async function packCard({
   };
   const permissionIds = {脚本ID: idOf('script'), 正则ID: idOf('regex')};
 
-  const {protocol} = await loadRouter(path.join(projectDir, '世界书'), {fs, path});
-  const {catalog} = await compileWorldbook(path.join(projectDir, '世界书'), {fs, path});
+  const {protocol} = await loadRouter(wbPath, {fs, path});
+  const {catalog} = await compileWorldbook(wbPath, {fs, path});
   const groupIds = new Set(catalog.groups.map(group => group.id));
   const planIds = new Set(catalog.openingPlans.map(plan => plan.id));
   const checkGroups = (value, label) => {
@@ -304,7 +338,7 @@ export async function packCard({
   const themes = await collectThemes(projectDir);
 
   const bundle = {
-    root: `${RUNTIME_ROOT}/世界书`,
+    root: `${RUNTIME_ROOT}/${wbDirName}`,
     files,
     templates,
     themes,
@@ -461,7 +495,11 @@ export async function packCard({
   if (embeddedRegex.disabled === true || !Array.isArray(embeddedRegex.placement) || !embeddedRegex.placement.includes(2)
     || embeddedRegex.findRegex !== hideCommands.findRegex)
     throw new PackError('构建失败：卡内局部正则的 ID、启用状态或 placement 与构建清单不一致');
-  if (cardText.includes('/作者资料/') || Object.keys(files).some(file => file.startsWith('/项目/作者资料/')))
+  const zhAuthorMarker = ['/', '作者', '资料', '/'].join('');
+  const enAuthorMarker = ['/', 'author', '/'].join('');
+  const bundledFilesJson = JSON.stringify(files);
+  if (cardText.includes(zhAuthorMarker) || bundledFilesJson.includes(enAuthorMarker)
+    || Object.keys(files).some(file => file.startsWith(`/项目${zhAuthorMarker}`) || file.startsWith(`/项目${enAuthorMarker}`)))
     throw new PackError('构建失败：作者资料进入正式卡');
 
   stdout.write(`${worldbook.length} 个世界书文件，${program.length} 个程序文件，脚本 ${(script.length / 1024).toFixed(0)}K 字符\n`);

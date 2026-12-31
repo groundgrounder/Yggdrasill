@@ -94,17 +94,23 @@ async function walkWorldbook(directory, relative, realRoot, entries) {
   }
 }
 
-// 返回按规范化虚拟路径排序的世界书条目。作者资料不在根参数内，因此不会被收集。
+// 返回按规范化虚拟路径排序的世界书条目。作者资料（author/ 与 作者资料/）不在根参数内，因此不会被收集。
 export async function collectWorldbook(project) {
   const projectRoot = await fs.realpath(project);
   const projectStat = await fs.stat(projectRoot);
   if (!projectStat.isDirectory()) fail(`项目根不是目录：${project}`);
-  const worldbook = path.join(projectRoot, '世界书');
-  const worldbookStat = await lstatOrNull(worldbook);
+  const enWorldbook = path.join(projectRoot, 'worldbook');
+  const zhWorldbook = path.join(projectRoot, '世界书');
+  const enStat = await lstatOrNull(enWorldbook);
+  const zhStat = await lstatOrNull(zhWorldbook);
+  if (enStat && zhStat) fail('目录.双语冲突：同一项目根内同时存在 worldbook/ 与 世界书/');
+  const wbName = enStat ? 'worldbook' : '世界书';
+  const worldbook = enStat ? enWorldbook : zhWorldbook;
+  const worldbookStat = enStat ?? zhStat;
   if (!worldbookStat?.isDirectory() || worldbookStat.isSymbolicLink()) fail(`世界书缺失、不是目录或是符号链接：${worldbook}`);
   const realWorldbook = await contain(projectRoot, worldbook, '世界书目录');
   const entries = [];
-  await walkWorldbook(realWorldbook, '世界书', projectRoot, entries);
+  await walkWorldbook(realWorldbook, wbName, projectRoot, entries);
 
   const config = path.join(projectRoot, 'yggdrasill.yaml');
   const configStat = await lstatOrNull(config);

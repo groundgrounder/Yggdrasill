@@ -3,6 +3,7 @@
 import defaultFs from 'node:fs/promises';
 import defaultPath from 'node:path';
 import zlib from 'node:zlib';
+import {denormalizeCardToEnglish, denormalizeThemeToEnglish} from '../core/schema-i18n.mjs';
 import {codepointCompare, isMap} from '../core/utils.mjs';
 import {stringifyYaml} from '../core/yaml.mjs';
 import {digestEntries, normalizeVirtualPath, RUNTIME_ROOT, sha256} from './manifest.mjs';
@@ -22,6 +23,8 @@ function normalizeUnpackHint(error) {
 const MAX_PNG_TEXT_BYTES = 64 * 1024 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const WORLDBOOK_ROOT = `${RUNTIME_ROOT}/世界书`;
+const EN_WORLDBOOK_ROOT = `${RUNTIME_ROOT}/worldbook`;
+const isWorldbookRoot = value => value === WORLDBOOK_ROOT || value === EN_WORLDBOOK_ROOT;
 const WORLDBOOK_PREFIX = `${WORLDBOOK_ROOT}/`;
 const SETTINGS_VIRTUAL_PATH = `${RUNTIME_ROOT}/yggdrasill.yaml`;
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
@@ -312,9 +315,10 @@ function validateExtractedBundle(bundle) {
   if (dangerous) {
     throw new UnpackError('unpack.校验失败', `bundle 含危险原型键：${dangerous}`);
   }
-  if (bundle.root !== WORLDBOOK_ROOT) {
-    throw new UnpackError('unpack.校验失败', `bundle.root 须为 ${WORLDBOOK_ROOT}，实际为 ${String(bundle.root)}`);
+  if (!isWorldbookRoot(bundle.root)) {
+    throw new UnpackError('unpack.校验失败', `bundle.root 须为 ${WORLDBOOK_ROOT} 或 ${EN_WORLDBOOK_ROOT}，实际为 ${String(bundle.root)}`);
   }
+  const wbPrefix = `${bundle.root}/`;
   if (!isPlainObject(bundle.files)) {
     throw new UnpackError('unpack.校验失败', 'bundle.files 须为路径到文本的对象映射');
   }
@@ -351,7 +355,7 @@ function validateExtractedBundle(bundle) {
     if (normalized !== rawKey) {
       throw new UnpackError('unpack.校验失败', `bundle.files 含非规范路径：${rawKey}`);
     }
-    const isWorldbookFile = normalized.startsWith(WORLDBOOK_PREFIX) && normalized.length > WORLDBOOK_PREFIX.length;
+    const isWorldbookFile = normalized.startsWith(wbPrefix) && normalized.length > wbPrefix.length;
     const isSettingsFile = normalized === SETTINGS_VIRTUAL_PATH;
     if (!isWorldbookFile && !isSettingsFile) {
       throw new UnpackError('unpack.校验失败', `bundle.files 含越界或不允许的路径：${normalized}`);
@@ -612,11 +616,13 @@ export function buildFaceYaml(card, bundle) {
     }
   }
 
-  const text = stringifyYaml(face);
+  const isEn = bundle.root === EN_WORLDBOOK_ROOT;
+  const output = isEn ? denormalizeCardToEnglish(face) : face;
+  const text = stringifyYaml(output);
   return text.endsWith('\n') ? text : `${text}\n`;
 }
 
-function buildThemeYaml(theme) {
+function buildThemeYaml(theme, {locale = 'zh'} = {}) {
   const payload = {
     id: theme.id,
     name: theme.name,
@@ -638,7 +644,8 @@ function buildThemeYaml(theme) {
   if (isPlainObject(theme.layout) && Object.keys(theme.layout).length > 0) {
     payload.layout = {...theme.layout};
   }
-  const text = stringifyYaml(payload, {lineWidth: 0});
+  const finalPayload = locale === 'en' ? denormalizeThemeToEnglish(payload) : payload;
+  const text = stringifyYaml(finalPayload, {lineWidth: 0});
   return text.endsWith('\n') ? text : `${text}\n`;
 }
 
@@ -724,27 +731,36 @@ export async function unpackCard(cardPath, outDir, {force = false, fs = defaultF
   let worldbookFileCount = 0;
   let hasSettings = false;
 
+  const isEn = inspected.bundle.root === EN_WORLDBOOK_ROOT;
+  const wbDirName = isEn ? 'worldbook' : '世界书';
+  const wbVirtualPrefix = `${inspected.bundle.root}/`;
+  const appDirName = isEn ? 'appearance' : '外观';
+  const faceFileName = isEn ? 'card.yaml' : '卡面.yaml';
+  const coverFileName = isEn ? 'cover.png' : '封面.png';
+  const themeYamlName = isEn ? 'theme.yaml' : '主题.yaml';
+  const themeCssName = isEn ? 'theme.css' : '样式.css';
+
   const sortedVirtualPaths = Object.keys(inspected.bundle.files).sort(codepointCompare);
   for (const virtualPath of sortedVirtualPaths) {
     const content = inspected.bundle.files[virtualPath];
     if (virtualPath === SETTINGS_VIRTUAL_PATH) {
       hasSettings = true;
       writes.push({rel: 'yggdrasill.yaml', content});
-    } else if (virtualPath.startsWith(WORLDBOOK_PREFIX)) {
+    } else if (virtualPath.startsWith(wbVirtualPrefix)) {
       worldbookFileCount += 1;
-      const rel = `世界书/${virtualPath.slice(WORLDBOOK_PREFIX.length)}`;
+      const rel = `${wbDirName}/${virtualPath.slice(wbVirtualPrefix.length)}`;
       writes.push({rel, content});
     }
   }
 
-  writes.push({rel: '卡面.yaml', content: faceYaml});
+  writes.push({rel: faceFileName, content: faceYaml});
 
   const themes = Array.isArray(inspected.bundle.themes) ? inspected.bundle.themes : [];
   if (themes.length === 1) {
     const theme = themes[0];
-    writes.push({rel: '外观/主题.yaml', content: buildThemeYaml(theme)});
+    writes.push({rel: `${appDirName}/${themeYamlName}`, content: buildThemeYaml(theme, {locale: isEn ? 'en' : 'zh'})});
     if (typeof theme.css === 'string' && theme.css.length > 0) {
-      writes.push({rel: '外观/样式.css', content: theme.css});
+      writes.push({rel: `${appDirName}/${themeCssName}`, content: theme.css});
     }
   } else if (themes.length > 1) {
     const orderedThemes = [...themes].sort((a, b) => codepointCompare(a.id, b.id));
@@ -752,16 +768,16 @@ export async function unpackCard(cardPath, outDir, {force = false, fs = defaultF
       if (!THEME_ID_PATTERN.test(theme.id)) {
         throw new UnpackError('unpack.校验失败', `外观主题 ID 非法：${theme.id}`);
       }
-      writes.push({rel: `外观/${theme.id}/主题.yaml`, content: buildThemeYaml(theme)});
+      writes.push({rel: `${appDirName}/${theme.id}/${themeYamlName}`, content: buildThemeYaml(theme, {locale: isEn ? 'en' : 'zh'})});
       if (typeof theme.css === 'string' && theme.css.length > 0) {
-        writes.push({rel: `外观/${theme.id}/样式.css`, content: theme.css});
+        writes.push({rel: `${appDirName}/${theme.id}/${themeCssName}`, content: theme.css});
       }
     }
   }
 
   const hasCover = Boolean(inspected.pngBuffer);
   if (hasCover) {
-    writes.push({rel: '封面.png', content: inspected.pngBuffer, binary: true});
+    writes.push({rel: coverFileName, content: inspected.pngBuffer, binary: true});
   }
 
   // 先检查全部受管目标，再在同卷隔离副本中完成写盘。
@@ -771,8 +787,8 @@ export async function unpackCard(cardPath, outDir, {force = false, fs = defaultF
       throw new UnpackError('unpack.失败', `输出路径已存在且不是普通目录：${resolvedOut}`);
     if (!force && (await fs.readdir(resolvedOut)).length)
       throw new UnpackError('unpack.已存在', `输出目录非空，未写入任何文件（如需覆盖还原文件请传 --force）：${resolvedOut}`);
-    for (const key of ['世界书', '外观']) await assertOutputSubdir(fs, path.join(resolvedOut, key));
-    for (const key of ['卡面.yaml', ...(hasSettings ? ['yggdrasill.yaml'] : []), ...(hasCover ? ['封面.png'] : [])])
+    for (const key of [wbDirName, appDirName]) await assertOutputSubdir(fs, path.join(resolvedOut, key));
+    for (const key of [faceFileName, ...(hasSettings ? ['yggdrasill.yaml'] : []), ...(hasCover ? [coverFileName] : [])])
       await assertNotSymlinkFile(fs, path.join(resolvedOut, key));
   }
 
@@ -786,7 +802,7 @@ export async function unpackCard(cardPath, outDir, {force = false, fs = defaultF
     await fs.mkdir(next);
     if (outStat) {
       for (const name of await fs.readdir(resolvedOut)) {
-        if (['世界书', '外观'].includes(name)) continue;
+        if ([wbDirName, appDirName].includes(name)) continue;
         await fs.cp(path.join(resolvedOut, name), path.join(next, name), {recursive: true, verbatimSymlinks: true, preserveTimestamps: true});
       }
     }
