@@ -1,0 +1,209 @@
+# Creative Guide
+
+This guide covers daily writing, interactive roleplay, creative guideline presets, and spatial maps in the Yggdrasill client and CLI. For installation see [Quickstart](quickstart.md). For layered Worldbook authoring see the [Author Guide (Chinese)](../作者指南.md). For exact field schemas see the [Writing Directory Reference (Chinese)](../参考/%E5%B0%8F%E8%AF%B4.md) and [Guidelines & Roleplay Reference (Chinese)](../参考/规范与扮演.md).
+
+## Project Layout
+
+A complete Yggdrasill project lives in a single root directory `<project>/` with sibling subdirectories divided by role. On disk, directory and YAML file names use Chinese literals directly parsed by the engine:
+
+```text
+<project>/
+├── 世界书/           # Worldbook: structured lore, profiles, event tree, openings, spatial schema
+├── 小说/             # Writing manuscripts, book config, branch storylines, and notes
+│   ├── 书目.yaml     # Optional metadata, custom ordering, and default guideline bindings
+│   ├── 正文/         # Initial Storyline (volume dirs, single-file chapters, or multi-scene dirs)
+│   ├── 番外/         # Branch storylines (one subdir per branch containing 支线.yaml)
+│   └── 笔记/         # Outlines and memos (excluded from book export)
+├── 规范/             # Project-level creative guideline preset pool and defaults
+│   ├── 配置.yaml     # Default Writing Rules and Style Preset bindings
+│   ├── 文本规范/     # Custom Writing Rules presets (.md)
+│   ├── 文风/         # Custom Style Preset files (.md)
+│   └── 旁白/         # Custom Narrator presets (.md)
+├── 作者资料/         # Author working notes, reading ledgers, default card export directory
+├── 来源资料/         # Optional read-only source chapters (excluded from pack, export, and checks)
+├── saves/            # CLI roleplay saves (client saves live in app data)
+├── 地图/             # Static-safe SVG or local bitmap base maps
+├── 外观/             # Optional SillyTavern export theme
+├── 卡面.yaml         # Optional SillyTavern Character Card manifest
+└── yggdrasill.yaml   # Optional routing and runtime parameter overrides
+```
+
+Boundary rules:
+
+- `ygg check` and `ygg pack` read only `世界书/` and `yggdrasill.yaml` (plus `卡面.yaml` and optional `外观/` when packing). They ignore `作者资料/`, `来源资料/`, `小说/`, `规范/`, and `saves/`, so editing drafts, presets, or saves never changes the Worldbook hash or program fingerprint.
+- `规范/` is shared by both writing and roleplay, while each mode stores its active bindings independently.
+- `地图/` holds static base-map assets only. Coordinates and routes remain governed by `世界书/设定/空间.yaml` and `世界书/地点/`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/vis-flywheel-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="../assets/vis-flywheel-light.svg">
+  <img alt="Yggdrasill project layout and dual-engine creative loop diagram" src="../assets/vis-flywheel-light.svg" width="100%">
+</picture>
+
+### Storage Locations
+
+Application data directories vary by platform:
+
+| Platform | App Data Directory |
+|---|---|
+| macOS | `~/Library/Application Support/dev.groundgrounder.yggdrasillClient/` |
+| Windows | `%APPDATA%\dev.groundgrounder\Yggdrasill\` |
+| Linux | `~/.local/share/dev.groundgrounder.yggdrasill_client/` |
+| Android / iOS | Private app data directory (in-app projects and saves sync across devices via **Settings → Cloud Sync** using encrypted WebDAV) |
+
+- **In-app Projects**: Projects created in the client without picking a local folder, or imported into the client. Project files live in `<app-data>/worlds/<world_id>/files/` (**Open Containing Folder** on desktop opens this directory), and roleplay saves live in `<app-data>/worlds/<world_id>/saves/`. WebDAV sync covers both.
+- **Local Folder Projects**: Projects opened from or created inside a chosen desktop folder. Project text stays directly in that folder. To keep local repositories clean, client roleplay saves are stored separately under `<app-data>/local_play_sessions/<folder-hash>/saves/` (with `binding.json` recording the bound path). When using `ygg play` in a terminal, saves default to `<project>/saves/` unless `--saves-dir` is passed.
+- **Chat History**: AI assistant sessions are saved per project under `<app-data>/agent_sessions/` and never written into the project folder.
+
+## Writing Workflow
+
+Open a project on desktop or mobile and switch to **Writing** to draft by storyline and chapter. The CLI equivalent is [`ygg novel`](../参考/命令.md#novel).
+
+### Equal-Footed Storylines
+
+The client sidebar lists the Initial Storyline (backed by `正文/`) alongside branch storylines (backed by `番外/<branch-id>/`) as peers with no primary/secondary hierarchy. Each branch storyline stores its own base worldline, base time, history choices, and guideline overrides inside `支线.yaml`.
+
+CLI examples:
+
+```sh
+ygg novel init <project> --title "Book Title" --author "Author"
+ygg novel new <project> --title "Oath in the Peach Garden" --time "中平01年03月01日" --pov "刘备"
+ygg novel branch <project> "no-oath" --title "Separate Paths" --choice "桃园结义:未发生"
+ygg novel list <project>
+```
+
+### Chapter Anchors
+
+Optional YAML frontmatter at the top of each chapter (or scene) Markdown file accepts Chinese engine keys: `标题` (title), `状态` (status), `梗概` (summary), `时间` (time), `世界线` (worldline), `地点` (location), `场景` (scene), `视角` (POV), `出场` (cast), `锚点事件` (anchor event), `目标事件` (target event), and `叙事顺序` (narrative order).
+
+- Setting `时间`, `世界线`, and `锚点事件` limits context routing to facts that occurred up to that point so later events do not leak into earlier chapters.
+- Setting `视角` to a Character Group ID filters out private knowledge and subjective memories held only by other characters. Leaving it blank uses an omniscient POV.
+- HTML comments (`<!-- ... -->`) in chapter text hold author Chapter Beats: they are sent to the model during generation and stripped from word counts and exports.
+
+### Continuity Check
+
+Click **Continuity Check** in the writing toolbar, or run `ygg novel check <project>`, to run five deterministic checks: reference validity, chronological reversal (exempting `倒叙` flashbacks and `插叙` interludes), character lifecycles, premature future or mutually exclusive events, and branch history-choice consistency. Add `--deep-prompt` to emit a prompt for model-assisted narrative review.
+
+### Sync to Worldbook
+
+After writing new characters, items, or events, click **Sync to Worldbook** (requests fire only after clicking **Start Sync**) to extract lore update proposals from the chapter, preview and validate them, and write approved updates into `世界书/`. The chapter is then marked with `已记账: true` on disk (displayed as **Synced** in the UI). CLI equivalents:
+
+```sh
+ygg novel sync-prompt <project> <chapter-rel-path> --out proposal-prompt.txt
+ygg novel sync-apply <project> <chapter-rel-path> --proposal proposal.json --dry-run
+```
+
+Run `--dry-run` first to review the proposed changes and validation results, then rerun without `--dry-run` to save.
+
+### Export Manuscript
+
+Click **Export** in the writing pane to choose `Markdown`, `TXT`, or `EPUB 3`, scoped to the current storyline, current chapter, all storylines, or a specific branch. CLI equivalent:
+
+```sh
+ygg novel export <project> --format epub --scope main --out dist/book.epub
+```
+
+## Roleplay Workflow
+
+Open **Roleplay** in the client to start interactive storytelling. The CLI equivalent is [`ygg play`](../参考/命令.md#play).
+
+### Three Opening Paths
+
+- **Preset Plan**: Start from an opening plan defined in the Worldbook, choosing either an existing Character Group or a newly created identity.
+- **Start from Scratch**: Begin without authoring a Worldbook first by entering a project name, optional setting notes, protagonist, and First Message, with an option to allow dynamic lore additions. CLI: `ygg play sandbox-init <saveId> --spec spec.json`.
+- **Import SillyTavern Character Card**: Inspect and convert a standard SillyTavern card (JSON or PNG) with `ygg play inspect <card-file> --out <output-dir>` before starting a session.
+
+### State Maintenance
+
+- **Background State Update**: After each prose reply, the Background Model extracts structured updates separately so command tags stay out of narrative prose.
+- **Undo Turn**: Click **Undo Turn** in the client, or run `ygg play undo <saveId> --to <turn>`, to revert the turn's prose, world state, and corresponding lore updates together.
+- **Current State Panel**: Displays only facts already known to the active character and hides untriggered events. CLI equivalents: `ygg play status <saveId>` and `ygg play cast <saveId> --present`.
+- **Export Sequel Project**: Convert a roleplay save into an editable Worldbook or continuation draft with `ygg play export <saveId> --out <dir>`, adding `--adopt-player`, `--promote-events`, or `--pack` as needed.
+
+## Creative Guidelines
+
+`<project>/规范/` stores reusable creative guideline presets shared by writing and roleplay without modifying `世界书/`.
+
+### Multi-Preset Pool
+
+The pool has three categories with nine built-in read-only baselines (1 Writing Rules, 6 Style Presets, 2 Narrators):
+
+| Category | Built-in Read-Only Presets |
+|---|---|
+| Writing Rules (`文本规范/`) | `内置默认` (built-in default) |
+| Style Preset (`文风/`) | `冷峻简练` (spare/cool), `轻对话感` (dialogue-light), `电影感慢节奏` (slow cinematic), `古风古典` (classical), `克制悬疑` (restrained suspense), `轻松群像` (light ensemble) |
+| Narrator (`旁白/`) | `客观史官` (objective chronicler), `场外吐槽役` (off-stage commentator) |
+
+You can also save **project presets** (`<project>/规范/<category>/<name>.md`) and client-wide **global presets**. When names collide, precedence is **project > global > built-in**. Built-in presets are read-only; use **Duplicate Base** in **Manage Presets** to create an editable copy.
+
+### Three-Level Inheritance
+
+Bindings cascade with explicit fallback:
+
+- **Writing**: Project default `规范/配置.yaml` → book config `小说/书目.yaml` → storyline `番外/<branch-id>/支线.yaml`.
+- **Roleplay**: Project default `规范/配置.yaml` → save preferences inside `session.json` (`preferences`).
+
+Setting any binding to `inherit` (shown as **Follow project default**) falls back to the parent level. See [Guidelines & Roleplay Reference (Chinese)](../参考/规范与扮演.md) for all keys and values.
+
+### Co-Authoring Presets
+
+Describe your preferred style, banned phrasing, narrator tone, or turn pacing to the built-in AI assistant or an external AI Agent, then save and bind the result:
+
+```sh
+ygg norms list <project>
+ygg norms save <project> 文风 短句白描 --file style.md
+ygg norms use <project> --text-norms 内置默认 --style 短句白描
+```
+
+### Importing SillyTavern Presets
+
+Open **Manage Presets → Import SillyTavern Preset** to load a SillyTavern Chat Completion preset JSON up to 16 MB. The importer strips top-level `extensions`, unwraps macro variables, and collapses empty placeholders and noise entries, then offers two paths:
+
+1. **AI Cleanup**: Generates a cleanup prompt over the selected entries so a model splits them into `文本规范` (Writing Rules), `文风` (Style Preset), and optional `旁白` (Narrator) drafts for review before saving.
+2. **Offline Direct Merge**: Merges selected entries in order directly into a Markdown preset with no model call. CLI equivalent: `ygg norms import-st <project> --file preset.json --save --category 文本规范 --name 自定义规范`.
+
+### Roleplay Preferences
+
+Open **Roleplay Preferences** (CLI: `ygg play config <saveId>`) to adjust per-save settings:
+
+- **Turn Length**: Target word or character count per reply (for example `约 600 字`).
+- **Narrative Person**: Perspective such as third person (`第三人称`).
+- **Allow Dynamic Lore Additions**: Lets the Background Model propose new characters, locations, or items for confirmation.
+- **Show Action Choices**: Strips 2–4 numbered action suggestions after a divider at the end of a reply into clickable buttons above the input box, keeping them out of saved prose.
+
+## Spatial Maps
+
+When a project needs geography, distance calculations, or spatial awareness, declare physical scale in `世界书/设定/空间.yaml` (`基准单位` base unit, `单位换算` conversions, `时间基准` time base, `行程速率` travel rates, `默认行程` default rate, and optional `地形系数` terrain multipliers). Then add 3D coordinates (`坐标`), routes (`通道`), and optional `独立空间` flags under `世界书/地点/`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/map-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="../assets/map-light.png">
+  <img alt="Yggdrasill desktop Map view in Gallery White theme" src="../assets/map-light.png">
+</picture>
+
+The screenshot shows the layered `天下.svg` base map from *Romance of the Three Kingdoms (Chapters 1–3)* with regional landmarks, routes, scale bar, coordinates, and neighborhood overview.
+
+### Spatial Queries
+
+[`ygg map`](../参考/命令.md#map) provides five read-only subcommands:
+
+```sh
+ygg map tree <worldbook-dir>
+ygg map distance <worldbook-dir> <from-location-id> <to-location-id> --rate <rate-name>
+ygg map slice <worldbook-dir> <focus-location-id>
+ygg map canvas <worldbook-dir> [parent-location-id]
+ygg map validate-svg <svg-file-path>
+```
+
+When spatial declarations are present, routing injects the active Location Chain and nearby exits automatically, and Continuity Check flags implausibly fast travel when time units can be converted.
+
+### Base Map Calibration
+
+Inside the client **Map** view, drag location nodes directly to update coordinates and manage offline static-safe SVG or local bitmap base maps stored in `<project>/地图/`. Both two-point calibration, ruler calibration, and manual `[west, south, east, north]` bounds are supported. Run `validate-svg` before saving to verify an SVG contains no scripts, event handlers, or external links.
+
+## Two-Way Linking
+
+Writing and roleplay share one `世界书/` directory and connect through two commands:
+
+1. **Roleplay from Chapter**: When brainstorming alternate paths, click **Roleplay from Chapter** or run `ygg novel play <project> <chapter-rel-path> --save <saveId>`. It creates a playable save anchored to that chapter's time, worldline, POV, location, and branch history choices.
+2. **Adapt from Roleplay**: After reaching a useful scene in roleplay, run **Adapt from Roleplay** or `ygg novel adapt <project> --save <saveId> --from <start-turn> --to <end-turn> --out-chapter <chapter-rel-path>`. Commands and comments are stripped to produce a standard chapter draft tagged with `来源存档` provenance, ready for review and **Sync to Worldbook**.
