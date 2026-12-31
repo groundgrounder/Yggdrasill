@@ -33,6 +33,11 @@ export const LINUX_APP_DATA_IDS = Object.freeze([
   'yggdrasill_client',
 ]);
 
+export const BUNDLED_WORLD_IDS = Object.freeze([
+  'camelot-bundled',
+  'sanguo-bundled',
+]);
+
 export const WINDOWS_APP_DATA_SEGMENTS = Object.freeze([
   ['dev.groundgrounder', 'Yggdrasill'],
   ['dev.groundgrounder', 'yggdrasill_client'],
@@ -283,6 +288,8 @@ export function evaluateG2(input = {}) {
       preservedExisting,
       settingsExists: input.settingsExists ?? null,
       metaExists: input.metaExists ?? null,
+      metaValidJson: input.metaValidJson ?? null,
+      bundledWorldId: input.bundledWorldId ?? null,
       existingFileHashesUnchanged: input.existingFileHashesUnchanged ?? null,
       errors,
     };
@@ -297,11 +304,13 @@ export function evaluateG2(input = {}) {
   const metaExists = input.metaExists === true;
   const settingsValidJson = input.settingsValidJson === true;
   const metaValidJson = input.metaValidJson === true;
+  const bundledWorldId = input.bundledWorldId ?? null;
+  const bundledWorldMetaLabel = BUNDLED_WORLD_IDS.map(id => `worlds/${id}/meta.json`).join(' or ');
   if (!readable) errors.push('app data directory is not readable');
   if (!settingsExists) errors.push('settings.json was not created during boot');
-  if (!metaExists) errors.push('worlds/sanguo-bundled/meta.json was not created during boot');
+  if (!metaExists) errors.push(`${bundledWorldMetaLabel} was not created during boot`);
   if (settingsExists && !settingsValidJson) errors.push('settings.json is not valid JSON');
-  if (metaExists && !metaValidJson) errors.push('worlds/sanguo-bundled/meta.json is not valid JSON');
+  if (metaExists && !metaValidJson) errors.push(`${bundledWorldMetaLabel} is not valid JSON`);
   const pass = readable && settingsExists && metaExists && settingsValidJson && metaValidJson;
   return {
     pass,
@@ -313,6 +322,7 @@ export function evaluateG2(input = {}) {
     metaExists,
     settingsValidJson,
     metaValidJson,
+    bundledWorldId,
     errors,
   };
 }
@@ -543,7 +553,8 @@ export async function snapshotAppData(guard) {
       entries = null;
     }
     snapshot.dirs.push({dir: state.dir, entries});
-    for (const rel of ['settings.json', 'worlds/sanguo-bundled/meta.json']) {
+    const snapshotFiles = ['settings.json', ...BUNDLED_WORLD_IDS.map(id => `worlds/${id}/meta.json`)];
+    for (const rel of snapshotFiles) {
       try {
         const hash = await sha256File(path.join(state.dir, rel));
         snapshot.files.push({dir: state.dir, rel, sha256: hash});
@@ -562,6 +573,14 @@ async function fileExistsNonEmpty(file) {
   } catch {
     return false;
   }
+}
+
+async function findBundledWorldMeta(dir) {
+  for (const id of BUNDLED_WORLD_IDS) {
+    const metaPath = path.join(dir, 'worlds', id, 'meta.json');
+    if (await fileExistsNonEmpty(metaPath)) return {id, metaPath};
+  }
+  return null;
 }
 
 async function isValidJsonFile(file) {
@@ -634,7 +653,10 @@ export async function buildG2State(guard, snapshot) {
       errors.push(`pre-existing app data directory is not readable: ${error?.message ?? error}`);
     }
     const settingsExists = await fileExistsNonEmpty(path.join(dir, 'settings.json'));
-    const metaExists = await fileExistsNonEmpty(path.join(dir, 'worlds', 'sanguo-bundled', 'meta.json'));
+    const bundled = await findBundledWorldMeta(dir);
+    const bundledWorldId = bundled?.id ?? null;
+    const metaExists = bundledWorldId !== null;
+    const metaValidJson = bundled ? await isValidJsonFile(bundled.metaPath) : false;
     const preserved = await preservedExistingEntries(guard, snapshot);
     const hashesUnchanged = await existingFileHashesUnchanged(snapshot);
     return {
@@ -646,6 +668,8 @@ export async function buildG2State(guard, snapshot) {
       preservedExisting: preserved,
       settingsExists,
       metaExists,
+      metaValidJson,
+      bundledWorldId,
       existingFileHashesUnchanged: hashesUnchanged,
       errors,
       cleanupTargetDir: null,
@@ -663,11 +687,12 @@ export async function buildG2State(guard, snapshot) {
     errors.push(`app data directory is not readable: ${error?.message ?? error}`);
   }
   const settingsPath = path.join(dir, 'settings.json');
-  const metaPath = path.join(dir, 'worlds', 'sanguo-bundled', 'meta.json');
+  const bundled = await findBundledWorldMeta(dir);
+  const bundledWorldId = bundled?.id ?? null;
   const settingsExists = await fileExistsNonEmpty(settingsPath);
-  const metaExists = await fileExistsNonEmpty(metaPath);
+  const metaExists = bundledWorldId !== null;
   const settingsValidJson = settingsExists ? await isValidJsonFile(settingsPath) : false;
-  const metaValidJson = metaExists ? await isValidJsonFile(metaPath) : false;
+  const metaValidJson = bundled ? await isValidJsonFile(bundled.metaPath) : false;
   return {
     mode: 'fresh',
     skipped: false,
@@ -677,6 +702,7 @@ export async function buildG2State(guard, snapshot) {
     metaExists,
     settingsValidJson,
     metaValidJson,
+    bundledWorldId,
     errors,
     cleanupTargetDir: dir,
     preExistingDirExisted: guard.preExistingDirExisted,

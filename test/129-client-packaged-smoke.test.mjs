@@ -21,8 +21,10 @@ import {
   median,
   normalizeOptions,
   parseArgs,
+  probeAppDataGuard,
   resolveBundledMcpPath,
   runSmoke,
+  snapshotAppData,
   terminateWindowsPid,
   verifyBundledMcpVersion,
 } from '../client/scripts/smoke-packaged-app.mjs';
@@ -51,6 +53,8 @@ const known = new Set([
   'busy-loop',
   'delayed-meta',
   'late-meta',
+  'camelot-first-launch',
+  'camelot-invalid-json',
 ]);
 if (!known.has(behavior)) process.exit(0);
 
@@ -67,6 +71,15 @@ if (writeFirstLaunch && appDataDir) {
   fs.mkdirSync(path.join(appDataDir, 'worlds', 'sanguo-bundled'), {recursive: true});
   fs.writeFileSync(path.join(appDataDir, 'settings.json'), '{}\\n');
   fs.writeFileSync(path.join(appDataDir, 'worlds', 'sanguo-bundled', 'meta.json'), '{"id":"sanguo-bundled"}\\n');
+}
+
+if ((behavior === 'camelot-first-launch' || behavior === 'camelot-invalid-json') && appDataDir) {
+  fs.mkdirSync(path.join(appDataDir, 'worlds', 'camelot-bundled'), {recursive: true});
+  fs.writeFileSync(path.join(appDataDir, 'settings.json'), '{}\\n');
+  fs.writeFileSync(
+    path.join(appDataDir, 'worlds', 'camelot-bundled', 'meta.json'),
+    behavior === 'camelot-first-launch' ? '{"id":"camelot-bundled"}\\n' : '{invalid\\n',
+  );
 }
 
 if ((behavior === 'delayed-meta' || behavior === 'late-meta') && appDataDir) {
@@ -240,6 +253,20 @@ test('G1 进程存活与 G2 冷启动落盘证物判定器', () => {
   });
   assert.equal(freshPass.pass, true);
   assert.equal(freshPass.skipped, false);
+  assert.equal(freshPass.bundledWorldId, null);
+
+  const camelotPass = evaluateG2({
+    mode: 'fresh',
+    dataDir: '/tmp/data',
+    readable: true,
+    settingsExists: true,
+    metaExists: true,
+    settingsValidJson: true,
+    metaValidJson: true,
+    bundledWorldId: 'camelot-bundled',
+  });
+  assert.equal(camelotPass.pass, true);
+  assert.equal(camelotPass.bundledWorldId, 'camelot-bundled');
 
   const freshMissingMeta = evaluateG2({
     mode: 'fresh',
@@ -251,7 +278,14 @@ test('G1 进程存活与 G2 冷启动落盘证物判定器', () => {
     metaValidJson: false,
   });
   assert.equal(freshMissingMeta.pass, false);
-  assert.ok(freshMissingMeta.errors.some(message => message.includes('meta.json')));
+  assert.ok(
+    freshMissingMeta.errors.some(
+      message =>
+        message.includes('meta.json') &&
+        message.includes('camelot-bundled') &&
+        message.includes('sanguo-bundled'),
+    ),
+  );
 
   const freshInvalidJson = evaluateG2({
     mode: 'fresh',
@@ -264,14 +298,39 @@ test('G1 进程存活与 G2 冷启动落盘证物判定器', () => {
   assert.equal(freshInvalidJson.pass, false);
   assert.ok(freshInvalidJson.errors.some(message => message.includes('not valid JSON')));
 
+  const freshInvalidMetaJson = evaluateG2({
+    mode: 'fresh',
+    readable: true,
+    settingsExists: true,
+    metaExists: true,
+    settingsValidJson: true,
+    metaValidJson: false,
+    bundledWorldId: 'camelot-bundled',
+  });
+  assert.equal(freshInvalidMetaJson.pass, false);
+  assert.equal(freshInvalidMetaJson.bundledWorldId, 'camelot-bundled');
+  assert.ok(
+    freshInvalidMetaJson.errors.some(
+      message =>
+        message.includes('meta.json') &&
+        message.includes('not valid JSON') &&
+        message.includes('camelot-bundled') &&
+        message.includes('sanguo-bundled'),
+    ),
+  );
+
   const readonlyPass = evaluateG2({
     mode: 'existing-readonly',
     dataDir: '/tmp/existing',
     readable: true,
     preservedExisting: true,
+    metaValidJson: true,
+    bundledWorldId: 'camelot-bundled',
   });
   assert.equal(readonlyPass.pass, true);
   assert.equal(readonlyPass.skipped, true);
+  assert.equal(readonlyPass.bundledWorldId, 'camelot-bundled');
+  assert.equal(readonlyPass.metaValidJson, true);
 
   const readonlyDestroyed = evaluateG2({
     mode: 'existing-readonly',
@@ -761,6 +820,54 @@ test('模拟子进程：正常首启收敛退出（CLI JSON 输出）', async t 
   assert.equal(report.cleanup.isolationTempDirRemoved, true);
 });
 
+test('模拟子进程：英文首启仅落盘 camelot-bundled meta.json 时 G2 通过', async t => {
+  const dir = await makeTempDir(t);
+  const fake = await linkFakeApp(dir, 'camelot-first-launch');
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs: 250,
+    sampleSeconds: 0.25,
+    exitTimeoutMs: 1000,
+    env: {},
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.gates.G1.pass, true);
+  assert.equal(report.gates.G2.pass, true);
+  assert.equal(report.gates.G2.mode, 'fresh');
+  assert.equal(report.gates.G2.metaExists, true);
+  assert.equal(report.gates.G2.metaValidJson, true);
+  assert.equal(report.gates.G2.bundledWorldId, 'camelot-bundled');
+  assert.equal(report.gates.G3.pass, true);
+  assert.equal(report.gates.G4.pass, true);
+});
+
+test('模拟子进程：camelot-bundled meta.json 为非法 JSON 时 G2 失败', async t => {
+  const dir = await makeTempDir(t);
+  const fake = await linkFakeApp(dir, 'camelot-invalid-json');
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs: 250,
+    sampleSeconds: 0.25,
+    exitTimeoutMs: 1000,
+    env: {},
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.gates.G1.pass, true);
+  assert.equal(report.gates.G2.pass, false);
+  assert.equal(report.gates.G2.mode, 'fresh');
+  assert.equal(report.gates.G2.metaExists, true);
+  assert.equal(report.gates.G2.metaValidJson, false);
+  assert.equal(report.gates.G2.bundledWorldId, 'camelot-bundled');
+  assert.ok(
+    report.gates.G2.errors.some(
+      message => message.includes('meta.json') && message.includes('not valid JSON'),
+    ),
+  );
+  assert.equal(report.gates.G4.pass, true);
+});
+
 test('模拟子进程：延迟落盘 meta.json 经 G3 后复检通过', async t => {
   const dir = await makeTempDir(t);
   const fake = await linkFakeApp(dir, 'delayed-meta');
@@ -830,6 +937,47 @@ test('模拟子进程：G2 最终失败附带轻量诊断', async t => {
   assert.match(report.gates.G2.diagnostics.logSummary, /world extraction still pending/);
   assert.ok(report.gates.G2.diagnostics.logSummary.length <= 500);
   assert.equal(report.gates.G4.pass, true);
+});
+
+test('模拟子进程：existing-readonly 下既有 camelot-bundled meta.json 纳入只读快照', async t => {
+  const workDir = await makeTempDir(t, 'ygg-smoke-guard-camelot-');
+  const dataDir = path.join(workDir, 'data', 'dev.groundgrounder.yggdrasill_client');
+  const camelotMeta = path.join(dataDir, 'worlds', 'camelot-bundled', 'meta.json');
+  await fs.mkdir(path.dirname(camelotMeta), {recursive: true});
+  await fs.writeFile(camelotMeta, '{"id":"camelot-bundled"}\n');
+
+  const guard = await probeAppDataGuard([dataDir]);
+  const snapshot = await snapshotAppData(guard);
+  assert.ok(
+    snapshot.files.some(
+      entry => entry.dir === dataDir && entry.rel === 'worlds/camelot-bundled/meta.json',
+    ),
+    'camelot-bundled meta.json should be captured in the read-only snapshot',
+  );
+
+  const fake = await linkFakeApp(workDir, 'idle-guard');
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs: 250,
+    sampleSeconds: 0.25,
+    exitTimeoutMs: 1000,
+    cleanupFreshAppdata: true,
+    workDir,
+    env: {},
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.gates.G1.pass, true);
+  assert.equal(report.gates.G2.pass, true);
+  assert.equal(report.gates.G2.skipped, true);
+  assert.equal(report.gates.G2.mode, 'existing-readonly');
+  assert.equal(report.gates.G2.bundledWorldId, 'camelot-bundled');
+  assert.equal(report.gates.G2.metaExists, true);
+  assert.equal(report.gates.G2.metaValidJson, true);
+  assert.equal(report.gates.G2.existingFileHashesUnchanged, true);
+  assert.equal(report.gates.G3.pass, true);
+  assert.equal(report.gates.G4.pass, true);
+  assert.equal(await fs.readFile(camelotMeta, 'utf8'), '{"id":"camelot-bundled"}\n');
 });
 
 test('模拟子进程：既有 appDataDir 非破坏性保护', async t => {
