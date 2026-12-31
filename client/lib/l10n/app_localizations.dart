@@ -458,6 +458,36 @@ abstract class AppLocalizations {
   /// **'可新建作品，或从角色卡、世界包导入。'**
   String get libraryEmptyBody;
 
+  /// No description provided for @libraryActionSamples.
+  ///
+  /// In zh, this message translates to:
+  /// **'示例'**
+  String get libraryActionSamples;
+
+  /// No description provided for @librarySampleSanguoTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'《三国演义》'**
+  String get librarySampleSanguoTitle;
+
+  /// No description provided for @librarySampleCamelotTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'《卡美洛的崛起》'**
+  String get librarySampleCamelotTitle;
+
+  /// No description provided for @librarySampleInstallAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'装入{title}'**
+  String librarySampleInstallAction(String title);
+
+  /// No description provided for @librarySampleRestoreAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'重置{title}'**
+  String librarySampleRestoreAction(String title);
+
   /// No description provided for @libraryMenuResetBundled.
   ///
   /// In zh, this message translates to:
@@ -473,8 +503,8 @@ abstract class AppLocalizations {
   /// No description provided for @libraryResetBundledBody.
   ///
   /// In zh, this message translates to:
-  /// **'将《三国演义》恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。'**
-  String get libraryResetBundledBody;
+  /// **'将{title}恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。'**
+  String libraryResetBundledBody(String title);
 
   /// No description provided for @libraryResetBundledConfirm.
   ///

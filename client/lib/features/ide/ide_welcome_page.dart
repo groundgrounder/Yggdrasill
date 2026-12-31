@@ -78,15 +78,41 @@ class _ManagedWorldWorkEntry extends _UnifiedWorkEntry {
 }
 
 class _IdeWelcomePageState extends State<IdeWelcomePage> {
+  static const String _bundledSanguoWorldId = 'sanguo-bundled';
+  static const String _bundledCamelotWorldId = 'camelot-bundled';
+  static const String _bundledSanguoAsset =
+      'assets/bundled/sanguo.generated.zip';
+  static const String _bundledCamelotAsset =
+      'assets/bundled/camelot.generated.zip';
+
   List<WorldMeta> _worlds = <WorldMeta>[];
   bool _loading = true;
   String? _error;
   bool _onboardingPresented = false;
+  bool _initStarted = false;
   int _cloudRevision = 0;
   Future<void>? _initFuture;
 
   AppSettings get _currentSettings =>
       YggSettingsScope.maybeOf(context) ?? widget.settings;
+
+  bool _isChineseLocale(BuildContext context) =>
+      Localizations.localeOf(context).languageCode.toLowerCase() == 'zh';
+
+  String _preferredBundledWorldId(BuildContext context) =>
+      _isChineseLocale(context)
+      ? _bundledSanguoWorldId
+      : _bundledCamelotWorldId;
+
+  String _bundledAssetForWorldId(String worldId) =>
+      worldId == _bundledCamelotWorldId
+      ? _bundledCamelotAsset
+      : _bundledSanguoAsset;
+
+  String _bundledDisplayName(AppLocalizations l10n, String worldId) =>
+      worldId == _bundledCamelotWorldId
+      ? l10n.librarySampleCamelotTitle
+      : l10n.librarySampleSanguoTitle;
 
   @override
   void initState() {
@@ -94,11 +120,10 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     if (widget.initialWorlds != null) {
       _worlds = List<WorldMeta>.from(widget.initialWorlds!);
       _loading = false;
+      _initStarted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _workspaceReady();
       });
-    } else {
-      _initWorkspace();
     }
     _maybeScheduleOnboarding();
   }
@@ -111,6 +136,10 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_initStarted && widget.initialWorlds == null) {
+      _initStarted = true;
+      _initWorkspace(preferredWorldId: _preferredBundledWorldId(context));
+    }
     final controller = WebDavScope.maybeOf(context);
     final revision = controller?.worldRevision ?? 0;
     if (revision != _cloudRevision) {
@@ -143,14 +172,15 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
       await _initFuture;
       if (!mounted) return;
     }
-    WorldMeta? sample = _worlds
-        .where((w) => w.sourceType == 'bundled')
-        .firstOrNull;
+    final preferredId = _preferredBundledWorldId(context);
+    WorldMeta? sample = _worlds.where((w) => w.id == preferredId).firstOrNull;
+    sample ??= _worlds.where((w) => w.sourceType == 'bundled').firstOrNull;
     sample ??= _worlds.firstOrNull;
     if (sample == null) {
-      await _restoreBundledWorld();
+      await _installBundledWorld(preferredId);
       if (!mounted) return;
-      sample = _worlds.where((w) => w.sourceType == 'bundled').firstOrNull;
+      sample = _worlds.where((w) => w.id == preferredId).firstOrNull;
+      sample ??= _worlds.where((w) => w.sourceType == 'bundled').firstOrNull;
       sample ??= _worlds.firstOrNull;
     }
     if (sample == null || !mounted) return;
@@ -174,32 +204,56 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     }
   }
 
-  Future<Uint8List?> _loadBundledSanguoBytes() async {
+  Future<Uint8List?> _loadBundledBytes(String worldId) async {
     try {
-      final data = await rootBundle.load('assets/bundled/sanguo.generated.zip');
+      final data = await rootBundle.load(_bundledAssetForWorldId(worldId));
       return data.buffer.asUint8List();
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> _initWorkspace() {
-    final fut = _doInitWorkspace();
+  Future<void> _initWorkspace({
+    String? preferredWorldId,
+    bool notifyLoading = false,
+  }) {
+    final fut = _doInitWorkspace(
+      preferredWorldId: preferredWorldId,
+      notifyLoading: notifyLoading,
+    );
     _initFuture = fut;
     return fut;
   }
 
-  Future<void> _doInitWorkspace() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _doInitWorkspace({
+    String? preferredWorldId,
+    bool notifyLoading = false,
+  }) async {
+    if (notifyLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    final primaryId = preferredWorldId ?? _preferredBundledWorldId(context);
+    final otherId = primaryId == _bundledCamelotWorldId
+        ? _bundledSanguoWorldId
+        : _bundledCamelotWorldId;
     try {
-      final bundled = await _loadBundledSanguoBytes();
-      final worlds = await widget.gateway.storageInitWorkspace(
+      final primaryBytes = await _loadBundledBytes(primaryId);
+      var worlds = await widget.gateway.storageInitWorkspace(
         appDataDir: widget.appDataDir,
-        bundledSanguoZip: bundled,
+        bundledSanguoZip: primaryBytes,
       );
+      if (worlds.any((w) => w.id == otherId && w.sourceType == 'bundled')) {
+        final otherBytes = await _loadBundledBytes(otherId);
+        if (otherBytes != null && otherBytes.isNotEmpty) {
+          worlds = await widget.gateway.storageInitWorkspace(
+            appDataDir: widget.appDataDir,
+            bundledSanguoZip: otherBytes,
+          );
+        }
+      }
       if (!mounted) return;
       setState(() {
         _worlds = worlds;
@@ -239,10 +293,12 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
   }
 
   bool _isBundledWorld(WorldMeta world) =>
-      world.sourceType == 'bundled' || world.id == 'sanguo-bundled';
+      world.sourceType == 'bundled' ||
+      world.id == _bundledSanguoWorldId ||
+      world.id == _bundledCamelotWorldId;
 
-  Future<void> _restoreBundledWorld() async {
-    final bundled = await _loadBundledSanguoBytes();
+  Future<void> _installBundledWorld(String worldId) async {
+    final bundled = await _loadBundledBytes(worldId);
     if (bundled == null || bundled.isEmpty || !mounted) return;
     setState(() => _loading = true);
     try {
@@ -262,14 +318,24 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     }
   }
 
-  Future<void> _confirmResetBundledWorld() async {
+  Future<void> _onSampleMenuSelected(String worldId) async {
+    final existing = _worlds.where((w) => w.id == worldId).firstOrNull;
+    if (existing != null) {
+      await _confirmResetBundledWorld(existing);
+    } else {
+      await _installBundledWorld(worldId);
+    }
+  }
+
+  Future<void> _confirmResetBundledWorld(WorldMeta world) async {
     final l10n = AppLocalizations.of(context)!;
+    final sampleName = _bundledDisplayName(l10n, world.id);
     final ok = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         key: const Key('reset-bundled-confirm-dialog'),
         title: Text(l10n.libraryResetBundledTitle),
-        content: Text(l10n.libraryResetBundledBody),
+        content: Text(l10n.libraryResetBundledBody(sampleName)),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -284,7 +350,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
       ),
     );
     if (ok != true || !mounted) return;
-    await _restoreBundledWorld();
+    await _installBundledWorld(world.id);
   }
 
   Future<void> _openLocalProjectInIde(
@@ -649,7 +715,8 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                           ),
                           const SizedBox(height: YggSpacing.md),
                           OutlinedButton(
-                            onPressed: _initWorkspace,
+                            onPressed: () =>
+                                _initWorkspace(notifyLoading: true),
                             child: Text(l10n.commonRetry),
                           ),
                         ],
@@ -721,6 +788,63 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
             color: tokens.inkSecondary,
           ),
           label: Text(l10n.ideWelcomeActionImportTitle),
+        ),
+        PopupMenuButton<String>(
+          key: const Key('ide-welcome-samples-menu-btn'),
+          tooltip: l10n.libraryActionSamples,
+          onSelected: (String worldId) =>
+              unawaited(_onSampleMenuSelected(worldId)),
+          itemBuilder: (BuildContext ctx) {
+            final orderedIds = _isChineseLocale(context)
+                ? const <String>[
+                    _bundledSanguoWorldId,
+                    _bundledCamelotWorldId,
+                  ]
+                : const <String>[
+                    _bundledCamelotWorldId,
+                    _bundledSanguoWorldId,
+                  ];
+            return orderedIds.map((String id) {
+              final installed = _worlds.any((w) => w.id == id);
+              final title = _bundledDisplayName(l10n, id);
+              return PopupMenuItem<String>(
+                key: Key('ide-welcome-sample-install-$id'),
+                value: id,
+                child: Text(
+                  installed
+                      ? l10n.librarySampleRestoreAction(title)
+                      : l10n.librarySampleInstallAction(title),
+                ),
+              );
+            }).toList();
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: tokens.borderStrong,
+                width: tokens.borderWidth,
+              ),
+              borderRadius: BorderRadius.circular(tokens.radiusSm),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  YggIcons.work,
+                  size: 15,
+                  color: tokens.inkSecondary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  l10n.libraryActionSamples,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: tokens.inkPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );
@@ -922,7 +1046,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                         : () => backupToCloud(context, cloud, workId: world.id),
                     onExportZip: () => _exportWorld(world, asPng: false),
                     onResetBundled: _isBundledWorld(world)
-                        ? _confirmResetBundledWorld
+                        ? () => unawaited(_confirmResetBundledWorld(world))
                         : null,
                     onDelete: () => _confirmDeleteWorld(world),
                   ),

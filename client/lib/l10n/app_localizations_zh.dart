@@ -203,14 +203,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryEmptyBody => '可新建作品，或从角色卡、世界包导入。';
 
   @override
+  String get libraryActionSamples => '示例';
+
+  @override
+  String get librarySampleSanguoTitle => '《三国演义》';
+
+  @override
+  String get librarySampleCamelotTitle => '《卡美洛的崛起》';
+
+  @override
+  String librarySampleInstallAction(String title) {
+    return '装入$title';
+  }
+
+  @override
+  String librarySampleRestoreAction(String title) {
+    return '重置$title';
+  }
+
+  @override
   String get libraryMenuResetBundled => '重置示例作品';
 
   @override
   String get libraryResetBundledTitle => '重置示例作品';
 
   @override
-  String get libraryResetBundledBody =>
-      '将《三国演义》恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。';
+  String libraryResetBundledBody(String title) {
+    return '将$title恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。';
+  }
 
   @override
   String get libraryResetBundledConfirm => '重置';

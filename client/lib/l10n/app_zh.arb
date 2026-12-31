@@ -121,9 +121,35 @@
   "libraryMenuDelete": "删除作品",
   "libraryEmptyTitle": "暂无作品",
   "libraryEmptyBody": "可新建作品，或从角色卡、世界包导入。",
+  "libraryActionSamples": "示例",
+  "librarySampleSanguoTitle": "《三国演义》",
+  "librarySampleCamelotTitle": "《卡美洛的崛起》",
+  "librarySampleInstallAction": "装入{title}",
+  "@librarySampleInstallAction": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "librarySampleRestoreAction": "重置{title}",
+  "@librarySampleRestoreAction": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "libraryMenuResetBundled": "重置示例作品",
   "libraryResetBundledTitle": "重置示例作品",
-  "libraryResetBundledBody": "将《三国演义》恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。",
+  "libraryResetBundledBody": "将{title}恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。",
+  "@libraryResetBundledBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "libraryResetBundledConfirm": "重置",
   "libraryDeleteConfirmTitle": "删除这部作品？",
   "libraryDeleteConfirmBody": "将永久移除「{title}」的本地世界书文件与全部扮演存档，此操作不可撤销。",

@@ -207,14 +207,34 @@ class AppLocalizationsEn extends AppLocalizations {
       'Create a new project, or import from a Character Card or world package.';
 
   @override
+  String get libraryActionSamples => 'Samples';
+
+  @override
+  String get librarySampleSanguoTitle => 'Romance of the Three Kingdoms';
+
+  @override
+  String get librarySampleCamelotTitle => 'The Rise of Camelot';
+
+  @override
+  String librarySampleInstallAction(String title) {
+    return 'Install $title';
+  }
+
+  @override
+  String librarySampleRestoreAction(String title) {
+    return 'Reset $title';
+  }
+
+  @override
   String get libraryMenuResetBundled => 'Reset Sample Project';
 
   @override
   String get libraryResetBundledTitle => 'Reset Sample Project';
 
   @override
-  String get libraryResetBundledBody =>
-      'Restore Romance of the Three Kingdoms to the bundled version. Local edits in this sample will be cleared; other projects are unaffected.';
+  String libraryResetBundledBody(String title) {
+    return 'Restore $title to the bundled version. Local edits in this sample will be cleared; other projects are unaffected.';
+  }
 
   @override
   String get libraryResetBundledConfirm => 'Reset';

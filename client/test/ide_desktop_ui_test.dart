@@ -64,6 +64,8 @@ class _InMemoryIdeGateway with IdeGatewayStubMixin implements YggEngineGateway {
   final Map<String, String> files = <String, String>{};
   final List<String> savedPaths = <String>[];
   final List<WorldMeta> worlds = <WorldMeta>[];
+  final List<Uint8List?> initBundledZips = <Uint8List?>[];
+  final List<Uint8List> installedBundledZips = <Uint8List>[];
   int installBundledCalls = 0;
   int lastInstalledBundledBytes = 0;
 
@@ -324,20 +326,38 @@ class _InMemoryIdeGateway with IdeGatewayStubMixin implements YggEngineGateway {
   Future<List<WorldMeta>> storageInitWorkspace({
     required String appDataDir,
     Uint8List? bundledSanguoZip,
-  }) async => const <WorldMeta>[];
-
-  @override
-  Future<List<WorldMeta>> storageListWorlds(String appDataDir) async =>
-      List<WorldMeta>.from(worlds);
-
-  @override
-  Future<WorldMeta> storageInstallBundledWorld({
-    required String appDataDir,
-    required Uint8List bundledSanguoZip,
   }) async {
-    installBundledCalls++;
-    lastInstalledBundledBytes = bundledSanguoZip.length;
-    const bundled = WorldMeta(
+    initBundledZips.add(bundledSanguoZip);
+    if (worlds.isEmpty && bundledSanguoZip != null && bundledSanguoZip.isNotEmpty) {
+      final meta = _bundledMetaForBytes(bundledSanguoZip);
+      worlds.add(meta);
+    }
+    return List<WorldMeta>.from(worlds);
+  }
+
+  WorldMeta _bundledMetaForBytes(Uint8List bytes) {
+    final camelotBytes = File('assets/bundled/camelot.generated.zip').readAsBytesSync();
+    final isCamelot = bytes.length == camelotBytes.length &&
+        bytes.isNotEmpty &&
+        bytes.first == camelotBytes.first;
+    if (isCamelot) {
+      return const WorldMeta(
+        id: 'camelot-bundled',
+        title: 'The Rise of Camelot',
+        subtitle: 'Britain without a king',
+        sourceType: 'bundled',
+        createdAt: '2026-12-26T00:00:00Z',
+        updatedAt: '2026-12-26T00:00:00Z',
+        activeSaveId: 'main',
+        currentFloor: 0,
+        currentTime: 'AD498-01-01',
+        currentLocation: 'London',
+        pendingGrowthCount: 0,
+        hasOriginCard: false,
+        novelChapterCount: 0,
+      );
+    }
+    return const WorldMeta(
       id: 'sanguo-bundled',
       title: '三国演义',
       subtitle: '东汉末年',
@@ -352,6 +372,21 @@ class _InMemoryIdeGateway with IdeGatewayStubMixin implements YggEngineGateway {
       hasOriginCard: false,
       novelChapterCount: 0,
     );
+  }
+
+  @override
+  Future<List<WorldMeta>> storageListWorlds(String appDataDir) async =>
+      List<WorldMeta>.from(worlds);
+
+  @override
+  Future<WorldMeta> storageInstallBundledWorld({
+    required String appDataDir,
+    required Uint8List bundledSanguoZip,
+  }) async {
+    installBundledCalls++;
+    lastInstalledBundledBytes = bundledSanguoZip.length;
+    installedBundledZips.add(bundledSanguoZip);
+    final bundled = _bundledMetaForBytes(bundledSanguoZip);
     worlds.removeWhere((w) => w.id == bundled.id);
     worlds.insert(0, bundled);
     return bundled;
@@ -1213,6 +1248,162 @@ void main() {
     await tester.tap(find.byKey(const Key('reset-bundled-confirm-btn')));
     await tester.pumpAndSettle();
     expect(mobileBundledGw.installBundledCalls, 1);
+  });
+
+  testWidgets('双内置示例：英文首启装入 Camelot、中文首启装入 Three Kingdoms，作品库可互装并分别重置两张示例卡', (
+    WidgetTester tester,
+  ) async {
+    final camelotBytes = File(
+      'assets/bundled/camelot.generated.zip',
+    ).readAsBytesSync();
+    final sanguoBytes = File(
+      'assets/bundled/sanguo.generated.zip',
+    ).readAsBytesSync();
+
+    // 1. 英文 UI 桌面端首启应装入 Camelot，并支持从示例菜单装入 Three Kingdoms 及分别重置
+    await tester.binding.setSurfaceSize(const Size(1280, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final enDesktopGw = _InMemoryIdeGateway();
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey<String>('en-desktop-init'),
+        child: YggdrasillApp(
+          gateway: enDesktopGw,
+          appDataDir: '/tmp/ygg-dual-bundled-en-desktop',
+          initialLocale: const Locale('en'),
+          initialSettings: defaultAppSettings(),
+          forceDesktopShell: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(enDesktopGw.initBundledZips, isNotEmpty);
+    expect(enDesktopGw.initBundledZips.first, equals(camelotBytes));
+    expect(
+      find.byKey(const Key('ide-welcome-world-camelot-bundled')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('ide-welcome-world-sanguo-bundled')),
+      findsNothing,
+    );
+
+    // 打开示例菜单并装入另一套示例（Three Kingdoms）
+    await tester.tap(find.byKey(const Key('ide-welcome-samples-menu-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-sample-install-sanguo-bundled')),
+    );
+    await tester.pumpAndSettle();
+    expect(enDesktopGw.installBundledCalls, 1);
+    expect(enDesktopGw.installedBundledZips.last, equals(sanguoBytes));
+    expect(
+      find.byKey(const Key('ide-welcome-world-camelot-bundled')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('ide-welcome-world-sanguo-bundled')),
+      findsOneWidget,
+    );
+
+    // 分别重置 Camelot 与 Three Kingdoms
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-menu-camelot-bundled')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-reset-bundled-camelot-bundled')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Restore The Rise of Camelot to the bundled version. Local edits in this sample will be cleared; other projects are unaffected.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('reset-bundled-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(enDesktopGw.installedBundledZips.last, equals(camelotBytes));
+
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-menu-sanguo-bundled')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-reset-bundled-sanguo-bundled')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Restore Romance of the Three Kingdoms to the bundled version. Local edits in this sample will be cleared; other projects are unaffected.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('reset-bundled-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(enDesktopGw.installedBundledZips.last, equals(sanguoBytes));
+
+    // 2. 中文 UI 移动端首启应装入 Three Kingdoms，并支持从示例菜单装入 Camelot 及分别重置
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    final zhMobileGw = _InMemoryIdeGateway();
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey<String>('zh-mobile-init'),
+        child: YggdrasillApp(
+          gateway: zhMobileGw,
+          appDataDir: '/tmp/ygg-dual-bundled-zh-mobile',
+          initialLocale: const Locale('zh'),
+          initialSettings: defaultAppSettings(),
+          forceDesktopShell: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(zhMobileGw.initBundledZips, isNotEmpty);
+    expect(zhMobileGw.initBundledZips.first, equals(sanguoBytes));
+    expect(find.byKey(const Key('world-card-sanguo-bundled')), findsOneWidget);
+    expect(find.byKey(const Key('world-card-camelot-bundled')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('library-samples-menu-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('library-sample-install-camelot-bundled')),
+    );
+    await tester.pumpAndSettle();
+    expect(zhMobileGw.installBundledCalls, 1);
+    expect(zhMobileGw.installedBundledZips.last, equals(camelotBytes));
+    expect(find.byKey(const Key('world-card-sanguo-bundled')), findsOneWidget);
+    expect(find.byKey(const Key('world-card-camelot-bundled')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('world-card-menu-camelot-bundled')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('world-card-reset-bundled-camelot-bundled')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('将《卡美洛的崛起》恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('reset-bundled-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(zhMobileGw.installedBundledZips.last, equals(camelotBytes));
+
+    await tester.tap(find.byKey(const Key('world-card-menu-sanguo-bundled')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('world-card-reset-bundled-sanguo-bundled')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('将《三国演义》恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('reset-bundled-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(zhMobileGw.installedBundledZips.last, equals(sanguoBytes));
   });
 
   test('UI 源码（lib/features/**、lib/widgets/**、lib/theme/** 与 lib/app.dart）严格 0 处非注释硬编码中文', () {

@@ -156,14 +156,14 @@ void main() {
 
       final worldFilesDir = '${tmpDir.path}/worlds/${worlds.first.id}/files';
       expect(
-        File('$worldFilesDir/世界书/设定/空间.yaml').existsSync(),
+        File('$worldFilesDir/worldbook/settings/space.yaml').existsSync(),
         isTrue,
       );
-      expect(File('$worldFilesDir/地图/天下.svg').existsSync(), isTrue);
-      expect(File('$worldFilesDir/地图/司隶.svg').existsSync(), isTrue);
-      expect(File('$worldFilesDir/地图/幽州.svg').existsSync(), isTrue);
-      expect(File('$worldFilesDir/地图/洛阳.svg').existsSync(), isTrue);
-      expect(File('$worldFilesDir/地图/涿郡.svg').existsSync(), isTrue);
+      expect(File('$worldFilesDir/maps/天下.svg').existsSync(), isTrue);
+      expect(File('$worldFilesDir/maps/司隶.svg').existsSync(), isTrue);
+      expect(File('$worldFilesDir/maps/幽州.svg').existsSync(), isTrue);
+      expect(File('$worldFilesDir/maps/洛阳.svg').existsSync(), isTrue);
+      expect(File('$worldFilesDir/maps/涿郡.svg').existsSync(), isTrue);
 
       final graphRaw = await gateway.storageInspectWorldGraph(
         appDataDir: tmpDir.path,
@@ -242,11 +242,11 @@ void main() {
       expect(exported.bytes.toInt(), greaterThan(400));
       expect(File(epubPath).existsSync(), isTrue);
 
-      // 验证标准 小说/ 目录格式已落盘
-      expect(chapterId, startsWith('正文/'));
+      // 验证标准 novel/ 目录格式已落盘
+      expect(chapterId, startsWith('chapters/'));
       expect(chapterId, endsWith('.md'));
       expect(
-        File('${tmpDir.path}/worlds/$worldId/files/小说/书目.yaml').existsSync(),
+        File('${tmpDir.path}/worlds/$worldId/files/novel/book.yaml').existsSync(),
         isTrue,
       );
 
@@ -371,7 +371,7 @@ void main() {
   test('Dart → FRB → Rust reads the pinned offline Skills catalog', () async {
     final catalog = await gateway.agentSkillsCatalog();
     expect(catalog.tag, 'v0.4.0');
-    expect(catalog.commit, '7cfea5a2fe413b7089fb5bf0c54e1ad920e5a03d');
+    expect(catalog.commit, '9ef006390499841bfb2602c0a521c0cd7c7f6d04');
     expect(catalog.bundleSha256, hasLength(64));
     expect(catalog.categories, hasLength(4));
     expect(catalog.skills, hasLength(16));
