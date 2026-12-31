@@ -54,7 +54,7 @@ The desktop client opens the public-domain sample with writing and roleplay pane
 
 - **Roleplay**: Open **Roleplay**, choose an opening plan, or start from scratch. **Roleplay Preferences** controls Writing Rules, Style Preset, Narrator, and Action Choices, including stripping numbered choices at the end of a reply into clickable buttons. **Manage Presets → Import SillyTavern Preset** imports SillyTavern Chat Completion presets.
 - **Writing**: Open **Writing** to draft across chapters and branch storylines, then run Continuity Check to catch setting conflicts. Sync new lore back to the Worldbook at the end of a chapter, and export to Markdown, TXT, or EPUB 3.
-- **Built-in AI Assistant**: Official skills (`v0.4.0`) ship offline on desktop. When using a Local CLI, the bundled MCP server attaches automatically to help construct Worldbooks, draw spatial maps, or co-author presets. Sessions support inline question prompts, permission confirmations, change review and restore, and searchable per-project history. For cross-device sync, enable WebDAV encryption in **Settings**.
+- **Built-in AI Assistant**: Official skills (`v0.4.1`) ship offline on desktop. When using a Local CLI, the bundled MCP server attaches automatically to help construct Worldbooks, draw spatial maps, or co-author presets. Sessions support inline question prompts, permission confirmations, change review and restore, and searchable per-project history. For cross-device sync, enable WebDAV encryption in **Settings**.
 
 ## Next Steps
 

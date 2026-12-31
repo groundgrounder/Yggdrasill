@@ -1,16 +1,16 @@
 {
   "repository": "https://github.com/groundgrounder/yggdrasill-skills",
-  "tag": "v0.4.0",
-  "commit": "9ef006390499841bfb2602c0a521c0cd7c7f6d04",
+  "tag": "v0.4.1",
+  "commit": "e202cb9e471d4042476ff2110cd2e429bb279bc2",
   "schemaVersion": 1,
   "skillsCount": 16,
   "fileCount": 36,
   "bundleSha256Scope": "gzip",
-  "bundleSha256": "65ede5ee4eb0ed5674bcc717cd35b319e883a668d40ab0b755429e99a124e60f",
+  "bundleSha256": "41720b7a750cf349ce572ef5b9996247ebfa105552f3aab8763c14fe33a0d42e",
   "files": [
     {
       "path": "catalog.json",
-      "sha256": "f059b53f873179d2debc69793eeffc22fc72cf69c2b3957b296dc77684147812"
+      "sha256": "58c3cb7fadc2bc86f985bbf86bd2f3e4c71292e898e8e39e56425f5198716c73"
     },
     {
       "path": "skills/ygg-canonize/SKILL.md",

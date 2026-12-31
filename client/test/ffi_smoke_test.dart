@@ -370,8 +370,8 @@ void main() {
 
   test('Dart → FRB → Rust reads the pinned offline Skills catalog', () async {
     final catalog = await gateway.agentSkillsCatalog();
-    expect(catalog.tag, 'v0.4.0');
-    expect(catalog.commit, '9ef006390499841bfb2602c0a521c0cd7c7f6d04');
+    expect(catalog.tag, 'v0.4.1');
+    expect(catalog.commit, 'e202cb9e471d4042476ff2110cd2e429bb279bc2');
     expect(catalog.bundleSha256, hasLength(64));
     expect(catalog.categories, hasLength(4));
     expect(catalog.skills, hasLength(16));
