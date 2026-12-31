@@ -557,8 +557,27 @@ export async function buildNovelContext(worldFiles, novelTree, chapterPath, opti
     ? options.writingStyle.trim()
     : (isText(novelTree?.book?.默认文风) ? novelTree.book.默认文风.trim() : '');
 
+  const CJK_RE = /[\u4e00-\u9fff]/u;
+  const languageSample = [
+    chapterTail,
+    chapter.outline,
+    isText(options.instruction) ? options.instruction : '',
+    chapter.title,
+    renderedWorld,
+  ].filter(Boolean).join('\n');
+  const preferEnglish = Boolean(languageSample.trim()) && !CJK_RE.test(
+    [chapterTail, chapter.outline, isText(options.instruction) ? options.instruction : ''].filter(Boolean).join('\n') || languageSample,
+  );
+  const styleBody = (preferEnglish && norms.style.preset?.i18n?.en?.body)
+    ? norms.style.preset.i18n.en.body
+    : norms.style.content;
+  const textNormsBody = (preferEnglish && norms.textNorms.preset?.i18n?.en?.body)
+    ? [norms.textNorms.preset.i18n.en.body, norms.textNorms.custom].filter(Boolean).join('\n')
+    : norms.textNorms.content;
+
   const systemLines = [
-    '你是一位严谨、细腻的中文长篇小说执笔助手。请严格遵循以下确定性世界书事实与视点约束进行写作，绝不吃书、绝不剧透未发生的未来事件。',
+    '你是一位严谨、细腻的长篇小说执笔助手。请严格遵循以下确定性世界书事实与视点约束进行写作，绝不吃书、绝不剧透未发生的未来事件。',
+    '【语种约束】严格按当前章节已写正文、本章梗概、写作指令或世界概况所使用的创作语种撰写正文：英文作品输出地道英文小说正文，中文作品输出自然中文小说正文，切勿混杂或擅自翻译语种。',
     '',
     '【写作锚点与硬约束】',
     `- 当前世界线：${resolvedWorldline ?? '主世界线'}`,
@@ -580,15 +599,15 @@ export async function buildNovelContext(worldFiles, novelTree, chapterPath, opti
     if (norms.style.length) {
       systemLines.push(`  - 建议篇幅：${norms.style.length}`);
     }
-    if (norms.style.content) {
-      for (const line of norms.style.content.split('\n').map(s => s.trim()).filter(Boolean)) {
+    if (styleBody) {
+      for (const line of styleBody.split('\n').map(s => s.trim()).filter(Boolean)) {
         systemLines.push(`  - ${line}`);
       }
     }
   }
   if (writingStyle) systemLines.push(`- 推荐文风：${writingStyle}`);
   if (norms.textNorms.enabled) {
-    systemLines.push('', '【文本规范】', norms.textNorms.content);
+    systemLines.push('', '【文本规范】', textNormsBody);
   }
 
   systemLines.push('', '【已发生历史事件（锚点之前）】');
@@ -1189,6 +1208,7 @@ export async function buildNovelReviewPrompt(worldFiles, novelTree, chapterPath,
     '请仅基于以下截至当前时间锚点的确定性世界书事实，审查小说正文是否存在：人物性格/口吻走样（ooc）、POV 视点越界泄密（pov_leak）、时空逻辑矛盾（timeline/spatial）、设定与道具关系冲突（setting_conflict）或前后文衔接断裂（continuity）。',
     '注意：本提示词已严格剥离未来事件；请勿依据任何未给出的后续剧情做推测，仅对照已确立事实审校。',
     '若无问题，返回空 issues 列表并在 summary 中给出简短结论。严格按 JSON Schema 输出。',
+    '输出语言要求：summary 以及每条 issues 的 title、excerpt、explanation、suggestion 必须使用与待审校章节正文相同的语言（英文章节返回英文审校说明，中文章节返回中文审校说明）。',
     '',
     `当前世界线：${resolvedWorldline ?? '主世界线'}`,
     `当前时间锚点：${resolvedTime}`,

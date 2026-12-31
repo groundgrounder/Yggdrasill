@@ -1039,26 +1039,40 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
       ? `4. 目标文风：${resolvedNorms.style.active}（补充：${resolvedStyleNote}）。`
       : `4. 目标文风：${resolvedNorms.style.active}。`)
     : `4. 目标文风：${style}。`;
+  const CJK_RE = /[\u4e00-\u9fff]/u;
+  const transcriptText = selectedFloors
+    .map(fl => [fl.input, fl.narration].filter(Boolean).join('\n'))
+    .filter(Boolean)
+    .join('\n');
+  const preferEnglish = Boolean(transcriptText.trim()) && !CJK_RE.test(transcriptText);
+  const styleBody = (preferEnglish && resolvedNorms?.style?.preset?.i18n?.en?.body)
+    ? resolvedNorms.style.preset.i18n.en.body
+    : resolvedNorms?.style?.content;
+  const textNormsBody = (preferEnglish && resolvedNorms?.textNorms?.preset?.i18n?.en?.body)
+    ? [resolvedNorms.textNorms.preset.i18n.en.body, resolvedNorms.textNorms.custom].filter(Boolean).join('\n')
+    : resolvedNorms?.textNorms?.content;
+
   const systemLines = [
     '你是一位资深小说改编编辑，负责将 Yggdrasill 交互式扮演记录润色改编为正式长篇小说章节。',
     '1. 忠实保留原扮演记录中的人物言行、抉择、因果转折与时间/地点状态，不得篡改既定事实。',
     '2. 彻底剥离交互提示、选项编号、轮次标记与第二人称操控腔，融合成完整文学叙事。',
     `3. 叙事视点：${pov ? `以「${pov}」为 POV 视点` : '第三人称贴近主角视点'}。`,
     targetStyleLine,
-    '5. 直接输出润色后的小说正文，不要附带元说明或系统标签。',
+    '5. 语种一致：输出章节正文必须与源扮演记录（transcript）保持同一语种（英文扮演记录改编为地道英文小说章节，中文扮演记录改编为自然中文小说章节）。',
+    '6. 直接输出润色后的小说正文，不要附带元说明或系统标签。',
   ];
   if (resolvedNorms?.style.enabled) {
     const styleGuideLines = [
       !pov && resolvedNorms.style.pov ? `建议叙事人称：${resolvedNorms.style.pov}` : '',
       resolvedNorms.style.length ? `建议篇幅：${resolvedNorms.style.length}` : '',
-      resolvedNorms.style.content,
+      styleBody,
     ].filter(Boolean);
     if (styleGuideLines.length) {
       systemLines.push('', `【文风指引：${resolvedNorms.style.active}】`, ...styleGuideLines);
     }
   }
   if (resolvedNorms?.textNorms.enabled) {
-    systemLines.push('', '【文本规范】', resolvedNorms.textNorms.content);
+    systemLines.push('', '【文本规范】', textNormsBody);
   }
   const systemPrompt = systemLines.join('\n');
   const userPrompt = [

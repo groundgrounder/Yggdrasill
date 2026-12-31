@@ -2334,77 +2334,152 @@ pub fn prepare_opening_prompt(
 
     let files_json =
         serde_json::to_string(&files).map_err(|e| format!("序列化世界书文件失败：{e}"))?;
-    let plan_summary =
-        inspect_graph_for_opening(&files_json, &save.state, &save.session, &meta.title)
-            .ok()
-            .and_then(|graph| {
-                let pid = save
-                    .state
-                    .pointer("/开局/方案")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())?;
-                graph
-                    .get("openingPlans")
-                    .and_then(Value::as_array)?
-                    .iter()
-                    .find(|p| p.get("id").and_then(Value::as_str) == Some(pid))
-                    .and_then(|p| p.get("summary"))
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(ToString::to_string)
-            });
+    let graph_opt =
+        inspect_graph_for_opening(&files_json, &save.state, &save.session, &meta.title).ok();
+    let plan_summary = graph_opt.as_ref().and_then(|graph| {
+        let pid = save
+            .state
+            .pointer("/开局/方案")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        graph
+            .get("openingPlans")
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|p| p.get("id").and_then(Value::as_str) == Some(pid))
+            .and_then(|p| p.get("summary"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+    });
+    let world_overview = graph_opt.as_ref().and_then(|graph| {
+        graph
+            .get("worldTexts")
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|item| {
+                let file = item.get("file").and_then(Value::as_str).unwrap_or("");
+                file.starts_with("世界概况/") && !file.starts_with("世界概况/世界线/")
+            })
+            .and_then(|item| extract_first_non_empty_text(item.get("content")))
+    });
+
+    let clean_hint = hint.trim();
+    let is_cjk = |c: char| ('\u{4e00}'..='\u{9fff}').contains(&c);
+    let lang_samples: Vec<&str> = [
+        meta.title.trim(),
+        plan_summary.as_deref().unwrap_or(""),
+        clean_hint,
+        world_overview.as_deref().unwrap_or(""),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect();
+    let prefer_english =
+        !lang_samples.is_empty() && !lang_samples.iter().any(|s| s.chars().any(is_cjk));
 
     let identity = extract_player_identity(&save.state);
-    let identity_line = if identity.get("mode").and_then(Value::as_str) == Some("roleplay") {
-        let role = identity
-            .get("display_name")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        format!("当前玩家身份：扮演角色「{role}」")
-    } else {
-        let name = identity
-            .get("display_name")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("未命名旅人");
-        let mut parts = vec![format!("当前玩家身份：自建角色「{name}」")];
-        if let Some(bio) = identity
-            .get("bio")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-        {
-            parts.push(format!("简介：{bio}"));
-        }
-        if let Some(appearance) = identity
-            .get("appearance")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-        {
-            parts.push(format!("外貌：{appearance}"));
-        }
-        parts.join("；")
-    };
-
     let (time_text, location_text, _) = extract_state_meta_fields(&save.state);
-    let mut lines = vec!["请直接描写第一幕开场场景正文。".to_string(), identity_line];
-    if !time_text.is_empty() {
-        lines.push(format!("当前时间：{time_text}"));
-    }
-    if !location_text.is_empty() {
-        lines.push(format!("当前地点：{location_text}"));
-    }
-    if let Some(summary) = plan_summary {
-        lines.push(format!("所选开局方案概述：{summary}"));
-    }
-    let clean_hint = hint.trim();
-    if !clean_hint.is_empty() {
-        lines.push(format!("创作者开场提示：{clean_hint}"));
-    }
-    lines.push(
-        "要求：贴合当前身份视角、地点、在场人物及已生效的文本规范与文风/行动选项约定，直接呈现场景正文；严禁输出 <命令>、JSON 或场外说明。".to_string(),
-    );
+    let lines = if prefer_english {
+        let identity_line = if identity.get("mode").and_then(Value::as_str) == Some("roleplay") {
+            let role = identity
+                .get("display_name")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            format!("Current player identity: playing character \"{role}\"")
+        } else {
+            let name = identity
+                .get("display_name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("Unnamed Traveler");
+            let mut parts = vec![format!("Current player identity: custom character \"{name}\"")];
+            if let Some(bio) = identity
+                .get("bio")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                parts.push(format!("Bio: {bio}"));
+            }
+            if let Some(appearance) = identity
+                .get("appearance")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                parts.push(format!("Appearance: {appearance}"));
+            }
+            parts.join("; ")
+        };
+        let mut en_lines = vec![
+            "Write the opening scene (Act I) directly in the same language as the work.".to_string(),
+            identity_line,
+        ];
+        if !time_text.is_empty() {
+            en_lines.push(format!("Current time: {time_text}"));
+        }
+        if !location_text.is_empty() {
+            en_lines.push(format!("Current location: {location_text}"));
+        }
+        if let Some(summary) = plan_summary {
+            en_lines.push(format!("Selected opening plan summary: {summary}"));
+        }
+        if !clean_hint.is_empty() {
+            en_lines.push(format!("Creator opening hint: {clean_hint}"));
+        }
+        en_lines.push(
+            "Requirements: stay faithful to the current identity perspective, location, characters present, and active text norms, style, and turn-option conventions. Output the opening scene prose directly in English; never output <command>, JSON, or out-of-character notes.".to_string(),
+        );
+        en_lines
+    } else {
+        let identity_line = if identity.get("mode").and_then(Value::as_str) == Some("roleplay") {
+            let role = identity
+                .get("display_name")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            format!("当前玩家身份：扮演角色「{role}」")
+        } else {
+            let name = identity
+                .get("display_name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("未命名旅人");
+            let mut parts = vec![format!("当前玩家身份：自建角色「{name}」")];
+            if let Some(bio) = identity
+                .get("bio")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                parts.push(format!("简介：{bio}"));
+            }
+            if let Some(appearance) = identity
+                .get("appearance")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                parts.push(format!("外貌：{appearance}"));
+            }
+            parts.join("；")
+        };
+        let mut zh_lines = vec!["请直接描写第一幕开场场景正文。".to_string(), identity_line];
+        if !time_text.is_empty() {
+            zh_lines.push(format!("当前时间：{time_text}"));
+        }
+        if !location_text.is_empty() {
+            zh_lines.push(format!("当前地点：{location_text}"));
+        }
+        if let Some(summary) = plan_summary {
+            zh_lines.push(format!("所选开局方案概述：{summary}"));
+        }
+        if !clean_hint.is_empty() {
+            zh_lines.push(format!("创作者开场提示：{clean_hint}"));
+        }
+        zh_lines.push(
+            "要求：贴合当前身份视角、地点、在场人物及已生效的文本规范与文风/行动选项约定，直接呈现场景正文；严禁输出 <命令>、JSON 或场外说明。".to_string(),
+        );
+        zh_lines
+    };
 
     serde_json::to_string(&json!({
         "system": rendered,
