@@ -548,8 +548,8 @@ fn outputs(events: &[AgentStreamEvent]) -> Vec<(&str, bool, Value)> {
 #[test]
 fn skills_pin_indexes_and_safe_reference_lookup() {
     let catalog = skills_catalog().unwrap();
-    assert_eq!(catalog.tag, "v0.3.5");
-    assert_eq!(catalog.commit, "c8a8316bc05a7e257a10d18d7b84eb5ad1aba86d");
+    assert_eq!(catalog.tag, "v0.4.0");
+    assert_eq!(catalog.commit, "7cfea5a2fe413b7089fb5bf0c54e1ad920e5a03d");
     assert_eq!(catalog.bundle_sha256.len(), 64);
     assert_eq!(catalog.categories.len(), 4);
     assert_eq!(catalog.skills.len(), 16);
@@ -571,12 +571,13 @@ fn skills_pin_indexes_and_safe_reference_lookup() {
     assert!(map_doc
         .references
         .iter()
-        .any(|r| r == "references/空间与底图规范.md"));
-    let map_ref = load_skill_doc("ygg-map", Some("references/空间与底图规范.md")).unwrap();
+        .any(|r| r == "references/spatial-and-basemap-spec.md"));
+    let map_ref =
+        load_skill_doc("ygg-map", Some("references/spatial-and-basemap-spec.md")).unwrap();
     assert!(!map_ref.content.is_empty());
     assert_eq!(
         map_ref.reference_path.as_deref(),
-        Some("references/空间与底图规范.md")
+        Some("references/spatial-and-basemap-spec.md")
     );
     let novel = load_skill_doc("ygg-novel", None).unwrap();
     assert!(novel.content.starts_with("---"));

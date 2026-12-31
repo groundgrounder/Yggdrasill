@@ -4,7 +4,7 @@
 
 Yggdrasill is an AI writing and roleplay workbench built on an open plain-text Worldbook (*lorebook / story bible*) and a deterministic world-state engine. Native clients for macOS, Windows, Linux, Android, and iOS, together with the `ygg` CLI, keep long-form writing, interactive roleplay, visual views, and AI assistants aligned on a single project.
 
-The official AI Agent skills library (`v0.3.5`, including the optional spatial map skill `ygg-map`) is maintained separately at [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills).
+The official AI Agent skills library (`v0.4.0`, including the optional spatial map skill `ygg-map`) is maintained separately at [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills).
 
 ## Onboarding Guides
 

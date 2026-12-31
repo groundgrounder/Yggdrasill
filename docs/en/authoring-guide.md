@@ -14,7 +14,7 @@ Core mechanics, prose rules, and CLI flags stay in their canonical documents for
 
 ## Environment Setup
 
-For first-time users, download the cross-platform client directly (it bundles the pure JS engine and offline `yggdrasill-skills v0.3.5`). Installation and initial setup are covered in [Quickstart](quickstart.md). To install the `ygg` CLI (`Node.js >= 20`) and official skills inside an external AI Agent without the client, see [External Integrations](integrations.md). For client architecture and building from source, see [`client/README.md`](../../client/README.md).
+For first-time users, download the cross-platform client directly (it bundles the pure JS engine and offline `yggdrasill-skills v0.4.0`). Installation and initial setup are covered in [Quickstart](quickstart.md). To install the `ygg` CLI (`Node.js >= 20`) and official skills inside an external AI Agent without the client, see [External Integrations](integrations.md). For client architecture and building from source, see [`client/README.md`](../../client/README.md).
 
 To get familiar with tool feedback first, run two read-only commands against the bundled public-domain sample *Romance of the Three Kingdoms* (Chapters 1–3, `examples/三国演义/世界书`):
 

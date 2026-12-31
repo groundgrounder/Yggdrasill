@@ -370,8 +370,8 @@ void main() {
 
   test('Dart → FRB → Rust reads the pinned offline Skills catalog', () async {
     final catalog = await gateway.agentSkillsCatalog();
-    expect(catalog.tag, 'v0.3.5');
-    expect(catalog.commit, 'c8a8316bc05a7e257a10d18d7b84eb5ad1aba86d');
+    expect(catalog.tag, 'v0.4.0');
+    expect(catalog.commit, '7cfea5a2fe413b7089fb5bf0c54e1ad920e5a03d');
     expect(catalog.bundleSha256, hasLength(64));
     expect(catalog.categories, hasLength(4));
     expect(catalog.skills, hasLength(16));
@@ -380,12 +380,12 @@ void main() {
     final mapDoc = await gateway.agentLoadSkillDoc('ygg-map');
     expect(mapDoc.skillId, 'ygg-map');
     expect(mapDoc.content, startsWith('---'));
-    expect(mapDoc.references, contains('references/空间与底图规范.md'));
+    expect(mapDoc.references, contains('references/spatial-and-basemap-spec.md'));
     final mapRef = await gateway.agentLoadSkillDoc(
       'ygg-map',
-      referencePath: 'references/空间与底图规范.md',
+      referencePath: 'references/spatial-and-basemap-spec.md',
     );
-    expect(mapRef.referencePath, 'references/空间与底图规范.md');
+    expect(mapRef.referencePath, 'references/spatial-and-basemap-spec.md');
     expect(mapRef.content, isNotEmpty);
     final doc = await gateway.agentLoadSkillDoc('ygg-novel');
     expect(doc.skillId, 'ygg-novel');

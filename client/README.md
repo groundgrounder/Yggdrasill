@@ -7,7 +7,7 @@ Cross-platform client project for Yggdrasill, built with Flutter and Rust (`flut
 ## Core Architecture
 
 - **Embedded Pure JS Engine**: At build time, `node client/scripts/prepare-engine.mjs` reuses the root repository's locked `esbuild@0.28.2` to bundle `core/pure.mjs`, generating `client/rust/assets/ygg_pure.generated.js`, `ygg_defaults.generated.json`, `ygg_card_shell.generated.json.gz`, and the sample package `sanguo.generated.zip` without modifying the pure JS kernel source.
-- **Bundled Official Skills Library**: At build time, `node client/scripts/prepare-skills.mjs` follows `client/skills-lock.json` to pin [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) (`v0.3.5`, including the optional spatial map skill `ygg-map`) and deterministically packs it into `client/rust/assets/ygg_skills.generated.json.gz` for fully offline verification and on-demand loading by the built-in Agent.
+- **Bundled Official Skills Library**: At build time, `node client/scripts/prepare-skills.mjs` follows `client/skills-lock.json` to pin [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) (`v0.4.0`, including the optional spatial map skill `ygg-map`) and deterministically packs it into `client/rust/assets/ygg_skills.generated.json.gz` for fully offline verification and on-demand loading by the built-in Agent.
 - **Rust Native Runtime (`client/rust/`)**:
   - `src/engine/`: Loads and executes the pure JS engine on a dedicated QuickJS worker thread, providing Worldbook validation, context routing, roleplay, and writing engine capabilities.
   - `src/llm/`: Pure `rustls` OpenAI-compatible SSE client with no OpenSSL dependency, supporting request cancellation, `/models` model-list fetching, reasoning effort (`reasoning_effort`), and `text`, `json_schema`, and `prompt_json` response format switching.
@@ -91,4 +91,4 @@ flutter test -r expanded
 YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart -r expanded
 ```
 
-`flutter test` includes the `copy_governance_test.dart` copy governance gate. `YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart` exercises Dart-to-Rust FFI calls against the Release dynamic library and verifies reading the bundled `yggdrasill-skills` (`v0.3.5`) catalog.
+`flutter test` includes the `copy_governance_test.dart` copy governance gate. `YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart` exercises Dart-to-Rust FFI calls against the Release dynamic library and verifies reading the bundled `yggdrasill-skills` (`v0.4.0`) catalog.

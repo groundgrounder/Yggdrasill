@@ -59,7 +59,7 @@ The desktop **Map** view displays the layered static-safe SVG terrain base map, 
 The built-in AI assistant handles authoring support and Worldbook maintenance, kept distinct from interactive roleplay.
 
 - **Model Connections**: Configure OpenAI-compatible API endpoints and keys for common providers, or switch on desktop to a locally installed and signed-in CLI Agent (such as Antigravity, Claude Code, Codex, OpenCode, or Gemini CLI) with the bundled MCP server attached automatically and no extra API key entry.
-- **Bundled Skills**: Official authoring skills (`v0.3.5`) ship offline inside the client, covering Worldbook construction, spatial map drafting, creative guideline presets, and writing collaboration. Roleplay turns stay in the **Roleplay** module.
+- **Bundled Skills**: Official authoring skills (`v0.4.0`) ship offline inside the client, covering Worldbook construction, spatial map drafting, creative guideline presets, and writing collaboration. Roleplay turns stay in the **Roleplay** module.
 - **Multi-Session History**: Conversations are saved per project with keyword search, backend filtering, inline question cards, tool permission prompts, and per-turn change review and restore.
 
 ## Cloud Sync
