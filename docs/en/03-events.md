@@ -2,9 +2,9 @@
 
 Changes to Session State happen in units of **Events** (`事件`). Chapter 1 explained that preset events specify their trigger window, prerequisites, core participants, and branches, where each branch writes to Session State through a mutation table and the confirmation policy decides who confirms the event. This chapter explains those rules in order: time, prerequisites, branches, mutations, confirmation, and classification; then a character's personal viewpoint inside an event, called a **Character Perspective** (`角色位置`); then how events connect via prerequisites into an **Event Tree** (`事件树`), how processes inside the tree are named as **Event Arcs** (`事件串`), how `if` lines are authored inside the Event Tree, how openings select pre-start history, and how authors inspect `if`-line consequences; finally it ties these rules together with several event groups from the sample *Romance of the Three Kingdoms*. Complete field tables for events, conditions, mutations, Character Perspectives, event arcs, and openings live in the [Event Reference](reference/events.md).
 
-Each preset event sits under `history/events/{eventID}/` with a model-visible `event.txt`, while Character Perspectives live under `characters/` in the same directory. Event fields fall into three groups. Structural fields read by code are: `事件ID` (event ID), `触发时间` (trigger window), `地点` (location), `确认策略` (confirmation policy), `核心参与者` (core participants), `门槛` (prerequisites), `默认分支` (default branch), and `分支` (branches), with mutation tables written inside each branch. `地点` is a list of location IDs used both to pick events relevant to the current location and, during roleplay, together with presence state to prevent physical duplication when a core participant travels with the player elsewhere; it is not a prerequisite. `关联事件` (related events) lists related event IDs for author reference only. Fields used for classification are `主类型` (main type), `标签` (tags), and `事件结果` (event outcomes); see "Classification."
+Each preset event sits under `history/events/{eventID}/` with a model-visible `event.txt`, while Character Perspectives live under `characters/` in the same directory. Event fields fall into three groups (canonical English keys shown; legacy Chinese aliases in parentheses). Structural fields read by code are: `event_id` (`事件ID`), `trigger_time` (`触发时间`), `location` (`地点`), `confirmation_policy` (`确认策略`: `auto` | `conditional` | `candidate_only`), `core_participants` (`核心参与者`), `prerequisites` (`门槛`), `default_branch` (`默认分支`), and `branches` (`分支`), with mutation tables (`changes`) written inside each branch. `location` is a list of location IDs used both to pick events relevant to the current location and, during roleplay, together with presence state to prevent physical duplication when a core participant travels with the player elsewhere; it is not a prerequisite. `related_events` (`关联事件`) lists related event IDs for author reference only. Fields used for classification are `main_type` (`主类型`), `tags` (`标签`), and `outcomes` (`事件结果`); see "Classification."
 
-Text fields read by the model are: `事件标题` (event title), `事件概要` (event summary), `影响范围` (impact scope), `叙事条件` (narrative condition), `公开信息` (public information), and `隐秘信息` (secret information). Event summary captures what the event is about in one sentence. Impact scope describes the scope affected by the event. Narrative condition is a Narrative Condition text field stating requirements that prerequisites cannot express and that must be judged by the Narrative Model. Public information contains facts widely known. Secret information is true, yet known only to those in the know, and does not enter context while the event is a candidate.
+Text fields read by the model are: `title` (`事件标题`), `summary` (`事件概要`), `scope` (`影响范围`), `narrative_conditions` (`叙事条件`), `public_info` (`公开信息`), and `secret_info` (`隐秘信息`). Event summary captures what the event is about in one sentence. Impact scope describes the scope affected by the event. Narrative condition is a Narrative Condition text field stating requirements that prerequisites cannot express and that must be judged by the Narrative Model. Public information contains facts widely known. Secret information is true, yet known only to those in the know, and does not enter context while the event is a candidate.
 
 Event IDs and event titles use neutral, in-world names based on the action, turning point, or outcome rather than a single character's viewpoint. Identity transitions—such as becoming a bodyguard or becoming a private tutor—are outcomes of branches written in mutation tables; they do not become standalone events and are not written into event IDs. Static prose never writes the session's confirmation status.
 
@@ -20,20 +20,20 @@ When a mutation from a later event makes an earlier event's prerequisites pass, 
 
 Event prerequisites and profile activation conditions share the same syntax, called a **Condition** (`条件`). A condition is a single-key mapping whose key is either a condition type or a combinator: `all` requires every item to be true, `any` requires at least one item to be true, and `none` requires every item to be false; combinator lists cannot be empty. Event-level prerequisites sit at the top level of the event; branch prerequisites sit inside the branch; omitting them means always true. Condition types belong to Layer 1, twelve in total:
 
-| Condition Type | Parameters | True When |
+| Condition Type (English / Legacy) | Parameters (English) | True When |
 |---|---|---|
-| `角色启用` (group enabled) | `角色组ID` | The Character Group is enabled in this session |
-| `角色版本` (group variant) | `角色组ID`, `版本ID` | Enabled and the specified variant is selected |
-| `事件确认` (event confirmed) | `事件ID`, optional `分支ID` | The event is confirmed or pending; when `分支ID` is given, the taken branch matches |
-| `事件串状态` (arc status) | `事件串ID`, `状态` | The event arc is not started (`未开始`), active (`进行中`), or completed (`已结束`) (see "Event Arcs") |
-| `当前时间` (current time) | `比较`, `值` | When `比较` is less-than (`小于`), Current Time's end is no later than `值`'s start; when greater-or-equal (`大于等于`), Current Time's start is no earlier than `值`'s start |
-| `剧情标记` (plot flag) | `标记ID`, `比较`, `值` | The flag's value in Session State equals or does not equal `值` |
-| `角色状态` (character state) | `角色组ID`, `字段`, `属于` | The field's value in Session State is among the values listed in `属于` |
-| `同处` (co-location) | At least two `角色组ID`s | All listed Character Groups share the same location (`所在`) |
-| `角色已出场` (character appeared) | `角色组ID` | The Character Group has already appeared (see Chapter 2 "Initialization") |
-| `当前场景` (current scene) | `地标`, `场景` | Current Location's landmark and scene both match |
-| `在场实力人数` (present power count) | `最低实力`, `最少人数`, optional excluded groups | Among those treated as present, the count whose overall power is at or above `最低实力` reaches `最少人数` |
-| `世界线` (worldline) | `世界线ID` | The session selected that worldline |
+| `character_enabled` (`角色启用`) | `character_group_id` | The Character Group is enabled in this session |
+| `character_variant` (`角色版本`) | `character_group_id`, `variant_id` | Enabled and the specified variant is selected |
+| `event_confirmed` (`事件确认`) | `event_id`, optional `branch_id` | The event is confirmed or pending; when `branch_id` is given, the taken branch matches |
+| `arc_state` (`事件串状态`) | `arc_id`, `state` | The event arc is `unstarted` (`未开始`), `in_progress` (`进行中`), or `ended` (`已结束`) |
+| `current_time` (`当前时间`) | `op`, `value` | `op: lt` (`小于`) or `gte` (`大于等于`) against `value` |
+| `plot_flag` (`剧情标记`) | `flag`, `op`, `value` | `op: eq` (`等于`) or `neq` (`不等于`) against `value` |
+| `character_state` (`角色状态`) | `character_group_id`, `path`, `in` | The field's value in Session State is among the values listed in `in` |
+| `co_located` (`同处`) | At least two `character_group_id`s | All listed Character Groups share the same location (`location`) |
+| `character_appeared` (`角色已出场`) | `character_group_id` | The Character Group has already appeared |
+| `current_scene` (`当前场景`) | `location`, `scene` | Current Location's landmark and scene both match |
+| `present_power_count` (`在场实力人数`) | `rank`, `min_count`, optional `exclude_groups` | Among those treated as present, the count whose overall power is at or above `rank` reaches `min_count` |
+| `worldline` (`世界线`) | `worldline_id` | The session selected that worldline |
 
 Evaluation produces one of three results: **true**, **false**, or **unknown**. Before sealing, every condition evaluates to unknown. Whenever state read by a condition is missing—for example, Current Location has not yet been written, or a Character Group's location has never been written and has no initial location—it evaluates to unknown. Under combinators: `all` is false if any item is false, otherwise unknown if any item is unknown, otherwise true; `any` is true if any item is true, otherwise unknown if any item is unknown, otherwise false; `none` is the negation of `any`, and negating unknown remains unknown. Gates and activation conditions treat unknown as false. `同处` is false if any listed Character Group is disabled, and unknown if any location is unknown. `在场实力人数` is unknown when the count is short while some present character has no value for overall power.
 
@@ -179,8 +179,8 @@ The following examples from *Romance of the Three Kingdoms* illustrate these rul
 Event arc `榜文聚义` reads:
 
 ```yaml
-概述: 幽州出榜招军，榜文行到涿县引出刘备；三人定交合流，盟誓聚勇、得资造械之事渐起。
-事件:
+summary: 幽州出榜招军，榜文行到涿县引出刘备；三人定交合流，盟誓聚勇、得资造械之事渐起。
+events:
   - 幽州出榜招军
   - 榜行涿县引刘备
   - 榜前定交
@@ -192,8 +192,8 @@ Event arc `榜文聚义` reads:
   - 二客赠资
   - 打造兵器
   - 投效认侄
-结局:
-  - 事件ID: 投效认侄
+endings:
+  - event_id: 投效认侄
 ```
 
 `幽州出榜招军`'s prerequisites reference `三路讨贼之诏` (outside this arc), so it contains no positive reference to another member inside this arc and is the arc's sole start; the remaining 10 events all positively reference upstream members inside the arc, ultimately leading to the ending `投效认侄`. When sealing at `中平001年04月02日` (opening plan `榜前长叹`), starts `幽州出榜招军` and `榜行涿县引刘备` are confirmed while ending `投效认侄` has not occurred, so `榜文聚义` is **active** (`进行中`); on `中平001年04月02日`, `榜前定交` is a **candidate** (`候选`), whereas `村店遇关羽` is **not applicable** (`不适用`) because it depends on the not-yet-confirmed `榜前定交` (becoming a candidate once `榜前定交` confirms). After `中平001年04月03日`, branch `结义` of `桃园结义` writes mutual `结义` relationships among `刘备`, `关羽`, and `张飞` and advances `刘备` to `刘备·结义起兵期`, while `打造兵器` adds `双股剑`, `青龙偃月刀`, `丈八点钢矛`, and `全身铠甲` for the three brothers.
@@ -207,14 +207,14 @@ Event arc `回末救卓之变` ends with `张飞怒欲杀卓`. That event (shown
 Downstream events link to it via `none`. For example, the Chapter 3 event `董卓应诏起兵` uses these prerequisites:
 
 ```yaml
-门槛:
+prerequisites:
   all:
-    - 事件确认:
-        事件ID: 暗发密诏
+    - event_confirmed:
+        event_id: 暗发密诏
     - none:
-        - 事件确认:
-            事件ID: 张飞怒欲杀卓
-            分支ID: 提刀杀卓
+        - event_confirmed:
+            event_id: 张飞怒欲杀卓
+            branch_id: 提刀杀卓
 ```
 
 Running `ygg if examples/三国演义/世界书 --branch 张飞怒欲杀卓:提刀杀卓` inspects the `if`-line consequences at timeline end `中平007年`: path comparison lists 1 changed branch (`张飞怒欲杀卓` shifting from `提刀悬置` to `提刀杀卓`), 30 dropped events (covering Dong Zhuo entering the capital and seizing power, the Wenmingyuan deposition council, Lu Bu killing Ding Yuan, the palace deposition, and the rest of that storyline), 0 new events, and 0 stalled event arcs. Separately, in `ygg if`'s single-event impact surface calculation, `桃园结义` has 42 direct/indirect downstream dependents and `张飞怒欲杀卓` has a positive impact surface of 14 events, while downstream effects cut off via `none` exclusion and plot flags appear separately in the path comparison.
@@ -224,14 +224,14 @@ Running `ygg if examples/三国演义/世界书 --branch 张飞怒欲杀卓:提�
 *Romance of the Three Kingdoms*' `history/opening-options.yaml` reads:
 
 ```yaml
-自由组合: false
-选项:
-  - 事件ID: 三张决意取天下
-    问题: 张角得书聚众之后，是否乘民心取天下？
-    选项:
+free_combination: false
+options:
+  - event_id: 三张决意取天下
+    question: 张角得书聚众之后，是否乘民心取天下？
+    choices:
       乘势取天下: 张角与二弟决意乘势举事取天下
       温和传教: 张角守普救世人之诫，止于传教，不举兵
-      未发生: 三张未及决意，事局另起
+      not_occurred: 三张未及决意，事局另起
 ```
 
 With `自由组合` set to `false`, players mainly choose between default history and the two opening plans:

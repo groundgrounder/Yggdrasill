@@ -80,37 +80,37 @@ All Layer 2 kinds and value domains, plus the machine-checkable portion of Layer
 
 A **Rank Sequence** (`等级序列`) is a list of ranks ordered from lowest to highest, referenced as `等级.{name}`. A card may declare several rank sequences for different fields. Each value in the sequence is called a rank, and ranks compare by their position in the sequence.
 
-`event-types.yaml` (event classification) declares legal values for three items. Main type (`主类型`) describes the primary object changed by an event (single-select); tags (`标签`) describe the event's form or theme (multi-select); and event outcomes (`事件结果`) describe the long-term results actually written by branches (multi-select, taking the union across all branches). These three are used solely for indexing and author review and do not participate in prerequisite evaluation. Each event outcome also declares the Session Variable fields backing it, enabling the checker to emit bidirectional hints: when a mutation table writes a field that lacks a corresponding event outcome, or when an event outcome is listed without any supporting mutation in the mutation tables. Under what conditions a profile applies is written in its activation condition (`生效条件`). `档案切期` (Stage Transition) is a reserved backing name indicating that one of the event's branches is referenced by a profile's activation condition. Event classification also declares which main type represents **World Events** (`世界事件`)—events that happen on schedule and write only world-level changes (see Chapter 3).
+`event-types.yaml` (event classification) declares legal values for three items: `main_types` (single-select primary object changed by an event; legacy `主类型`), `tags` (multi-select form or theme; legacy `标签`), and `outcomes` (multi-select long-term results written across branches; legacy `事件结果`). These three are used solely for indexing and author review and do not participate in prerequisite evaluation. Each outcome also declares backing Session Variable fields, enabling bidirectional checker hints. `profile_transition` (`档案切期`) is a reserved backing name indicating a branch is referenced by a profile's activation condition. `world_event` (`世界事件`) declares which main type represents world events that happen on schedule and write only world-level changes (see Chapter 3).
 
-`plot-flags.yaml` (plot flags) lists all legal values for each flag; the first value is the opening value written during Timeline Sealing. Prerequisites compare flags by equality or inequality, and event mutations write new values with the set (`设定`) operation.
+`plot-flags.yaml` (plot flags) lists all legal values for each flag; the first value is the opening value written during Timeline Sealing. Prerequisites compare flags by equality (`eq`) or inequality (`neq`), and event mutations write new values with `set` (`设定`).
 
-`character-types.yaml` (character classification) declares two flat lists: character packs (`角色包`) and categories (`分类`). Each Character Group belongs to one character pack and one category, used solely to list selectable characters at opening rather than acting as a whole-pack toggle.
+`character-types.yaml` (character classification) declares two flat lists: `packs` (`角色包`) and `categories` (`分类`). Each Character Group belongs to one pack and one category, used solely to list selectable characters at opening rather than acting as a whole-pack toggle.
 
-`text-rules.yaml` (writing rules declaration) declares the machine-checkable portion of Layer 5: extra banned words; ID naming rules, such as Chinese-only or requiring a class of IDs to start with a field's value followed by `·`; optional extra profile fields; and tightened **Length Budgets** (`长度预算`). Length budgets are advisory thresholds for Worldbook prose length counted in non-whitespace characters; exceeding a threshold emits a hint only, never an error. Layer 5 may only tighten them.
+`text-rules.yaml` (writing rules declaration) declares the machine-checkable portion of Layer 5: `banned_words` (`禁用词`), `id_rules` (`ID命名`), `extra_profile_fields` (`档案追加字段`), and tightened `length_budgets` (`长度预算`). Length budgets are advisory thresholds for Worldbook prose length counted in non-whitespace characters; exceeding a threshold emits a hint only, never an error. Layer 5 may only tighten them.
 
-`time-loop.yaml` (time rewind) is an optional declaration enabling a work-agnostic, general time-rewind and checkpoint mechanism. When absent or declaring `启用: false`, the Core Engine, routing, and protocol text are unaffected. When declaring `启用: true`: `回溯主体` (rewind subject) is required (a single ID or deduplicated list where each item is a Character Group ID or `玩家`); `跨周目保留字段` (cross-loop retained fields, optional, defaulting to empty) declares a whitelist of fields inherited from failed loops and modifiable via `保留变化` (supporting `世界.剧情标记.<flagID>`, declared Layer 2 world field paths, and `角色.<target>.<fieldPath>`, where `<target>` may be a concrete Character Group ID, `玩家`, or the dynamic placeholder `<主体>`; the five skeleton fields `在场`, `所在`, `已初始化`, `能力移除记录`, and `存亡` are strictly forbidden); `存档点策略` (checkpoint policy) accepts `单向不可逆前移` (forward-only, default) or `自由锚定` (free anchor); and `私密记忆上限` (private memory limit) accepts a map `{条数, 字符}` of positive integers (default 8 entries / 2,400 characters). The checker validates every declaration rule and cross-directory reference, reporting any error under `设定.时间回溯`; `ygg format` normalizes key order idempotently.
+`time-loop.yaml` (time rewind) is an optional declaration enabling a work-agnostic, general time-rewind and checkpoint mechanism. When absent or declaring `enabled: false` (`启用: false`), the Core Engine, routing, and protocol text are unaffected. When declaring `enabled: true`: `subjects` (`回溯主体`) is required (a single ID or deduplicated list where each item is a Character Group ID or `player`/`玩家`); `retained_fields` (`跨周目保留字段`, optional, defaulting to empty) declares a whitelist of fields inherited from failed loops and modifiable via `retained_changes` (supporting `world.plot_flags.<flagID>`, declared Layer 2 world field paths, and `character.<target>.<fieldPath>`, where `<target>` may be a concrete Character Group ID, `player`, or `<subject>`/`<主体>`; the five skeleton fields `present`, `location`, `initialized`, `ability_removal_records`, and `life_state` are strictly forbidden); `checkpoint_strategy` (`存档点策略`) accepts `monotonic` (`单向不可逆前移`, default) or `free_anchor` (`自由锚定`); and `private_memory_limit` (`私密记忆上限`) accepts a map `{count, chars}` (legacy `{条数, 字符}`) of positive integers (default 8 entries / 2,400 characters). The checker validates every declaration rule and cross-directory reference, reporting any error under `设定.时间回溯`; `ygg format` normalizes key order idempotently.
 
 ### Fields
 
-Entry libraries and Session Variables both declare fields using the same syntax. Every field declares exactly one kind:
+Entry libraries and Session Variables both declare fields using the same syntax. Every field declares exactly one kind (legacy Chinese aliases shown in parentheses):
 
 | Kind | Meaning |
 |---|---|
-| `形态` (shape) | Text field; writing formats are listed below |
-| `取值` (enum) | Value must lie inside a declared value domain (legal range) |
-| `引用` (reference) | Value must be a resolvable entry ID, Character Group ID, or event ID |
-| `子字段` (nested fields) | Composed of fixed sub-keys, each declared with the same syntax |
-| `映射` (map) | Dictionary with arbitrary keys and uniform structure, with key and value each declared using the same syntax |
-| `数值` (numeric) | Bounded integer clamped on overflow (Session Variables only) |
-| `集合` (set) | Unordered, deduplicated members that can only be added or removed item by item (Session Variables only) |
+| `shape` (`形态`) | Text field; writing formats are listed below |
+| `values` (`取值`) | Value must lie inside a declared value domain (legal range) |
+| `ref` (`引用`) | Value must be a resolvable entry ID, `character_group`, or `event` ID |
+| `subfields` (`子字段`) | Composed of fixed sub-keys, each declared with the same syntax |
+| `map` (`映射`) | Dictionary with arbitrary keys and uniform structure (`key` / `value`) |
+| `number` (`数值`) | Bounded integer clamped on overflow (Session Variables only) |
+| `set` (`集合`) | Unordered, deduplicated members added or removed item by item (Session Variables only) |
 
-`取值` and `引用` may add `列表` (list) to indicate a group of values. Entry library fields may add `适用类型` (applicable types) to restrict which entry types may carry the field.
+`values` and `ref` may add `list` (`列表`) to indicate a group of values. Entry library fields may add `applies_to` (`适用类型`) to restrict which entry types may carry the field.
 
-**Text Shape** (`形态`) defines the writing format of a text field in five forms: `文本` (a single non-empty sentence), `文本列表` (a list of sentences, one per item), `短语列表` (a list of phrases not ending in sentence punctuation such as `。！？；`), `情境列表` (single-key maps where the key writes the situation and the value writes the behavior), and `禁区列表` (each item starting with `不`).
+**Text Shape** (`shape` / `形态`) defines five forms: `text` (`文本`), `text_list` (`文本列表`), `phrase_list` (`短语列表`), `situation_list` (`情境列表`), and `ban_list` (`禁区列表`, accepting Chinese `不` prefix or English negative prefixes such as `never` / `do not` / `don't` / `must not` / `cannot`).
 
-A **Value Domain** (`值域`) may be an inline list of values, a rank sequence, the categories (called **Keys**, `键`) of an ability dimension, a calendar date, or a named **Vocabulary** (`词表`). A vocabulary is a value list declared by name under `词表` in `settings/session-vars.yaml`, referenced as `词表.{name}`, with its first value as the default. The equipment-status vocabulary (`词表.装备状态`) must be declared because Layer 1 equipment records reference it.
+A **Value Domain** (`values` / `值域`) may be an inline list of values, `ranks.{name}` (`等级.{name}`), `abilities.{dimension}` (`能力.{dimension}`), `calendar` (`纪年`), or `vocab.{name}` (`词表.{name}`). A vocabulary is declared under `vocab` in `settings/session-vars.yaml`, with its first value as the default. `vocab.equipment_state` (`词表.装备状态`) must be declared because Layer 1 equipment records reference it.
 
-The declaration kind also determines the field's layer. Fields using `取值`, `引用`, or `数值` belong to Layer 3; the checker verifies every value is inside its domain and every reference resolves. Fields using `形态` are text fields constrained by Layers 4 and 5. `子字段`, `映射`, and `集合` inherit their layer from their members. Declaring a field in Layer 2 therefore also specifies how the checker treats its values.
+The declaration kind also determines the field's layer. Fields using `values`, `ref`, or `number` belong to Layer 3; the checker verifies every value is inside its domain and every reference resolves. Fields using `shape` are text fields constrained by Layers 4 and 5. `subfields`, `map`, and `set` inherit their layer from their members. Declaring a field in Layer 2 therefore also specifies how the checker treats its values.
 
 ### Generation
 
@@ -145,7 +145,7 @@ Subdirectories inside a library use one of two **Organization Modes** (`分法`)
 
 The library root and each category directory (in category mode) may contain a same-named **Library Notes File** (`说明文件`, `.txt`) holding world content unique to that library or category. Notes files are constrained by Layers 4 and 5 and additionally forbid a set of system-perspective phrases. Omit the notes file when there is nothing unique to write, and do not repeat kinds or value domains declared in Layer 2. In hierarchical libraries, a file sharing a subdirectory's name is that instance's own entry, so only the file sharing the library root's name is a notes file. When routing expands an entry, a category-mode library attaches the root notes plus the notes of each containing category directory; a hierarchical library attaches only the root notes. Fixed roots do not hold notes files.
 
-Locations support four optional built-in machine fields. `坐标` gives the offset relative to the direct parent, with east, north, and up positive. `独立空间` lets a location and its descendants share a new local origin. `通道` connects passable locations. `底图` assigns an image and coverage bounds for child locations; the root world base map goes in `地点/地点.txt`. Pure numeric coordinates work standalone; length units and travel times depend on [Spatial Declarations](reference/worldbook.md#space).
+Locations support four optional built-in machine fields: `coords` (`坐标`) gives the offset relative to the direct parent (east, north, and up positive); `isolated_space` (`独立空间`) lets a location and its descendants share a new local origin; `channels` (`通道`) connects passable locations (`target`, `terrain`, `bidirectional`, `mode`); and `basemap` (`底图`, `{file, bounds}`) assigns an image and coverage bounds for child locations, with the root world base map placed in `locations/locations.txt` (legacy `地点/地点.txt`). Pure numeric coordinates work standalone; length units (`base_unit`, `unit_conversions`, `time_unit`, `travel_rates`, `default_mode`, `terrain_factors`) and travel times depend on [Spatial Declarations](reference/worldbook.md#space).
 
 Three libraries—skills (`技能`), equipment (`装备`), and locations (`地点`)—are read directly by the Protocol, with their names and certain fields defined by Layer 1: the skill library lets the Protocol compute a character's available skills; Session State records held equipment by equipment ID; and the location library supplies location parent-child relationships. Equipment entries also support an optional Layer 1 built-in boolean field `唯一` (default `false`) marking a one-of-a-kind artifact; the entry itself still does not record an original owner or current ownership state, while the Protocol enforces session-wide exclusive ownership from it (see Chapters 2 and 4). The location library is always organized hierarchically. **Current Location** (`当前地点`) consists of a landmark (`地标`) and a scene (`场景`), where the landmark is a location in the location library. The Protocol uses parent-child relationships to decide whether one location lies beneath another; Routing uses this to derive the **Location Chain** (`地点链`)—the current landmark and each enclosing ancestor location—so entries on the Location Chain, along with confirmed events and candidates occurring at those locations, enter context. Cards that do not use these three libraries may omit them.
 
@@ -232,46 +232,46 @@ When a Layer 2 declaration changes, every Layer 3 reference not migrated in sync
 The file for the event `张飞怒欲杀卓` is a `.txt` file, part of which the model reads:
 
 ```yaml
-事件ID: 张飞怒欲杀卓
-事件概要: 张飞大怒，声言亲赴血战救卓反受无礼，若不杀之难消其气，便要提刀入帐来杀董卓。
-主类型: 结交
-标签:
+event_id: 张飞怒欲杀卓
+summary: 张飞大怒，声言亲赴血战救卓反受无礼，若不杀之难消其气，便要提刀入帐来杀董卓。
+main_type: 结交
+tags:
   - 悬置
-事件结果:
+outcomes:
   - 史笔存照
   - 身份变化
   - 剧情条件变化
-触发时间:
-  最早: 中平001年05月15日
-  最晚: 中平001年05月15日
-地点:
+trigger_time:
+  earliest: 中平001年05月15日
+  latest: 中平001年05月15日
+location:
   - 董卓军寨（未名）
-确认策略: 自动确认
-核心参与者:
+confirmation_policy: auto
+core_participants:
   - 张飞
   - 董卓
   - 刘备
   - 关羽
-门槛:
-  事件确认:
-    事件ID: 白身受辱
-默认分支: 提刀悬置
-分支:
-  - 分支ID: 提刀悬置
-    分支条件: 张飞怒气正炽，提刀便要入帐来杀董卓。
-    分支结果: 刀未落，帐前之局悬而未决。
-  - 分支ID: 提刀杀卓
-    分支条件: 张飞怒不可按，提刀入帐杀董卓。
-    分支结果: 董卓死于张飞刀下，帐前大乱。
-    变化:
-      - 路径: 世界.剧情标记.董卓之命
-        操作: 设定
-        值: 已死于张飞之手
-      - 路径: 角色.董卓.职位.汉廷
-        操作: 移除
-      - 路径: 角色.董卓.身份
-        操作: 新增
-        值: 死于张飞刀下之将
+prerequisites:
+  event_confirmed:
+    event_id: 白身受辱
+default_branch: 提刀悬置
+branches:
+  - branch_id: 提刀悬置
+    branch_conditions: 张飞怒气正炽，提刀便要入帐来杀董卓。
+    branch_outcomes: 刀未落，帐前之局悬而未决。
+  - branch_id: 提刀杀卓
+    branch_conditions: 张飞怒不可按，提刀入帐杀董卓。
+    branch_outcomes: 董卓死于张飞刀下，帐前大乱。
+    changes:
+      - path: world.plot_flags.董卓之命
+        op: set
+        value: 已死于张飞之手
+      - path: character.董卓.职位.汉廷
+        op: remove
+      - path: character.董卓.身份
+        op: add
+        value: 死于张飞刀下之将
 ```
 
 Fields from several layers coexist inside the same file. `事件概要` and `分支结果` are text fields, and `分支条件` is a Narrative Condition; all are constrained by Layers 4 and 5: the checker scans them for banned words, em-dashes, and cliché phrasing, and *Romance of the Three Kingdoms* adds Layer 5 banned words in `settings/text-rules.yaml` (such as `史书`, `译文`, `回目`, `毛本`, and `罗贯中`). `主类型`, `标签`, `事件结果`, `触发时间`, `地点`, `核心参与者`, and `分支ID` belong to Layer 3: the trigger window must match the `中平` calendar format, the location `董卓军寨（未名）` must exist in the location library, and main type, tags, and event outcomes must exist in the event classification declaration. Every mutation's path, operation, and value must conform to Layer 2: `董卓之命` is a plot flag declared in `settings/plot-flags.yaml`, `职位` and `身份` are character fields declared in `settings/session-vars.yaml`, and `已死于张飞之手` is in `董卓之命`'s legal value list. `确认策略`, `默认分支`, and `变化` are machine fields stripped during assembly. What the model reads are the specific fields routing picks for events: as a candidate, event ID, title, summary, impact scope, public information, latest trigger window, and the ID, branch condition, and branch result of each branch whose prerequisites hold; after confirmation, event ID, title, summary, impact scope, actual time, the taken branch's result, public information, and secret information. Although `主类型`, `标签`, and `地点` are not stripped, the model does not read them.
@@ -280,36 +280,33 @@ Because both earliest and latest trigger times are `中平001年05月15日`, the
 
 ### Locations
 
-*Romance of the Three Kingdoms* declares the location library as hierarchical in `settings/libraries.yaml`, with two fields `类型` and `概况`:
+A hierarchical location library is declared in `settings/libraries.yaml` using `organization: hierarchy` and `fields` (legacy Chinese `分法: 按上下级`, `字段`, `必填`, `取值`, `形态`):
 
 ```yaml
-地点:
-  分法: 按上下级
-  字段:
-    类型:
-      必填: true
-      取值: [州郡, 城邑, 宫殿, 官署, 村落, 庄园, 山地, 战场, 道路, 军营, 陵墓]
-    概况:
-      必填: true
-      形态: 文本
+locations:
+  organization: hierarchy
+  fields:
+    type:
+      required: true
+      values: [province, city, palace, office, village, manor, mountain, battlefield, road, camp, tomb]
+    summary:
+      required: true
+      shape: text
 ```
 
-`地点/幽州/涿县/涿县.txt` shares the name of its containing directory, so it is the entry for the instance `涿县`, whose parent is `幽州` from the enclosing directory above. `地点/幽州/涿县/楼桑村.txt` differs from its containing directory's name, so it is the entry for `楼桑村`, whose parent is `涿县` from its containing directory. If a card additionally declares `上级类型` (for instance, restricting `村落` to sit only under `城邑`), the checker also validates parent-child pairings.
+`locations/youzhou/zhuoxian/zhuoxian.txt` (legacy Chinese example: `地点/幽州/涿县/涿县.txt`) shares the name of its containing directory, so it is the entry for `zhuoxian`, whose parent is `youzhou`. `locations/youzhou/zhuoxian/lousang-village.txt` differs from its containing directory's name, so its parent is `zhuoxian`. If a card additionally declares `allowed_parents` (`上级类型`), the checker also validates parent-child pairings.
 
-After the Narrative Model writes Current Location as `楼桑村`, routing produces the Location Chain `楼桑村`, `涿县`, `幽州`. The entry bodies of all three enter context—142 characters total, within the default per-library budget of 1,500 characters. The condition "Liu Bei's location belongs to `幽州`" holds whether Liu Bei is in `楼桑村` or `涿县`, because both lie beneath `幽州`.
+After the Narrative Model writes Current Location as `lousang-village`, routing produces the Location Chain `lousang-village`, `zhuoxian`, `youzhou`. The condition "Liu Bei's location belongs to `youzhou`" holds whether Liu Bei is in `lousang-village` or `zhuoxian`, because both lie beneath `youzhou`.
 
 ### Numeric Session Variable Declaration
 
-Numeric Session Variable syntax can be illustrated with a general affinity declaration. Suppose a card declares affinity in `settings/session-vars.yaml`:
+Numeric Session Variable syntax in `settings/session-vars.yaml` uses `map`, `key`, `ref`, `value`, and `number` (legacy Chinese keys: `映射`, `键`, `引用`, `值`, `数值`):
 
 ```yaml
-好感度: {映射: {键: {引用: 角色组}, 值: {数值: [-100, 100]}}}
+affinity:
+  map:
+    key: {ref: character_group}
+    value: {number: [-100, 100]}
 ```
 
-That single line establishes three things: affinity is tracked per Character Group with keys required to be Character Group IDs; values are integers from `-100` to `100`, clamped on overflow; and its values belong to Layer 3, so the checker validates every event writing it. During packing, the `{{可写字段}}` placeholder generates this rule for the model from that single line:
-
-```text
-角色.<角色组ID>.好感度.<角色组ID>：增加、减少；-100 至 100 的整数
-```
-
-If a branch writes `{路径: 角色.甲.好感度.乙, 操作: 增加, 值: 10}`, the checker verifies that the increment is a positive integer not exceeding the single-step delta cap (defaulting to 100 when undeclared) and that both `甲` and `乙` are enabled; if `乙` is not a core participant and prerequisites do not guarantee `乙` is enabled, the checker reports an error. When the Protocol executes this mutation during roleplay, an unset value starts at `0`, and the result is clamped to `-100` through `100`. If the author changes the range to `0` through `100`, changing only that single declaration line updates both the generated rule and the Protocol's clamping bounds together, while the checker's validation of the single-step delta cap remains unaffected.
+That declaration establishes that `affinity` is tracked per Character Group with values clamped to `[-100, 100]`. A branch mutation writes `{path: character.alice.affinity.bob, op: increase, value: 10}` (legacy Chinese `{路径, 操作: 增加, 值: 10}`), validated against `max_step_delta` (default `100`).

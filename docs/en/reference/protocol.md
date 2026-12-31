@@ -73,6 +73,8 @@ Exclusion records written during Timeline Sealing contain only `状态`.
 | `累计回溯次数` | Non-negative integer |
 | `私密记忆` | List; each item allows only `{轮次, 回溯前时间, 主体, 摘要}` |
 
+See [Worldbook Reference — Time Loop](worldbook.md#time-loop-settingstime-loopyaml) for the full `settings/time-loop.yaml` declaration table (`enabled`, `subjects`, `retained_fields`, `checkpoint_strategy` [`monotonic` | `free_anchor`], and `private_memory_limit` [`count`, `chars`]).
+
 ## Layer 2 Fields
 
 All keys in `settings/session-vars.yaml` (legacy `设定/本局变量.yaml`) belong to Layer 2.

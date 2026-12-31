@@ -4,7 +4,7 @@ This guide covers daily writing, interactive roleplay, creative guideline preset
 
 ## Project Layout
 
-A complete Yggdrasill project lives in a single root directory `<project>/` with sibling subdirectories divided by role. On disk, directory and YAML file names use Chinese literals directly parsed by the engine:
+A complete Yggdrasill project lives in a single root directory `<project>/` with sibling subdirectories divided by role. New projects use canonical English directory names and YAML keys (legacy Chinese directory names and keys remain 100% compatible for reading and validation; migrate with `ygg migrate <project> --to-english`):
 
 ```text
 <project>/
@@ -16,7 +16,7 @@ A complete Yggdrasill project lives in a single root directory `<project>/` with
 │   └── notes/         # Outlines and memos (excluded from book export)
 ├── guidelines/             # Project-level creative guideline preset pool and defaults
 │   ├── config.yaml     # Default Writing Rules and Style Preset bindings
-│   ├── 文本guidelines/     # Custom Writing Rules presets (.md)
+│   ├── rules/          # Custom Writing Rules presets (.md)
 │   ├── styles/         # Custom Style Preset files (.md)
 │   └── narrators/         # Custom Narrator presets (.md)
 ├── author/         # Author working notes, reading ledgers, default card export directory
@@ -32,7 +32,7 @@ Boundary rules:
 
 - `ygg check` and `ygg pack` read only `worldbook/` and `yggdrasill.yaml` (plus `card.yaml` and optional `appearance/` when packing). They ignore `author/`, `reference/`, `novel/`, `guidelines/`, and `saves/`, so editing drafts, presets, or saves never changes the Worldbook hash or program fingerprint.
 - `guidelines/` is shared by both writing and roleplay, while each mode stores its active bindings independently.
-- `maps/` holds static base-map assets only. Coordinates and routes remain governed by `worldbook/settings/空间.yaml` and `worldbook/locations/`.
+- `maps/` holds static base-map assets only. Coordinates and routes remain governed by `worldbook/settings/space.yaml` (legacy Chinese `设定/空间.yaml`) and `worldbook/locations/`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/vis-flywheel-en-dark.svg">
@@ -74,19 +74,19 @@ ygg novel list <project>
 
 ### Chapter Anchors
 
-Optional YAML frontmatter at the top of each chapter (or scene) Markdown file accepts Chinese engine keys: `标题` (title), `状态` (status), `梗概` (summary), `时间` (time), `世界线` (worldline), `地点` (location), `场景` (scene), `视角` (POV), `出场` (cast), `锚点事件` (anchor event), `目标事件` (target event), and `叙事顺序` (narrative order).
+Optional YAML frontmatter at the top of each chapter (or scene) Markdown file accepts canonical English keys (legacy Chinese keys remain supported): `title` (`标题`), `status` (`状态`), `synopsis` (`梗概`), `time` (`时间`), `worldline` (`世界线`), `location` (`地点`), `scene` (`场景`), `pov` (`视角`), `cast` (`出场`), `anchor_event` (`锚点事件`), `target_event` (`目标事件`), and `narrative_order` (`叙事顺序`).
 
-- Setting `时间`, `世界线`, and `锚点事件` limits context routing to facts that occurred up to that point so later events do not leak into earlier chapters.
-- Setting `视角` to a Character Group ID filters out private knowledge and subjective memories held only by other characters. Leaving it blank uses an omniscient POV.
+- Setting `time`, `worldline`, and `anchor_event` limits context routing to facts that occurred up to that point so later events do not leak into earlier chapters.
+- Setting `pov` to a Character Group ID filters out private knowledge and subjective memories held only by other characters. Leaving it blank uses an omniscient POV.
 - HTML comments (`<!-- ... -->`) in chapter text hold author Chapter Beats: they are sent to the model during generation and stripped from word counts and exports.
 
 ### Continuity Check
 
-Click **Continuity Check** in the writing toolbar, or run `ygg novel check <project>`, to run five deterministic checks: reference validity, chronological reversal (exempting `倒叙` flashbacks and `插叙` interludes), character lifecycles, premature future or mutually exclusive events, and branch history-choice consistency. Add `--deep-prompt` to emit a prompt for model-assisted narrative review.
+Click **Continuity Check** in the writing toolbar, or run `ygg novel check <project>`, to run five deterministic checks: reference validity, chronological reversal (exempting `flashback`/`倒叙` and `intercut`/`插叙`), character lifecycles, premature future or mutually exclusive events, and branch history-choice consistency. Add `--deep-prompt` to emit a prompt for model-assisted narrative review.
 
 ### Sync to Worldbook
 
-After writing new characters, items, or events, click **Sync to Worldbook** (requests fire only after clicking **Start Sync**) to extract lore update proposals from the chapter, preview and validate them, and write approved updates into `worldbook/`. The chapter is then marked with `已记账: true` on disk (displayed as **Synced** in the UI). CLI equivalents:
+After writing new characters, items, or events, click **Sync to Worldbook** (requests fire only after clicking **Start Sync**) to extract lore update proposals from the chapter, preview and validate them, and write approved updates into `worldbook/`. The chapter is then marked with `synced: true` (`已记账: true`) on disk (displayed as **Synced** in the UI). CLI equivalents:
 
 ```sh
 ygg novel sync-prompt <project> <chapter-rel-path> --out proposal-prompt.txt
@@ -130,7 +130,7 @@ The pool has three categories with nine built-in read-only baselines (1 Writing 
 
 | Category | Built-in Read-Only Presets |
 |---|---|
-| Writing Rules (`文本guidelines/`) | `内置默认` (built-in default) |
+| Writing Rules (`rules/`) | `builtin` (`内置默认`, built-in default) |
 | Style Preset (`styles/`) | `冷峻简练` (spare/cool), `轻对话感` (dialogue-light), `电影感慢节奏` (slow cinematic), `古风古典` (classical), `克制悬疑` (restrained suspense), `轻松群像` (light ensemble) |
 | Narrator (`narrators/`) | `客观史官` (objective chronicler), `场外吐槽役` (off-stage commentator) |
 
@@ -173,7 +173,7 @@ Open **Roleplay Preferences** (CLI: `ygg play config <saveId>`) to adjust per-sa
 
 ## Spatial Maps
 
-When a project needs geography, distance calculations, or spatial awareness, declare physical scale in `worldbook/settings/空间.yaml` (`基准单位` base unit, `单位换算` conversions, `时间基准` time base, `行程速率` travel rates, `默认行程` default rate, and optional `地形系数` terrain multipliers). Then add 3D coordinates (`坐标`), routes (`通道`), and optional `独立空间` flags under `worldbook/locations/`.
+When a project needs geography, distance calculations, or spatial awareness, declare physical scale in `worldbook/settings/space.yaml` (legacy Chinese `设定/空间.yaml`) using `base_unit`, `unit_conversions`, `time_unit`, `travel_rates`, `default_mode`, and optional `terrain_factors`. Then add 3D `coords`, `channels`, optional `isolated_space`, and optional `basemap` fields under `worldbook/locations/`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/map-dark.png">

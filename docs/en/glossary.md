@@ -150,7 +150,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **ID**: An object's identifier, matching its filename or directory name for character groups, profiles, preset events, event arcs, opening plans, and entries. Layer 1 requires non-empty strings without leading/trailing whitespace, `.`, `/`, `\`, or reserved words (`玩家`, `__proto__`, `constructor`, `prototype`). Layer 4 encourages meaningful in-world phrases rather than coded identifiers (among IDs using only ASCII letters, digits, `_`, or `-`, hinting on `_`, digits, hyphens outside title-cased compound proper-name form such as `Saint-Denis`, lower camelCase, three-or-more-segment spaceless PascalCase, or all-uppercase codes of 2+ characters) and hints above 12 characters without Latin letters or 36 characters with Latin letters. Layer 5 enforces rules from `settings/text-rules.yaml` (see Chapters 1–3).
 
-**Display Name** (名称 / 显示名): Human-readable labels: `名称` on entries, `事件标题` on events (both defaulting to ID), and `显示名` on character groups and variants (resolved in order: selected variant, character group, group ID) (see Chapters 1–3 and 5).
+**Display Name** (`display_name` / 名称 / 显示名): Human-readable labels: `name` (`名称`) on entries, `title` (`事件标题`) on events (both defaulting to ID), and `display_name` (`显示名`) on character groups and variants (resolved in order: selected variant, character group, group ID) (see Chapters 1–3 and 5).
 
 **Extension Convention** (扩展名约定): `.txt` files hold model-facing content (stripped of machine fields before routing). `.yaml` files hold tool data, with only specific user- or model-facing fields checked for wording and injected (group display names/aliases, variant display names/aliases/summaries, arc overviews, opening option questions/labels, opening plan overviews). Both extensions use YAML syntax; the extension marks the reader, not the parser (see Chapter 1).
 
@@ -184,7 +184,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Alias** (别名): Alternate names used to detect mentions of a character, declared at group or variant level (variant aliases apply only when that variant is selected). Duplicate aliases within one group are errors; duplicates across groups emit warnings (see Chapter 2).
 
-**Profile / Stage Profile** (档案 / 时期档案): Stable facts and behavioral patterns for a variant during one era. Each profile directory under `characters/{groupID}/profiles/{profileID}/` holds Character Voice & Persona and optional stage basic info (deltas only when group-level basic info exists). Structural metadata (`适用版本`, `默认`, `前置档案`, `生效条件`, `初始能力`, `初始装备`) lives in `group.yaml`. Profiles describe how a character acts, never mutable session states like current affinity, office, inventory, wounds, or location (see Chapter 2).
+**Profile / Stage Profile** (档案 / 时期档案): Stable facts and behavioral patterns for a variant during one era. Each profile directory under `characters/{groupID}/profiles/{profileID}/` holds Character Voice & Persona (`persona.txt`) and optional stage basic info (`basic-info.txt`, deltas only when group-level basic info exists). Structural metadata (`variants`, `default`, `parent_profile`, `condition`, `initial_abilities`, `initial_equipment`; legacy Chinese `适用版本`, `默认`, `前置档案`, `生效条件`, `初始能力`, `初始装备`) lives in `group.yaml`. Profiles describe how a character acts, never mutable session states like current affinity, office, inventory, wounds, or location (see Chapter 2).
 
 **Profile Entry** (档案项): One item in `group.yaml`'s profile list, matching subdirectories under `profiles/` one-to-one (see Chapter 2).
 
@@ -224,11 +224,11 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Event** (事件): The basic unit of history, either preset (`预设事件`, under `history/events/{eventID}/` with `event.txt` and `characters/` perspectives) or dynamic (`动态事件`, created at runtime during roleplay via Background State Update or inline command without prerequisites or branches) (see Chapters 3 and 4).
 
-**Confirmation Policy** (确认策略): Machine field with three modes: **auto-confirm** (confirmed during sealing or queued as pending when its window closes with satisfied prerequisites and a selectable branch), **conditional** (eligible during sealing, requires narrative confirmation during roleplay, excluded once its window closes), and **candidate-only** (excluded from sealing; confirmed only during live roleplay) (see Chapters 3 and 4).
+**Confirmation Policy** (`confirmation_policy` / 确认策略): Machine field with three modes: **`auto`** (`自动确认`, confirmed during sealing or queued as pending when its window closes with satisfied prerequisites and a selectable branch), **`conditional`** (`条件确认`, eligible during sealing, requires narrative confirmation during roleplay, excluded once its window closes), and **`candidate_only`** (`仅作候选`, excluded from sealing; confirmed only during live roleplay) (see Chapters 3 and 4).
 
-**Trigger Window** (触发时间): Required `[earliest, latest]` range during which an event may occur (both endpoints inclusive; `latest` is required). Events have no multi-period duration; spans belong in event arcs. Prerequisite events must end no later than dependent events (see Chapter 3).
+**Trigger Window** (`trigger_time` / 触发时间): Required `{earliest, latest}` range during which an event may occur (both endpoints inclusive; `latest` is required). Events have no multi-period duration; spans belong in event arcs. Prerequisite events must end no later than dependent events (see Chapter 3).
 
-**Core Participants** (核心参与者): Character Groups required for an event to exist. If any is disabled, the event is excluded. World events typically have none (see Chapters 3 and 4).
+**Core Participants** (`core_participants` / 核心参与者): Character Groups required for an event to exist. If any is disabled, the event is excluded. World events typically have none (see Chapters 3 and 4).
 
 **Actual Participants** (实际参与者): Participants stored in the event record. Equals core participants for sealed/pending events, or core participants unioned with explicitly added participants during narrative confirmation (see Chapter 4).
 

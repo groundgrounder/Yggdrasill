@@ -233,6 +233,18 @@ All keys in `settings/text-rules.yaml` belong to Layer 5 and may only tighten or
 | `extra_profile_fields` | `档案追加字段` | Map: `basic_info` (`基本信息`) or `persona` (`角色印象`) -> added optional fields using [Field Syntax](#field-syntax); must not collide with existing fields and must not be required |
 | `length_budgets` | `长度预算` | Map: target (`same_name_note`, `basic_info`, `persona`, `event`) -> positive integer, no greater than the Layer 4 budget; see [Wording Checks](#wording-checks) |
 
+## Time Loop (`settings/time-loop.yaml`)
+
+`settings/time-loop.yaml` (legacy Chinese `设定/时间回溯.yaml`) declares time rewind, checkpoint strategy, and private memory retention limits.
+
+| Key (English) | Legacy Alias | Required | Syntax |
+| --- | --- | --- | --- |
+| `enabled` | `启用` | Yes | Boolean; enables time rewind commands and state when `true` |
+| `subjects` | `回溯主体` | When enabled | Non-empty, duplicate-free list of Character Group IDs (supports `<subject>` placeholder) |
+| `retained_fields` | `跨周目保留字段` | No | Allowlist of English dot-paths permitted in `trigger_rollback.retained_changes` (compatible with legacy Chinese paths and `<subject>` / `<主体>`; forbids `present`, `location`, `initialized`, `ability_removal_records`, and `life_state`) |
+| `checkpoint_strategy` | `存档点策略` | No | Enum: `monotonic` (`单向不可逆前移`, default) or `free_anchor` (`自由锚定`) |
+| `private_memory_limit` | `私密记忆上限` | No | Map: `{count: <positive int>, chars: <positive int>}` (legacy keys `条数`, `字符`), controlling FIFO pruning of private rewind memories |
+
 ## Wording Checks
 
 Wording checks scan: text fields in entries, library notes files, profiles, and text-container `.txt` files; fields other than structural fields in events and Character Perspectives; and the `.yaml` fields listed under [Extensions](#extensions).

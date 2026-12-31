@@ -6,13 +6,13 @@ Characters in a Worldbook are organized by **Character Group** (`角色组`), th
 
 A Character Group is the subject referenced by Session Variables, event participants, and relationships: Session State tracks character state by Character Group, events list core participants by Character Group, and map fields keyed by Character Group use it as their key. A Character Group's directory is `characters/{groupID}/`, containing `group.yaml`, a `profiles/` directory holding each stage profile, and an optional group-level `basic-info.txt`. `group.yaml` is tool data: the display names and aliases of the Character Group and its variants enter context, variant summaries are displayed to players, and the remaining fields are read only by tools. The Character Group ID comes from the directory name and is not repeated inside the file.
 
-Fields in `group.yaml` are, in order: `显示名` (display name), `别名` (aliases), `角色包` (character pack), `分类` (category), `默认启用` (default enabled), `默认版本` (default variant), `初始化方式` (initialization mode), `初始所在` (initial location), `版本` (variants), and `档案` (profile entries); optional fields without content omit the entire key. Display name is how the Character Group is addressed in context, defaulting to the Character Group ID when omitted. Aliases are alternate names used to detect when the character is mentioned; aliases must not duplicate within the same Character Group (including variant aliases). When two different Character Groups share an alias, the checker emits a hint rather than failing. Character pack and category each take one value from `settings/character-types.yaml`, used solely to organize selectable characters at opening rather than as whole-pack toggles. Default enabled determines whether a Character Group participates in the session when not explicitly specified at opening. Enablement and selected variant are written into Opening Setup during Timeline Sealing; disabled Character Groups never appear, and events listing any disabled group among their core participants are excluded. Variants and profiles are covered below; initialization mode and initial location are covered under "Initialization." `玩家` is a reserved ID and may not be used by any Character Group.
+Fields in `group.yaml` are, in order (legacy Chinese keys shown in parentheses): `display_name` (`显示名`), `aliases` (`别名`), `pack` (`角色包`), `category` (`分类`), `enabled_by_default` (`默认启用`), `default_variant` (`默认版本`), `init_mode` (`初始化方式`: `explicit` or `on_appearance`), `initial_location` (`初始所在`), `variants` (`版本`), and `profiles` (`档案`); optional fields without content omit the entire key. Display name is how the Character Group is addressed in context, defaulting to the Character Group ID when omitted. Aliases are alternate names used to detect when the character is mentioned; aliases must not duplicate within the same Character Group (including variant aliases). When two different Character Groups share an alias, the checker emits a hint rather than failing. `pack` and `category` each take one value from `settings/character-types.yaml`, used solely to organize selectable characters at opening rather than as whole-pack toggles. `enabled_by_default` determines whether a Character Group participates in the session when not explicitly specified at opening. Enablement and selected variant are written into Opening Setup during Timeline Sealing; disabled Character Groups never appear, and events listing any disabled group among their core participants are excluded. Variants and profiles are covered below; `init_mode` and `initial_location` are covered under "Initialization." `player` (`玩家`) is a reserved ID and may not be used by any Character Group.
 
 ## Variants
 
-Variants are alternate characters selectable for the same Character Group at opening, with one chosen per session. The same slot may take different genders or follow different paths in different sessions—for example, a Character Group offering selectable Variant A and Variant B, or appearing in male and female variants. These differences are written as distinct variants. Each variant requires `版本ID` and accepts optional `显示名` (display name), `别名` (aliases), and `简介` (summary): a variant's aliases take effect only when that variant is selected, and its summary is shown to players when selecting variants at opening. The display name entering context resolves in order: selected variant's `显示名`, then Character Group's `显示名`, then Character Group ID.
+Variants are alternate characters selectable for the same Character Group at opening, with one chosen per session. Each variant requires `variant_id` (`版本ID`) and accepts optional `display_name` (`显示名`), `aliases` (`别名`), and `summary` (`简介`): a variant's aliases take effect only when that variant is selected, and its summary is shown to players when selecting variants at opening. The display name entering context resolves in order: selected variant's `display_name`, then Character Group's `display_name`, then Character Group ID.
 
-A Character Group may omit `版本`, which is treated as having a single variant whose variant ID equals the Character Group ID, with both `默认版本` and each profile's `适用版本` omitted. A Character Group that declares `版本`—even with only one item—must also declare `默认版本` and every profile's `适用版本`. `默认版本` must be one of the declared variants, and variant IDs must not duplicate. Differences between variants reside in profiles, and each variant must have at least one applicable profile (see "Profiles" and "Profile Resolution").
+A Character Group may omit `variants`, which is treated as having a single variant whose `variant_id` equals the Character Group ID, with both `default_variant` and each profile's `variants` omitted. A Character Group that declares `variants`—even with only one item—must also declare `default_variant` and every profile's `variants`. `default_variant` must be one of the declared variants, and variant IDs must not duplicate. Differences between variants reside in profiles, and each variant must have at least one applicable profile (see "Profiles" and "Profile Resolution").
 
 ## Abilities
 
@@ -87,40 +87,40 @@ In both modes, at the end of sealing, session-wide exclusive ownership cleanup r
 
 The following real Character Groups from the sample *Romance of the Three Kingdoms*, supplemented with brief generic syntax examples, illustrate how these rules take shape. *Romance of the Three Kingdoms* contains 37 Character Groups and 45 profiles; `刘备`, `关羽`, `张飞`, `卢植`, `曹操`, and `董卓` have multiple stage profiles, while the remaining groups are single-variant, single-profile. Multi-variant and explicit-confirmation mechanics not used in the main sample are illustrated with generic examples afterward.
 
-### Liu Bei
+### Liu Bei (`group.yaml` Canonical English Schema)
 
-`刘备`'s `group.yaml` is below; single-variant groups omit `版本` and `适用版本`:
+`刘备`'s `group.yaml` uses canonical English keys (legacy Chinese keys remain 100% compatible); single-variant groups omit `variants` and each profile's `variants`:
 
 ```yaml
-显示名: 刘备
-别名:
+display_name: 刘备
+aliases:
   - 玄德
-角色包: 第一回群像
-分类: 结义兄弟
-默认启用: true
-初始化方式: 出场自动
-初始所在: 涿县
-档案:
-  - 档案ID: 刘备·白身期
-    默认: true
-    初始能力:
+pack: 第一回群像
+category: 结义兄弟
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: 涿县
+profiles:
+  - profile_id: 刘备·白身期
+    default: true
+    initial_abilities:
       勇力: 骁勇
-  - 档案ID: 刘备·结义起兵期
-    前置档案: 刘备·白身期
-    生效条件:
-      事件确认:
-        事件ID: 桃园结义
-        分支ID: 结义
-  - 档案ID: 刘备·安喜县尉期
-    前置档案: 刘备·结义起兵期
-    生效条件:
-      事件确认:
-        事件ID: 微铨安喜县尉
-  - 档案ID: 刘备·平原县令期
-    前置档案: 刘备·安喜县尉期
-    生效条件:
-      事件确认:
-        事件ID: 赦罪守平原
+  - profile_id: 刘备·结义起兵期
+    parent_profile: 刘备·白身期
+    condition:
+      event_confirmed:
+        event_id: 桃园结义
+        branch_id: 结义
+  - profile_id: 刘备·安喜县尉期
+    parent_profile: 刘备·结义起兵期
+    condition:
+      event_confirmed:
+        event_id: 微铨安喜县尉
+  - profile_id: 刘备·平原县令期
+    parent_profile: 刘备·安喜县尉期
+    condition:
+      event_confirmed:
+        event_id: 赦罪守平原
 ```
 
 `显示名` is `刘备` and `别名` is `[玄德]`; `玄德` detects whether recent messages mention Liu Bei. `初始所在` is `涿县`. `刘备·白身期` is the default profile, and the other three advance in sequence along the prerequisite chain: confirming `桃园结义` on branch `结义` transitions to `刘备·结义起兵期`, confirming `微铨安喜县尉` transitions to `刘备·安喜县尉期`, and confirming `赦罪守平原` transitions to `刘备·平原县令期`. All three later stages inherit `勇力: 骁勇` from `白身期` along the prerequisite chain.
@@ -136,24 +136,24 @@ All Character Groups in *Romance of the Three Kingdoms* are single-variant. For 
 
 ### Liu Bei: Oath Stage
 
-This stage uses the group-level baseline in `characters/刘备/basic-info.txt` and omits `basic-info.txt` from the stage directory. The group-level file reads:
+This stage uses the group-level baseline in `characters/刘备/basic-info.txt` and omits `basic-info.txt` from the stage directory (canonical English keys shown; legacy Chinese keys remain compatible):
 
 ```yaml
-姓名: 刘备
-性别: 男
-种族: 汉人
-出身: 涿县楼桑村人，与母以贩屦织席起家。
-稳定体貌:
-  体型: 身长七尺五寸。
-  特征:
+name: 刘备
+gender: 男
+species: 汉人
+origin: 涿县楼桑村人，与母以贩屦织席起家。
+appearance:
+  build: 身长七尺五寸。
+  features:
     - 两耳垂肩
     - 双手过膝
     - 目能自顾其耳
     - 面如冠玉
     - 唇如涂脂
-能力特征:
-  特征: []
-  技能补充: []
+abilities:
+  traits: []
+  skill_notes: []
 ```
 
 The file omits profile ID, which comes from the directory name. The same era's `persona.txt` records core identity (`结义长兄，义军之首`), three behavioral principles, four value priorities, speech patterns (`自称与称呼: 自称「备」，人常以字「玄德」称之。`), three general reactions, and two behavioral prohibitions. If a card declares a skill library, a set dimension (such as `功法`), and `技能可用` rules, profiles may also record individual presentation and personal restrictions for a specific skill under `能力特征.技能补充`; each entry enters context alongside the profile only when that skill is currently available in Session State.
