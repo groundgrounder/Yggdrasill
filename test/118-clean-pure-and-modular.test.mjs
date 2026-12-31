@@ -19,7 +19,7 @@ import {createTempPackRepo} from './helpers.mjs';
 const execFileAsync = promisify(execFile);
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fogProject = path.join(repo, 'test/fixtures/雾港');
-const EXPECTED_PROGRAM_FINGERPRINT = '75384bd2726a4945c06047d72a5502a5137104c55cc096848f51b58da4e62595';
+const EXPECTED_PROGRAM_FINGERPRINT = 'a5403015ca338e1a83299a13561a9fc660cc5167ff4087685a23038b951b3960';
 
 async function makeTempDir(t, prefix = 'ygg-clean-test-') {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
