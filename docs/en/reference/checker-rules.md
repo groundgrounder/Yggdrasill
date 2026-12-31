@@ -21,8 +21,8 @@ This document lists the rule names reported by the Checker, error codes for the 
 |---|---|---|
 | `命名.非法字符` | Error | ID is empty, has leading/trailing whitespace, or contains `.`, `/`, or `\` |
 | `命名.保留字` | Error | ID uses a reserved word |
-| `命名.编码样式` | Hint | ID of a Character Group, variant, event, or entry uses only Latin letters, digits, `_`, or `-` |
-| `命名.过长` | Hint | ID of a Character Group, variant, event, or entry exceeds 12 characters |
+| `命名.编码样式` | Hint | ID of a Character Group, variant, event, or entry matches `^[A-Za-z0-9_-]+$` and contains `_` or digits, a hyphen outside title-cased compound proper-name form (`^[A-Z][a-z]+(?:-[A-Z][a-z]+)+$`), lower camelCase (`^[a-z]+[A-Z]`), three-or-more-segment spaceless PascalCase (`^(?:[A-Z][a-z]+){3,}$`), or an all-uppercase code of 2+ characters (`^[A-Z]{2,}$`) |
+| `命名.过长` | Hint | ID of a Character Group, variant, event, or entry exceeds 12 characters when containing no Latin letters, or 36 characters when containing Latin letters |
 | `命名.本卡规则` | Error | Violates the ID naming rules declared in `设定/文本规范.yaml` |
 | `命名.文件名不符` | Error | An entry's `{library}ID` does not match its filename |
 

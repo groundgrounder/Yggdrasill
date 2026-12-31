@@ -71,8 +71,8 @@ Both file types use YAML syntax. Wording checks scan text fields inside `.txt` f
 | Non-empty, no leading or trailing whitespace, must not contain `.`, `/`, or `\` | All | 1 | Error |
 | Must not use reserved words `玩家`, `__proto__`, `constructor`, or `prototype` | All | 1 | Error |
 | Dynamic event ID must not duplicate a preset event and must not start with `初次登场·` | Dynamic events | 1 | Protocol error |
-| Must not look coded (must not consist solely of Latin letters, digits, `_`, and `-`) | Character groups, variants, events, entries | 4 | Hint |
-| At most 12 characters | Character groups, variants, events, entries | 4 | Hint |
+| Must not look coded (among IDs matching `^[A-Za-z0-9_-]+$`, must not contain `_` or digits, hyphens outside `^[A-Z][a-z]+(?:-[A-Z][a-z]+)+$`, lower camelCase, three-or-more-segment spaceless PascalCase, or all-uppercase codes of 2+ characters) | Character groups, variants, events, entries | 4 | Hint |
+| Length limit (at most 12 characters without Latin letters; at most 36 characters with Latin letters) | Character groups, variants, events, entries | 4 | Hint |
 | Card-specific naming rules | Per `设定/文本规范.yaml` declarations | 5 | Error |
 
 ## Declaration Files
