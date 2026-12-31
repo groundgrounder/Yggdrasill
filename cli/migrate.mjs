@@ -48,8 +48,14 @@ export async function runMigrate(args, {cwd = process.cwd(), stdout = process.st
       if (json) {
         stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       } else {
+        const opLabels = {
+          rename: '重命名',
+          rewrite: '改写',
+          'rename+rewrite': '重命名并改写',
+        };
         for (const change of result.changes) {
-          const actionLabel = dryRun ? `计划${change.action}` : `已${change.action}`;
+          const label = opLabels[change.op] ?? change.op;
+          const actionLabel = dryRun ? `计划${label}` : `已${label}`;
           stdout.write(change.from === change.to
             ? `${actionLabel} ${change.to}\n`
             : `${actionLabel} ${change.from} -> ${change.to}\n`);

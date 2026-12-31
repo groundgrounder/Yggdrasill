@@ -28,9 +28,9 @@ import {
   jsonClone,
   mountFiles,
   pick,
-  worldbookFile,
   worldbookRootOf,
 } from './play/helpers.mjs';
+import {BUILTIN_LIBRARY_ZH_TO_EN} from './schema-i18n.mjs';
 import {writableFields} from './text.mjs';
 import {has, isMap, isText, list} from './utils.mjs';
 import {resolveNovelNorms, scanNormsPool} from './norms.mjs';
@@ -372,9 +372,15 @@ function filterSyncReferences(value, accepts, label, warnings) {
   return valid;
 }
 
-function prepareEntries(items, decl, catalog, warnings) {
+function prepareEntries(items, decl, catalog, warnings, wbPrefix = '世界书') {
   const pathsByLibrary = new Map();
   const seenByLibrary = new Map();
+  const diskPathOf = entry => {
+    const map = catalog.diskPathMap;
+    if (map instanceof Map && map.has(entry.文件)) return map.get(entry.文件);
+    if (isMap(map) && has(map, entry.文件)) return map[entry.文件];
+    return entry.磁盘文件 ?? entry.文件;
+  };
   return {
     pathsByLibrary,
     pending: items.flatMap(item => {
@@ -383,7 +389,7 @@ function prepareEntries(items, decl, catalog, warnings) {
       const id = item.id;
       if (!isValidId(id) || id.includes('\0')) throw new Error(`非法条目 ID：${JSON.stringify(id)}`);
       if (!pathsByLibrary.has(libName)) {
-        const paths = new Map((catalog.entries[libName] ?? []).map(entry => [entry.id, worldbookFile(entry.文件)]));
+        const paths = new Map((catalog.entries[libName] ?? []).map(entry => [entry.id, `${wbPrefix}/${diskPathOf(entry)}`]));
         pathsByLibrary.set(libName, paths);
         seenByLibrary.set(libName, new Set(paths.keys()));
       }
@@ -415,7 +421,11 @@ function writeCustomLibraryEntry(files, decl, item, created, moved, paths, wbPre
     ...fields,
   };
 
-  let directory = `${wbPrefix}/${libName}`;
+  const isEnWorldbook = wbPrefix === 'worldbook';
+  const diskLibName = isEnWorldbook && has(BUILTIN_LIBRARY_ZH_TO_EN, libName)
+    ? BUILTIN_LIBRARY_ZH_TO_EN[libName]
+    : libName;
+  let directory = `${wbPrefix}/${diskLibName}`;
   if (library.分法 === '按种类') {
     for (const level of list(library.分级)) {
       const levelVal = fields[level];
@@ -430,7 +440,7 @@ function writeCustomLibraryEntry(files, decl, item, created, moved, paths, wbPre
     const from = paths.get(parent);
     if (!from) throw new Error(`${libName}「${id}」的上级不存在：${parent}`);
     directory = from.slice(0, from.lastIndexOf('/'));
-    if (directory.split('/').at(-1) !== parent || directory === `${wbPrefix}/${libName}`) {
+    if (directory.split('/').at(-1) !== parent || directory === `${wbPrefix}/${diskLibName}`) {
       directory = `${directory}/${parent}`;
       const to = `${directory}/${parent}.txt`;
       if (has(files, to)) throw new Error(`上级条目目标路径已存在：${to}`);
@@ -612,7 +622,7 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
 
   try {
     // 1. 写入新条目（支持声明的全部库：地点、势力、装备、技能、自定义库）
-    const {pathsByLibrary, pending} = prepareEntries(proposal.newEntries, decl, catalog, warnings);
+    const {pathsByLibrary, pending} = prepareEntries(proposal.newEntries, decl, catalog, warnings, wbPrefix);
     while (pending.length) {
       const ready = pending.findIndex(({libName, library, parent}) =>
         library.分法 === '按种类' || !parent || pathsByLibrary.get(libName).has(parent),

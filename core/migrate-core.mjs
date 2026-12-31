@@ -349,6 +349,14 @@ export async function migrateWorldbookProfilesCore(root, options = {}) {
 
   const schemas = basicInfoSchemas(decl);
   const groups = [...list(catalog.groups)].sort((left, right) => codepointCompare(left.id, right.id));
+  const rootEntries = await fs.readdir(root).catch(() => []);
+  const isEnWorldbook = rootEntries.includes('characters');
+  const formatProfileYaml = (value, kindName, internalParts, diskTop) => {
+    const outValue = isEnWorldbook
+      ? denormalizeWorldbookRecordToEnglish(kindName === '角色组' ? '角色组文件' : '档案文件', internalParts, diskTop, value)
+      : value;
+    return formatAsYaml(outValue, kindName);
+  };
   const plannedWrites = [];
   const plannedDeletes = [];
   const groupReports = [];
@@ -384,16 +392,25 @@ export async function migrateWorldbookProfilesCore(root, options = {}) {
       if (missingBasic) {
         throw new Error(`角色组“${group.id}”分期“${missingBasic.id}”缺少有效的基本信息映射，已中止迁移`);
       }
-      const groupBasicRel = `角色/${group.id}/基本信息.txt`;
-      nextGroupBasicFile = groupBasicRel;
+      const groupBasicInternal = `角色/${group.id}/基本信息.txt`;
+      const groupBasicRel = isEnWorldbook ? `characters/${group.id}/basic-info.txt` : groupBasicInternal;
+      nextGroupBasicFile = groupBasicInternal;
       if (profileCount === 1) {
         const only = group.档案[0];
+        const profileBasicInternal = `${only.目录}/基本信息.txt`;
+        const profileBasicRel = isEnWorldbook
+          ? `characters/${group.id}/profiles/${only.id}/basic-info.txt`
+          : profileBasicInternal;
         nextGroupBasic = structuredClone(only.基本信息);
         nextProfileBasics.set(only.id, null);
         addedFiles.push(groupBasicRel);
-        deletedFiles.push(`${only.目录}/基本信息.txt`);
-        plannedWrites.push({relative: groupBasicRel, text: formatAsYaml(nextGroupBasic, '基本信息'), op: '新增'});
-        plannedDeletes.push({relative: `${only.目录}/基本信息.txt`});
+        deletedFiles.push(profileBasicRel);
+        plannedWrites.push({
+          relative: groupBasicRel,
+          text: formatProfileYaml(nextGroupBasic, '基本信息', groupBasicInternal.split('/'), 'characters'),
+          op: '新增',
+        });
+        plannedDeletes.push({relative: profileBasicRel});
       } else {
         const ordered = orderProfilesForTieBreak(group);
         const {groupObj, deltaObjs} = hoistLayer(ordered, ordered.map(profile => profile.基本信息), schemas);
@@ -402,11 +419,18 @@ export async function migrateWorldbookProfilesCore(root, options = {}) {
         }
         nextGroupBasic = groupObj;
         addedFiles.push(groupBasicRel);
-        plannedWrites.push({relative: groupBasicRel, text: formatAsYaml(nextGroupBasic, '基本信息'), op: '新增'});
+        plannedWrites.push({
+          relative: groupBasicRel,
+          text: formatProfileYaml(nextGroupBasic, '基本信息', groupBasicInternal.split('/'), 'characters'),
+          op: '新增',
+        });
         for (let index = 0; index < ordered.length; index++) {
           const profile = ordered[index];
           const delta = deltaObjs[index];
-          const profileBasicRel = `${profile.目录}/基本信息.txt`;
+          const profileBasicInternal = `${profile.目录}/基本信息.txt`;
+          const profileBasicRel = isEnWorldbook
+            ? `characters/${group.id}/profiles/${profile.id}/basic-info.txt`
+            : profileBasicInternal;
           if (Object.keys(delta).length === 0) {
             nextProfileBasics.set(profile.id, null);
             deletedFiles.push(profileBasicRel);
@@ -414,7 +438,11 @@ export async function migrateWorldbookProfilesCore(root, options = {}) {
           } else {
             nextProfileBasics.set(profile.id, delta);
             updatedFiles.push(profileBasicRel);
-            plannedWrites.push({relative: profileBasicRel, text: formatAsYaml(delta, '基本信息'), op: '改写'});
+            plannedWrites.push({
+              relative: profileBasicRel,
+              text: formatProfileYaml(delta, '基本信息', profileBasicInternal.split('/'), 'characters'),
+              op: '改写',
+            });
           }
         }
       }
@@ -422,8 +450,13 @@ export async function migrateWorldbookProfilesCore(root, options = {}) {
 
     const {changed: abilityChanged, nextContent, deduplicatedProfiles} = deduplicateInitialAbility(group, decl);
     if (abilityChanged) {
-      updatedFiles.push(group.文件);
-      plannedWrites.push({relative: group.文件, text: formatAsYaml(nextContent, '角色组'), op: '改写'});
+      const groupFileRel = isEnWorldbook ? `characters/${group.id}/group.yaml` : group.文件;
+      updatedFiles.push(groupFileRel);
+      plannedWrites.push({
+        relative: groupFileRel,
+        text: formatProfileYaml(nextContent, '角色组', group.文件.split('/'), 'characters'),
+        op: '改写',
+      });
     }
 
     const hasAnyChange = addedFiles.length > 0 || updatedFiles.length > 0 || deletedFiles.length > 0;
@@ -502,8 +535,12 @@ export async function migrateWorldbookProfilesCore(root, options = {}) {
   const migratedGroups = groupReports.filter(item => item.状态 !== '跳过').length;
   const skippedGroups = groupReports.length - migratedGroups;
   const addedGroupFiles = plannedWrites.filter(item => item.op === '新增').length;
-  const updatedDeltaFiles = plannedWrites.filter(item => item.op === '改写' && item.relative.endsWith('/基本信息.txt')).length;
-  const updatedGroupYamls = plannedWrites.filter(item => item.op === '改写' && item.relative.endsWith('/角色组.yaml')).length;
+  const updatedDeltaFiles = plannedWrites.filter(
+    item => item.op === '改写' && (item.relative.endsWith('/基本信息.txt') || item.relative.endsWith('/basic-info.txt')),
+  ).length;
+  const updatedGroupYamls = plannedWrites.filter(
+    item => item.op === '改写' && (item.relative.endsWith('/角色组.yaml') || item.relative.endsWith('/group.yaml')),
+  ).length;
 
   return {
     项目: {
@@ -1010,7 +1047,13 @@ export async function migrateProjectToEnglish(targetRoot, options = {}) {
         if (segs[0] === 'sources' && rel.toLowerCase().endsWith('.yaml')) {
           const original = await fs.readFile(absFrom, 'utf8');
           const parsed = parseYaml(original);
-          const nextText = isMap(parsed) ? dumpEnglishYaml(denormalizeSourceRecordToEnglish(parsed)) : original;
+          let nextText = original;
+          if (Array.isArray(parsed)) {
+            const converted = parsed.map(item => (isMap(item) ? denormalizeSourceRecordToEnglish(item) : item));
+            nextText = dumpEnglishYaml(converted);
+          } else if (isMap(parsed)) {
+            nextText = dumpEnglishYaml(denormalizeSourceRecordToEnglish(parsed));
+          }
           addOp(from, to, {text: nextText}, 'author', nextText !== original);
         } else if (from !== to) {
           const content = await fs.readFile(absFrom);
