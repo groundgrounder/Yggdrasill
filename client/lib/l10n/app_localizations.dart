@@ -107,7 +107,7 @@ abstract class AppLocalizations {
   /// No description provided for @bootstrapSubtitle.
   ///
   /// In zh, this message translates to:
-  /// **'v1.3.9 引擎诊断'**
+  /// **'v1.4.0 引擎诊断'**
   String get bootstrapSubtitle;
 
   /// No description provided for @bootstrapEditionBadge.

@@ -1,7 +1,7 @@
 {
   "@@locale": "en",
   "appTitle": "Yggdrasill",
-  "bootstrapSubtitle": "v1.3.9 Engine Diagnostics",
+  "bootstrapSubtitle": "v1.4.0 Engine Diagnostics",
   "bootstrapEditionBadge": "Local Engine",
   "themeSwitchToDark": "Switch to Dark",
   "themeSwitchToLight": "Switch to Light",

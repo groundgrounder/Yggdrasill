@@ -2,6 +2,45 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [1.4.0] - 2026-12-31
+
+### 新增
+
+- 客户端新增英文界面支持（`app_en.arb` 共 1,456 项词条），「设置」提供界面语言切换（`跟随系统`, `English`, `简体中文`）并自动保存，桌面端原生菜单同步随界面语言切换；英文界面下打开中文作品时继续保持 Linux 简体中文字形回退。
+- 新增全套英文文档（`docs/en/` 共 24 篇，覆盖入门指南、世界书构筑、引擎机制第 00 至 06 章、9 篇参考手册与统一术语表）、同源生成的 14 张亮暗双主题英文 SVG 图表，以及英文工程说明（`client/README.md`, `presets/README.md`, `client/DESIGN.en.md`）；仓库根 `README.md` 切换为英文默认，原中文首页迁至 `README.zh-CN.md` 并互链。
+- 离线可视化文档站（`scripts/build-docs-site.mjs`）新增顶栏 `EN / 中文` 语言切换，收录中英文各 28 篇文档（共享 `CHANGELOG.md`，共 55 篇）、双语架构沙盘、17 项命令与 16 项技能目录及按当前语言过滤的全文搜索，支持 28 对中英对应篇章原位互跳，并兼容既有 `#doc=docs/...` 中文链接自动打开中文界面。
+
+### 变更
+
+- 内置官方技能升级并锁定 `yggdrasill-skills v0.4.0`（16 项 `SKILL.md`、19 份英文文件名 `references/*.md` 与共享规范统一为英文权威版，指示 `Agent` 按用户对话语言回复、按作品语种撰写创作正文，`catalog.json` 提供英文默认元数据与 `i18n.zh` 中文展示字段）。
+- 统一 `package.json`, `flake.nix`, `client/pubspec.yaml`, 命令行 `ygg mcp`, 随包 `yggdrasill-mcp` 及客户端内置 `Agent` 全部工具、参数与资源的 `description` 字段为纯英文。
+- 内置 9 套创作规范、文风与旁白预设新增英文展示元数据与英文别名查找；扮演结尾行动选项剥离扩展支持 `Suggested actions:`, `Choices:`, `What do you do?` 等英文引导行；客户端写作续写、防吃书审校、扮演转章与零设定扮演开场提示词自动适配英文作品。
+- SillyTavern 酒馆适配保持 66 个程序文件，程序指纹维持 `de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd`，与 `v1.1.0` 至 `v1.3.9` 存档兼容；随应用提供的官方技能升级至 `v0.4.0`。
+
+### 修复
+
+- 修复 Linux 桌面端在 `en_US.UTF-8` 等非中文系统区域设置下，工作台等宽源码编辑器、顶部文件路径与 `Markdown` 行内及块级代码中的中日共用汉字回退命中日文 `MS Gothic` 位图字形导致粗细混排的问题。
+
+### 发布产物
+
+- `Yggdrasill-1.4.0-macos-arm64.dmg`
+- `Yggdrasill-1.4.0-macos-x64.dmg`
+- `Yggdrasill-1.4.0-windows-x64.zip`
+- `Yggdrasill-1.4.0-windows-x64-setup.exe`
+- `Yggdrasill-1.4.0-windows-arm64.zip`
+- `Yggdrasill-1.4.0-windows-arm64-setup.exe`
+- `Yggdrasill-1.4.0-linux-x64.tar.gz`
+- `Yggdrasill-1.4.0-linux-x64.deb`
+- `Yggdrasill-1.4.0-linux-x64.rpm`
+- `Yggdrasill-1.4.0-linux-arm64.tar.gz`
+- `Yggdrasill-1.4.0-linux-arm64.deb`
+- `Yggdrasill-1.4.0-linux-arm64.rpm`
+- `Yggdrasill-1.4.0-android-arm64.apk`
+- `Yggdrasill-1.4.0-android-x64.apk`
+- `sanguo-yanyi-ch01-03.json`
+- `yggdrasill.json`
+- `SHA256SUMS.txt`
+
 ## [1.3.9] - 2026-12-31
 
 ### 新增
