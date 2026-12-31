@@ -14,7 +14,24 @@ const EXPECTED_FILES = [
   'docs/assets/vis-routing-dark.svg',
   'docs/assets/vis-layers-light.svg',
   'docs/assets/vis-layers-dark.svg',
+  'docs/assets/vis-flywheel-en-light.svg',
+  'docs/assets/vis-flywheel-en-dark.svg',
+  'docs/assets/vis-routing-en-light.svg',
+  'docs/assets/vis-routing-en-dark.svg',
+  'docs/assets/vis-layers-en-light.svg',
+  'docs/assets/vis-layers-en-dark.svg',
 ];
+
+function isEnDiagram(relPath) {
+  return relPath.includes('-en-');
+}
+
+function buildEnPhraseRegex(phrase) {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const startBoundary = /^[A-Za-z0-9]/.test(phrase) ? '(?<![A-Za-z0-9_-])' : '';
+  const endBoundary = /[A-Za-z0-9]$/.test(phrase) ? '(?![A-Za-z0-9_-])' : '';
+  return new RegExp(`${startBoundary}${escaped}${endBoundary}`, 'i');
+}
 
 function unescapeXml(value) {
   return value
@@ -99,10 +116,10 @@ function boxesOverlap(a, b) {
   return !(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0);
 }
 
-test('vis-1：生成脚本 --check 退出码为 0 且 6 张 SVG 逐字节一致（旧导览图已删除）', async () => {
+test('vis-1：生成脚本 --check 退出码为 0 且 12 张 SVG 逐字节一致（旧导览图已删除）', async () => {
   const {stdout, stderr} = await execFileAsync(process.execPath, [generatorPath, '--check'], {cwd: project});
   assert.equal(stderr, '');
-  assert.match(stdout, /6 张 SVG 图谱逐字节一致/);
+  assert.match(stdout, /12 张 SVG 图谱逐字节一致/);
 
   const expected = renderAllDiagrams();
   assert.deepEqual(expected.map(item => item.relPath), EXPECTED_FILES);
@@ -115,7 +132,7 @@ test('vis-1：生成脚本 --check 退出码为 0 且 6 张 SVG 逐字节一致�
   }
 });
 
-test('vis-2：全部 6 张 SVG 符合离线安全规范、透明画布、微圆角与双主题测绘色板约束', async () => {
+test('vis-2：全部 12 张 SVG 符合离线安全规范、透明画布、微圆角与双主题测绘色板约束', async () => {
   const lightTokens = ['#FAFAF8', '#141413', '#595853', '#8C8A83'];
   const darkTokens = ['#0D1117', '#E6EDF3', '#8B949E', '#6E7681'];
 
@@ -127,7 +144,11 @@ test('vis-2：全部 6 张 SVG 符合离线安全规范、透明画布、微圆�
 
     assert.equal(rootAttrs.xmlns, 'http://www.w3.org/2000/svg', `${relPath} 缺少标准 xmlns`);
     assert.equal(rootAttrs.role, 'img', `${relPath} 缺少 role="img"`);
-    assert.ok(rootAttrs['aria-label'] && /[\u4e00-\u9fff]/.test(rootAttrs['aria-label']), `${relPath} 缺少中文 aria-label`);
+    if (isEnDiagram(relPath)) {
+      assert.ok(rootAttrs['aria-label'] && rootAttrs['aria-label'].trim().length > 0 && !/[\u4e00-\u9fff]/.test(rootAttrs['aria-label']), `${relPath} 缺少纯英文 aria-label`);
+    } else {
+      assert.ok(rootAttrs['aria-label'] && /[\u4e00-\u9fff]/.test(rootAttrs['aria-label']), `${relPath} 缺少中文 aria-label`);
+    }
     assert.ok(width > 0 && height > 0, `${relPath} 宽高无效`);
     assert.equal(rootAttrs.viewBox, `0 0 ${rootAttrs.width} ${rootAttrs.height}`, `${relPath} viewBox 与宽高不匹配`);
 
@@ -168,7 +189,7 @@ test('vis-2：全部 6 张 SVG 符合离线安全规范、透明画布、微圆�
   }
 });
 
-test('vis-3：全部 6 张 SVG 的文字包围盒无越界且互不重叠', async () => {
+test('vis-3：全部 12 张 SVG 的文字包围盒无越界且互不重叠', async () => {
   for (const relPath of EXPECTED_FILES) {
     const svg = await fs.readFile(path.join(project, relPath), 'utf8');
     const {rootAttrs, rects, texts} = parseSvgElements(svg);
@@ -200,7 +221,7 @@ test('vis-3：全部 6 张 SVG 的文字包围盒无越界且互不重叠', asyn
   }
 });
 
-test('vis-4：全部 6 张 SVG 的中文标签符合 copy-glossary.json 词典约束', async () => {
+test('vis-4：全部 12 张 SVG 的中英文标签符合 copy-glossary.json 词典约束', async () => {
   const glossary = JSON.parse(await fs.readFile(glossaryPath, 'utf8'));
   const forbidden = Array.isArray(glossary.forbidden) ? glossary.forbidden : [];
   const preferredEntries = [];
@@ -209,11 +230,32 @@ test('vis-4：全部 6 张 SVG 的中文标签符合 copy-glossary.json 词典�
       if (typeof bad === 'string' && bad) preferredEntries.push({bad, pref});
     }
   }
+  const enForbidden = (Array.isArray(glossary.en?.forbidden) ? glossary.en.forbidden : [])
+    .filter(word => typeof word === 'string' && word)
+    .map(word => ({word, regex: buildEnPhraseRegex(word)}));
+  const enPreferredEntries = [];
+  for (const [pref, badList] of Object.entries(glossary.en?.preferred ?? {})) {
+    for (const bad of badList) {
+      if (typeof bad === 'string' && bad) enPreferredEntries.push({bad, pref, regex: buildEnPhraseRegex(bad)});
+    }
+  }
 
   for (const relPath of EXPECTED_FILES) {
     const svg = await fs.readFile(path.join(project, relPath), 'utf8');
     const {rootAttrs, texts} = parseSvgElements(svg);
     const allLabels = [rootAttrs['aria-label'], ...texts.map(t => t.content)];
+
+    if (isEnDiagram(relPath)) {
+      for (const label of allLabels) {
+        for (const {word, regex} of enForbidden) {
+          assert.equal(regex.test(label), false, `${relPath} hit forbidden English term "${word}": ${label}`);
+        }
+        for (const {bad, pref, regex} of enPreferredEntries) {
+          assert.equal(regex.test(label), false, `${relPath} hit deprecated English term "${bad}" (use "${pref}"): ${label}`);
+        }
+      }
+      continue;
+    }
 
     for (const label of allLabels) {
       if (!/[\u4e00-\u9fff]/.test(label)) continue;

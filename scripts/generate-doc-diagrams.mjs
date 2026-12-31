@@ -4,7 +4,7 @@
  * Zero external dependencies: pure node:* modules only.
  *
  * Usage:
- *   node scripts/generate-doc-diagrams.mjs          # write all 6 SVG assets
+ *   node scripts/generate-doc-diagrams.mjs          # write all 12 SVG assets
  *   node scripts/generate-doc-diagrams.mjs --check  # verify byte-for-byte match
  */
 
@@ -602,10 +602,395 @@ export function buildLayersSvg(theme) {
   });
 }
 
+export function buildFlywheelEnSvg(theme) {
+  const t = resolveTheme(theme);
+  const body = [];
+
+  // Top return arc: Writing -> Roleplay
+  body.push(
+    pathEl({
+      d: 'M622,126 L622,82 L116,82 L116,120',
+      stroke: t.ink,
+      strokeOpacity: t.arrowOp,
+      strokeWidth: 1.2,
+      lineJoin: 'round',
+    }),
+    arrowHead({x: 116, y: 126, dir: 'down', color: t.ink, opacity: t.arrowOp}),
+    rect({x: 184, y: 69, w: 370, h: 26, rx: 6, fill: t.bg, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
+    textEl({x: 369, y: 85.8, content: 'Roleplay from Chapter · anchor time and POV in a new save', fill: t.textPrimary, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+  );
+
+  // Bottom return arc: Roleplay -> Writing + writeback arrow to 世界书/
+  body.push(
+    pathEl({
+      d: 'M116,272 L116,316 L622,316 L622,278',
+      stroke: t.ink,
+      strokeOpacity: t.arrowOp,
+      strokeWidth: 1.2,
+      lineJoin: 'round',
+    }),
+    arrowHead({x: 622, y: 272, dir: 'up', color: t.ink, opacity: t.arrowOp}),
+    ...arrowV({x: 369, y1: 303, y2: 282, color: t.ink, opacity: t.arrowOp, width: 1.15, size: 4.2}),
+    rect({x: 170, y: 303, w: 398, h: 26, rx: 6, fill: t.bg, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
+    textEl({x: 369, y: 319.8, content: 'Adapt from Roleplay · Sync to Worldbook (preview writes)', fill: t.textPrimary, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+  );
+
+  // Left card: Roleplay
+  body.push(
+    rect({x: 28, y: 128, w: 176, h: 142, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
+    textEl({x: 116, y: 166, content: 'Roleplay', fill: t.textPrimary, font: FONT_TITLE, size: 17, weight: 600, anchor: 'middle'}),
+    rect({x: 42, y: 182, w: 148, h: 22, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 116, y: 196.8, content: 'saves/ · ygg play', fill: t.textPrimary, font: FONT_MONO, size: 9.5, anchor: 'middle'}),
+    textEl({x: 116, y: 228, content: 'Preset or blank start', fill: t.textSecondary, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+    textEl({x: 116, y: 247, content: 'Branch via own saves', fill: t.textSecondary, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+  );
+
+  // Bidirectional arrow: Roleplay <-> Project directory
+  body.push(
+    textEl({x: 223, y: 190, content: 'R/W', fill: t.textMuted, font: FONT_BODY, size: 9, anchor: 'middle'}),
+    ...arrowH({x1: 206, x2: 240, y: 200, color: t.ink, opacity: t.arrowOp, width: 1.15, both: true, size: 4.2}),
+  );
+
+  // Center shared base: <project>/
+  body.push(
+    rect({x: 242, y: 118, w: 254, h: 162, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1.2}),
+    pathEl({d: 'M246,118 H492 A4,4 0 0 1 496,122 V156 H242 V122 A4,4 0 0 1 246,118 Z', fill: t.inkBlock}),
+    textEl({x: 256, y: 142, content: '<project>/', fill: t.inkBlockText, font: FONT_MONO, size: 12, weight: 600}),
+    textEl({x: 482, y: 141, content: 'Plain-text base', fill: t.inkBlockText, fillOpacity: '0.82', font: FONT_BODY, size: 9.5, anchor: 'end'}),
+    // Row 1: 世界书/
+    rect({x: 254, y: 166, w: 230, h: 42, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 264, y: 184, content: '世界书/', fill: t.textPrimary, font: FONT_MONO, size: 10, weight: 600}),
+    textEl({x: 316, y: 184, content: 'Profiles, events, entries', fill: t.textSecondary, font: FONT_BODY, size: 9.5}),
+    textEl({x: 316, y: 200, content: '设定/空间.yaml', fill: t.textMuted, font: FONT_MONO, size: 9.5}),
+    // Row 2: 规范/
+    rect({x: 254, y: 214, w: 230, h: 28, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 264, y: 232, content: '规范/', fill: t.textPrimary, font: FONT_MONO, size: 10, weight: 600}),
+    textEl({x: 316, y: 232, content: '配置.yaml, rules, style', fill: t.textSecondary, font: FONT_BODY, size: 9.5}),
+    // Row 3: 地图/
+    rect({x: 254, y: 248, w: 230, h: 24, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 264, y: 264, content: '地图/', fill: t.textPrimary, font: FONT_MONO, size: 10, weight: 600}),
+    textEl({x: 316, y: 264, content: 'Static base maps', fill: t.textSecondary, font: FONT_BODY, size: 9.5}),
+  );
+
+  // Bidirectional arrow: Project directory <-> Writing
+  body.push(
+    textEl({x: 515, y: 190, content: 'R/W', fill: t.textMuted, font: FONT_BODY, size: 9, anchor: 'middle'}),
+    ...arrowH({x1: 498, x2: 532, y: 200, color: t.ink, opacity: t.arrowOp, width: 1.15, both: true, size: 4.2}),
+  );
+
+  // Right card: Writing
+  body.push(
+    rect({x: 534, y: 128, w: 176, h: 142, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
+    textEl({x: 622, y: 166, content: 'Writing', fill: t.textPrimary, font: FONT_TITLE, size: 17, weight: 600, anchor: 'middle'}),
+    rect({x: 548, y: 182, w: 148, h: 22, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 622, y: 196.8, content: '小说/ · ygg novel', fill: t.textPrimary, font: FONT_MONO, size: 9.5, anchor: 'middle'}),
+    textEl({x: 622, y: 228, content: 'Peer storylines', fill: t.textSecondary, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+    textEl({x: 622, y: 247, content: 'Checks and book export', fill: t.textSecondary, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+  );
+
+  // Optional SillyTavern export box (independent dashed frame on the right)
+  body.push(
+    rect({x: 736, y: 74, w: 156, h: 252, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1, dash: '5 4'}),
+    textEl({x: 814, y: 100, content: 'Optional', fill: t.textMuted, font: FONT_BODY, size: 10, anchor: 'middle', weight: 500}),
+    line({x1: 754, y1: 112, x2: 874, y2: 112, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 814, y: 136, content: 'SillyTavern', fill: t.textPrimary, font: FONT_TITLE, size: 13, weight: 600, anchor: 'middle'}),
+    textEl({x: 814, y: 155, content: 'Card Export', fill: t.textPrimary, font: FONT_TITLE, size: 13, weight: 600, anchor: 'middle'}),
+    rect({x: 754, y: 174, w: 120, h: 48, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
+    textEl({x: 814, y: 194, content: '卡面.yaml', fill: t.textPrimary, font: FONT_MONO, size: 10, anchor: 'middle'}),
+    textEl({x: 814, y: 211, content: '+ 外观/', fill: t.textSecondary, font: FONT_MONO, size: 10, anchor: 'middle'}),
+    ...arrowV({x: 814, y1: 224, y2: 246, color: t.ink, opacity: t.auxLineOp, width: 1.1, dash: '3 2', size: 4}),
+    rect({x: 754, y: 248, w: 120, h: 28, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
+    textEl({x: 814, y: 266, content: 'ygg pack', fill: t.textPrimary, font: FONT_MONO, size: 10, anchor: 'middle'}),
+    textEl({x: 814, y: 298, content: 'Outside daily', fill: t.textSecondary, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+    textEl({x: 814, y: 314, content: 'writing and play', fill: t.textSecondary, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+  );
+
+  return svgShell({
+    width: 920,
+    height: 350,
+    ariaLabel: 'Yggdrasill project layout and dual-engine creative loop diagram',
+    theme: t,
+    title: 'Project Layout and Dual-Engine Loop',
+    motif: [
+      [0.60, 1.0, 0.32],
+      [1.0, 0, 1.0],
+      [0.32, 1.0, 0.60],
+    ],
+    body,
+  });
+}
+
+export function buildRoutingEnSvg(theme) {
+  const t = resolveTheme(theme);
+  const stages = [
+    {
+      num: '01',
+      title: 'Time and POV Gate',
+      lines: ['Lock era and worldline', 'Anchor chapter event', 'Hide future events', 'Filter private lore'],
+      inverted: false,
+    },
+    {
+      num: '02',
+      title: 'Scene and Space',
+      lines: ['Load active profiles', 'Attach spatial slice', 'Paths, distance, ETA', 'Budget lore, entries'],
+      inverted: false,
+    },
+    {
+      num: '03',
+      title: 'Preset Cascade',
+      lines: ['Override or fallback', 'Resolve rules, style', 'Optional narrator', 'See bar below'],
+      inverted: false,
+    },
+    {
+      num: '04',
+      title: 'Model Narrative',
+      lines: ['Read routed context', 'Write story prose', 'Optional choice list', '2-4 button actions'],
+      inverted: true,
+    },
+    {
+      num: '05',
+      title: 'State Writeback',
+      lines: ['Background or Sync', 'Protocol validates', 'Update session state', 'Preview Worldbook'],
+      inverted: false,
+    },
+  ];
+
+  const body = [];
+
+  // Phase brackets above cards
+  body.push(
+    pathEl({d: 'M28,82 L28,74 L538,74 L538,82', stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
+    rect({x: 158, y: 65, w: 250, h: 16, rx: 3, fill: t.bg}),
+    textEl({x: 283, y: 76.5, content: 'Deterministic read-only assembly', fill: t.textMuted, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+    pathEl({d: 'M559,82 L559,74 L715,74 L715,82', stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
+    rect({x: 595, y: 65, w: 84, h: 16, rx: 3, fill: t.bg}),
+    textEl({x: 637, y: 76.5, content: 'Generation', fill: t.textMuted, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+    pathEl({d: 'M736,82 L736,74 L892,74 L892,82', stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
+    rect({x: 774, y: 65, w: 80, h: 16, rx: 3, fill: t.bg}),
+    textEl({x: 814, y: 76.5, content: 'Writeback', fill: t.textMuted, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
+  );
+
+  const cardW = 156;
+  const cardH = 160;
+  const cardY = 92;
+  const gap = 21;
+  const startX = 28;
+
+  for (let i = 0; i < stages.length; i++) {
+    const s = stages[i];
+    const x = startX + i * (cardW + gap);
+    body.push(
+      rect({x, y: cardY, w: cardW, h: cardH, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: s.inverted ? t.auxLineOp : t.borderOp, strokeWidth: s.inverted ? 1.2 : 1}),
+      ...headerBadge(t, {x: x + 12, y: cardY + 14, w: 28, h: 18, label: s.num, inverted: s.inverted}),
+      textEl({x: x + 12, y: cardY + 53, content: s.title, fill: t.textPrimary, font: FONT_TITLE, size: 11, weight: 600}),
+      line({x1: x + 12, y1: cardY + 64, x2: x + cardW - 12, y2: cardY + 64, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    );
+    for (let j = 0; j < s.lines.length; j++) {
+      body.push(textEl({x: x + 12, y: cardY + 86 + j * 19, content: s.lines[j], fill: t.textSecondary, font: FONT_BODY, size: 9.5}));
+    }
+    if (i < stages.length - 1) {
+      body.push(...arrowH({
+        x1: x + cardW + 2,
+        x2: x + cardW + gap - 2,
+        y: cardY + cardH / 2,
+        color: t.ink,
+        opacity: t.arrowOp,
+        width: 1.15,
+      }));
+    }
+  }
+
+  // Bottom bar: Three-level preset inheritance chain with arrow pointing up into stage 03 (center x = 460)
+  const barY = 278;
+  const barH = 40;
+  body.push(
+    ...arrowV({x: 460, y1: barY, y2: cardY + cardH + 2, color: t.ink, opacity: t.arrowOp, width: 1.15, size: 4.2}),
+    rect({x: 28, y: barY, w: 864, h: barH, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
+    textEl({x: 42, y: barY + 24, content: 'Inheritance', fill: t.textMuted, font: FONT_BODY, size: 10, weight: 500}),
+    line({x1: 118, y1: barY + 11, x2: 118, y2: barY + barH - 11, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    rect({x: 132, y: barY + 8, w: 204, h: 24, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 234, y: barY + 23.8, content: '支线.yaml or session.json', fill: t.textPrimary, font: FONT_MONO, size: 9.5, anchor: 'middle'}),
+    ...arrowH({x1: 340, x2: 368, y: barY + 20, color: t.ink, opacity: t.arrowOp, width: 1.15, size: 4}),
+    rect({x: 372, y: barY + 8, w: 98, h: 24, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 421, y: barY + 23.8, content: '书目.yaml', fill: t.textPrimary, font: FONT_MONO, size: 9.5, anchor: 'middle'}),
+    ...arrowH({x1: 474, x2: 502, y: barY + 20, color: t.ink, opacity: t.arrowOp, width: 1.15, size: 4}),
+    rect({x: 506, y: barY + 8, w: 126, h: 24, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 569, y: barY + 23.8, content: '规范/配置.yaml', fill: t.textPrimary, font: FONT_MONO, size: 9.5, anchor: 'middle'}),
+    line({x1: 648, y1: barY + 11, x2: 648, y2: barY + barH - 11, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 664, y: barY + 24, content: 'Omit or set inherit to fall back', fill: t.textSecondary, font: FONT_BODY, size: 9.5}),
+  );
+
+  return svgShell({
+    width: 920,
+    height: 340,
+    ariaLabel: 'Yggdrasill single-turn context routing and three-level preset inheritance pipeline diagram',
+    theme: t,
+    title: 'Single-Turn Context Routing and Preset Inheritance',
+    motif: [
+      [0.32, 0, 0.60],
+      [1.0, 1.0, 1.0],
+      [0.32, 0, 0.60],
+    ],
+    body,
+  });
+}
+
+export function buildLayersEnSvg(theme) {
+  const t = resolveTheme(theme);
+  const body = [];
+
+  // Upper zone header
+  body.push(
+    textEl({x: 28, y: 76, content: 'Authoring flow · build facts and event skeleton before filling prose', fill: t.textMuted, font: FONT_BODY, size: 10}),
+  );
+
+  const nodes = [
+    {x: 28, w: 100, tag: 'Layer 0', title: 'Ledgers', sub: 'Five ledgers', style: 'normal'},
+    {x: 142, w: 100, tag: 'Layer 1', title: 'Foundation', sub: '设定/ YAML', style: 'normal'},
+    {x: 256, w: 102, tag: 'Layer 2', title: 'Entries', sub: 'Locations, gear', style: 'normal'},
+    {x: 372, w: 102, tag: 'Layer 3', title: 'Skeleton', sub: 'Shells, arcs', style: 'normal'},
+    {x: 488, w: 118, tag: 'Tree Gate', title: 'check · if', sub: 'tree', style: 'gate'},
+    {x: 620, w: 126, tag: 'Layer 4', title: 'Prose Fill', sub: 'Profiles, scenes', style: 'normal'},
+    {x: 770, w: 122, tag: 'Optional · L5', title: 'Card Pack', sub: 'Offline audit', style: 'optional'},
+  ];
+
+  const nodeY = 90;
+  const nodeH = 86;
+
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const cx = n.x + n.w / 2;
+    const isGate = n.style === 'gate';
+    const isOpt = n.style === 'optional';
+    body.push(
+      rect({
+        x: n.x,
+        y: nodeY,
+        w: n.w,
+        h: nodeH,
+        rx: 4,
+        fill: isGate ? t.inkBlock : t.bg,
+        stroke: isGate ? undefined : t.ink,
+        strokeOpacity: isGate ? undefined : (isOpt ? t.auxLineOp : t.borderOp),
+        strokeWidth: isGate ? undefined : 1,
+        dash: isOpt ? '4 3' : undefined,
+      }),
+      textEl({
+        x: cx,
+        y: nodeY + 24,
+        content: n.tag,
+        fill: isGate ? t.inkBlockText : t.textMuted,
+        fillOpacity: isGate ? '0.78' : undefined,
+        font: FONT_BODY,
+        size: 9,
+        anchor: 'middle',
+      }),
+      textEl({
+        x: cx,
+        y: nodeY + 49,
+        content: n.title,
+        fill: isGate ? t.inkBlockText : t.textPrimary,
+        font: isGate ? FONT_MONO : FONT_TITLE,
+        size: isGate ? 11.5 : 11.5,
+        weight: 600,
+        anchor: 'middle',
+      }),
+      textEl({
+        x: cx,
+        y: nodeY + 69,
+        content: n.sub,
+        fill: isGate ? t.inkBlockText : t.textSecondary,
+        fillOpacity: isGate ? '0.88' : undefined,
+        font: isGate ? FONT_MONO : FONT_BODY,
+        size: 9,
+        anchor: 'middle',
+      }),
+    );
+
+    if (i < nodes.length - 1) {
+      const next = nodes[i + 1];
+      const dashed = next.style === 'optional';
+      body.push(...arrowH({
+        x1: n.x + n.w + 2,
+        x2: next.x - 2,
+        y: nodeY + nodeH / 2,
+        color: t.ink,
+        opacity: dashed ? t.auxLineOp : t.arrowOp,
+        width: 1.15,
+        dash: dashed ? '3 2' : undefined,
+        size: 4,
+      }));
+    }
+  }
+
+  // Divider between build flow and revision tiers
+  body.push(
+    line({x1: 28, y1: 196, x2: 892, y2: 196, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    textEl({x: 28, y: 219, content: 'Scoped revisions · apply the highest tier for mixed edits', fill: t.textMuted, font: FONT_BODY, size: 10}),
+  );
+
+  // Lower zone: 3 revision tier cards
+  const tiers = [
+    {
+      name: 'Schema Tier',
+      scope: 'Layer 1',
+      line1: 'Edit Layer 2 YAML under 设定/',
+      line2: 'Inspect impact and migrate',
+    },
+    {
+      name: 'Structural Tier',
+      scope: 'Layers 2-3',
+      line1: 'Edit events, groups, or entry IDs',
+      line2: 'Run trace, check, if, preview',
+    },
+    {
+      name: 'Text Tier',
+      scope: 'Layers 4-5',
+      line1: 'Edit prose or Narrative Conditions',
+      line2: 'Verify scope, run check, format',
+    },
+  ];
+
+  const tierW = 272;
+  const tierH = 74;
+  const tierY = 232;
+  const tierGap = 24;
+
+  for (let i = 0; i < tiers.length; i++) {
+    const tr = tiers[i];
+    const x = 28 + i * (tierW + tierGap);
+    body.push(
+      rect({x, y: tierY, w: tierW, h: tierH, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
+      textEl({x: x + 16, y: tierY + 24, content: tr.name, fill: t.textPrimary, font: FONT_TITLE, size: 12, weight: 600}),
+      textEl({x: x + tierW - 16, y: tierY + 23, content: tr.scope, fill: t.textMuted, font: FONT_BODY, size: 9.5, anchor: 'end'}),
+      line({x1: x + 16, y1: tierY + 32, x2: x + tierW - 16, y2: tierY + 32, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+      textEl({x: x + 16, y: tierY + 48, content: tr.line1, fill: t.textSecondary, font: FONT_BODY, size: 9.5}),
+      textEl({x: x + 16, y: tierY + 64, content: tr.line2, fill: t.textPrimary, font: FONT_BODY, size: 9.5}),
+    );
+  }
+
+  return svgShell({
+    width: 920,
+    height: 330,
+    ariaLabel: 'Yggdrasill layered Worldbook authoring and scoped revision gates diagram',
+    theme: t,
+    title: 'Layered Worldbook Authoring and Revision Gates',
+    motif: [
+      [1.0, 1.0, 1.0],
+      [0.60, 0.60, 0.60],
+      [0.32, 0.32, 0.32],
+    ],
+    body,
+  });
+}
+
 export const DIAGRAM_SPECS = [
   {id: 'flywheel', build: buildFlywheelSvg},
   {id: 'routing', build: buildRoutingSvg},
   {id: 'layers', build: buildLayersSvg},
+  {id: 'flywheel-en', build: buildFlywheelEnSvg},
+  {id: 'routing-en', build: buildRoutingEnSvg},
+  {id: 'layers-en', build: buildLayersEnSvg},
 ];
 
 export function renderAllDiagrams() {

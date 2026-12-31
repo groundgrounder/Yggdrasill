@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="340" viewBox="0 0 920 340" role="img" aria-label="Yggdrasill single-turn context routing and three-level preset inheritance pipeline diagram">
+  <rect x="24" y="19" width="4.6" height="4.6" fill="#E6EDF3" fill-opacity="0.32"/>
+  <rect x="36" y="19" width="4.6" height="4.6" fill="#E6EDF3" fill-opacity="0.6"/>
+  <rect x="24" y="25" width="4.6" height="4.6" fill="#E6EDF3" fill-opacity="1"/>
+  <rect x="30" y="25" width="4.6" height="4.6" fill="#E6EDF3" fill-opacity="1"/>
+  <rect x="36" y="25" width="4.6" height="4.6" fill="#E6EDF3" fill-opacity="1"/>
+  <rect x="24" y="31" width="4.6" height="4.6" fill="#E6EDF3" fill-opacity="0.32"/>
+  <rect x="36" y="31" width="4.6" height="4.6" fill="#E6EDF3" fill-opacity="0.6"/>
+  <text x="52" y="34" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="16" font-weight="600">Single-Turn Context Routing and Preset Inheritance</text>
+  <line x1="24" y1="52" x2="896" y2="52" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <path d="M28,82 L28,74 L538,74 L538,82" fill="none" stroke="#E6EDF3" stroke-opacity="0.30" stroke-width="1"/>
+  <rect x="158" y="65" width="250" height="16" rx="3" fill="#0D1117"/>
+  <text x="283" y="76.5" text-anchor="middle" fill="#6E7681" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Deterministic read-only assembly</text>
+  <path d="M559,82 L559,74 L715,74 L715,82" fill="none" stroke="#E6EDF3" stroke-opacity="0.30" stroke-width="1"/>
+  <rect x="595" y="65" width="84" height="16" rx="3" fill="#0D1117"/>
+  <text x="637" y="76.5" text-anchor="middle" fill="#6E7681" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Generation</text>
+  <path d="M736,82 L736,74 L892,74 L892,82" fill="none" stroke="#E6EDF3" stroke-opacity="0.30" stroke-width="1"/>
+  <rect x="774" y="65" width="80" height="16" rx="3" fill="#0D1117"/>
+  <text x="814" y="76.5" text-anchor="middle" fill="#6E7681" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Writeback</text>
+  <rect x="28" y="92" width="156" height="160" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <rect x="40" y="106" width="28" height="18" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <text x="54" y="118.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" font-weight="600">01</text>
+  <text x="40" y="145" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="11" font-weight="600">Time and POV Gate</text>
+  <line x1="40" y1="156" x2="172" y2="156" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="40" y="178" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Lock era and worldline</text>
+  <text x="40" y="197" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Anchor chapter event</text>
+  <text x="40" y="216" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Hide future events</text>
+  <text x="40" y="235" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Filter private lore</text>
+  <line x1="186" y1="172" x2="198.4" y2="172" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.15"/>
+  <path d="M203,172 L198.4,168.69 L198.4,175.31 Z" fill="#E6EDF3" fill-opacity="0.68"/>
+  <rect x="205" y="92" width="156" height="160" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <rect x="217" y="106" width="28" height="18" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <text x="231" y="118.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" font-weight="600">02</text>
+  <text x="217" y="145" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="11" font-weight="600">Scene and Space</text>
+  <line x1="217" y1="156" x2="349" y2="156" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="217" y="178" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Load active profiles</text>
+  <text x="217" y="197" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Attach spatial slice</text>
+  <text x="217" y="216" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Paths, distance, ETA</text>
+  <text x="217" y="235" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Budget lore, entries</text>
+  <line x1="363" y1="172" x2="375.4" y2="172" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.15"/>
+  <path d="M380,172 L375.4,168.69 L375.4,175.31 Z" fill="#E6EDF3" fill-opacity="0.68"/>
+  <rect x="382" y="92" width="156" height="160" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <rect x="394" y="106" width="28" height="18" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <text x="408" y="118.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" font-weight="600">03</text>
+  <text x="394" y="145" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="11" font-weight="600">Preset Cascade</text>
+  <line x1="394" y1="156" x2="526" y2="156" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="394" y="178" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Override or fallback</text>
+  <text x="394" y="197" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Resolve rules, style</text>
+  <text x="394" y="216" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Optional narrator</text>
+  <text x="394" y="235" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">See bar below</text>
+  <line x1="540" y1="172" x2="552.4" y2="172" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.15"/>
+  <path d="M557,172 L552.4,168.69 L552.4,175.31 Z" fill="#E6EDF3" fill-opacity="0.68"/>
+  <rect x="559" y="92" width="156" height="160" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.30" stroke-width="1.2"/>
+  <rect x="571" y="106" width="28" height="18" rx="3" fill="#E6EDF3"/>
+  <text x="585" y="118.8" text-anchor="middle" fill="#0D1117" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" font-weight="600">04</text>
+  <text x="571" y="145" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="11" font-weight="600">Model Narrative</text>
+  <line x1="571" y1="156" x2="703" y2="156" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="571" y="178" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Read routed context</text>
+  <text x="571" y="197" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Write story prose</text>
+  <text x="571" y="216" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Optional choice list</text>
+  <text x="571" y="235" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">2-4 button actions</text>
+  <line x1="717" y1="172" x2="729.4" y2="172" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.15"/>
+  <path d="M734,172 L729.4,168.69 L729.4,175.31 Z" fill="#E6EDF3" fill-opacity="0.68"/>
+  <rect x="736" y="92" width="156" height="160" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <rect x="748" y="106" width="28" height="18" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <text x="762" y="118.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" font-weight="600">05</text>
+  <text x="748" y="145" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="11" font-weight="600">State Writeback</text>
+  <line x1="748" y1="156" x2="880" y2="156" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="748" y="178" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Background or Sync</text>
+  <text x="748" y="197" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Protocol validates</text>
+  <text x="748" y="216" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Update session state</text>
+  <text x="748" y="235" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Preview Worldbook</text>
+  <line x1="460" y1="278" x2="460" y2="258.2" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.15"/>
+  <path d="M460,254 L456.98,258.2 L463.02,258.2 Z" fill="#E6EDF3" fill-opacity="0.68"/>
+  <rect x="28" y="278" width="864" height="40" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <text x="42" y="302" fill="#6E7681" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10" font-weight="500">Inheritance</text>
+  <line x1="118" y1="289" x2="118" y2="307" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <rect x="132" y="286" width="204" height="24" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="234" y="301.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">支线.yaml or session.json</text>
+  <line x1="340" y1="298" x2="364" y2="298" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.15"/>
+  <path d="M368,298 L364,295.12 L364,300.88 Z" fill="#E6EDF3" fill-opacity="0.68"/>
+  <rect x="372" y="286" width="98" height="24" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="421" y="301.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">书目.yaml</text>
+  <line x1="474" y1="298" x2="498" y2="298" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.15"/>
+  <path d="M502,298 L498,295.12 L498,300.88 Z" fill="#E6EDF3" fill-opacity="0.68"/>
+  <rect x="506" y="286" width="126" height="24" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="569" y="301.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">规范/配置.yaml</text>
+  <line x1="648" y1="289" x2="648" y2="307" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="664" y="302" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Omit or set inherit to fall back</text>
+</svg>

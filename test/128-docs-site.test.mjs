@@ -60,11 +60,11 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   assert.doesNotMatch(siteCss, /@import\b/i);
   assert.doesNotMatch(siteAppJs, /\bfetch\s*\(/i);
 
-  // 确认 docs/assets/ 全部 26 个唯一媒体文件均已复制且覆盖所有 HTML <img>/<source> 引用
+  // 确认 docs/assets/ 全部 32 个唯一媒体文件均已复制且覆盖所有 HTML <img>/<source> 引用
   const sourceAssets = (await fs.readdir(path.join(project, 'docs', 'assets'))).filter(n => !n.startsWith('.')).sort();
   const builtMedia = (await fs.readdir(path.join(outDir, 'media'))).sort();
   assert.deepEqual(builtMedia, sourceAssets);
-  assert.equal(builtMedia.length, 26);
+  assert.equal(builtMedia.length, 32);
 
   // 确认全部 28 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
   for (const doc of siteData.docs) {
