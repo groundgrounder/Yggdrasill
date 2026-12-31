@@ -1,6 +1,6 @@
 {
   "name": "yggdrasill",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Cross-platform AI writing and roleplay workbench, deterministic worldbook engine, and CLI tools",
   "type": "module",
   "private": true,

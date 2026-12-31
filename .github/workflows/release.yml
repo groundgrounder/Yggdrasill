@@ -141,8 +141,10 @@ jobs:
           node cli/ygg.mjs pack examples/three-kingdoms
           node cli/ygg.mjs pack examples/camelot
           mkdir -p dist
+          cp 'adapter/dist/The Rise of Camelot.json' dist/camelot-rise.json
           cp 'adapter/dist/三国演义·第一至三回.json' dist/sanguo-yanyi-ch01-03.json
           cp presets/yggdrasill.json dist/yggdrasill.json
+          test -s dist/camelot-rise.json
           test -s dist/sanguo-yanyi-ch01-03.json
           test -s dist/yggdrasill.json
 
@@ -151,6 +153,7 @@ jobs:
         with:
           name: release-sillytavern
           path: |
+            dist/camelot-rise.json
             dist/sanguo-yanyi-ch01-03.json
             dist/yggdrasill.json
           if-no-files-found: error
@@ -820,7 +823,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download all sixteen release assets
+      - name: Download all seventeen release assets
         uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -845,6 +848,7 @@ jobs:
             "Yggdrasill-${VERSION}-linux-arm64.rpm"
             "Yggdrasill-${VERSION}-android-arm64.apk"
             "Yggdrasill-${VERSION}-android-x64.apk"
+            camelot-rise.json
             sanguo-yanyi-ch01-03.json
             yggdrasill.json
           )
@@ -896,7 +900,7 @@ jobs:
           while read -r _ file; do
             files+=("$file")
           done < SHA256SUMS.txt
-          test "${#files[@]}" -eq 16
+          test "${#files[@]}" -eq 17
           files+=(SHA256SUMS.txt)
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"

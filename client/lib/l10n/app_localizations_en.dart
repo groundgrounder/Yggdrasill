@@ -12,7 +12,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'Yggdrasill';
 
   @override
-  String get bootstrapSubtitle => 'v1.4.0 Engine Diagnostics';
+  String get bootstrapSubtitle => 'v1.4.1 Engine Diagnostics';
 
   @override
   String get bootstrapEditionBadge => 'Local Engine';

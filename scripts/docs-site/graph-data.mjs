@@ -1235,7 +1235,7 @@ export async function collectSiteData(repoRoot) {
     }
   }
   const skillsLockPath = path.join(absRoot, 'client', 'skills-lock.json');
-  let skillsMeta = {tag: 'v0.4.0', skillsCount: 16, skillIds: SKILL_DEFS.map(s => s.id)};
+  let skillsMeta = {tag: 'v0.4.1', skillsCount: 16, skillIds: SKILL_DEFS.map(s => s.id)};
   if (await isRegularFile(skillsLockPath)) {
     const lock = JSON.parse(await fs.readFile(skillsLockPath, 'utf8'));
     const lockedIds = [...new Set(
@@ -1244,7 +1244,7 @@ export async function collectSiteData(repoRoot) {
         .filter(Boolean),
     )].sort(compareCodePoint);
     skillsMeta = {
-      tag: lock.tag ?? 'v0.4.0',
+      tag: lock.tag ?? 'v0.4.1',
       skillsCount: lock.skillsCount ?? lockedIds.length,
       skillIds: lockedIds,
     };
@@ -1404,7 +1404,7 @@ export async function collectSiteData(repoRoot) {
   const data = {
     meta: {
       title: 'Yggdrasill',
-      version: pkgRaw.version ?? '1.4.0',
+      version: pkgRaw.version ?? '1.4.1',
       repoUrl: REPO_URL,
       skillsRepoUrl: SKILLS_REPO_URL,
       skillsTag: skillsMeta.tag,

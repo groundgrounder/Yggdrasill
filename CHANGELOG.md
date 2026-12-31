@@ -2,6 +2,49 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [1.4.1] - 2027-01-01
+
+### 新增
+
+- 新增官方公版英文示例世界书《亚瑟王传奇·卡美洛崛起篇》（`examples/camelot/`，21 角色组、56 事件、52 条目含 12 技能与 6 件圣物、3 张分层静态 SVG 空间底图与英文主题 `camelot-illuminated`）。
+- 客户端支持中英双内置示例随包：英文界面首启默认装入 *The Rise of Camelot*，中文界面首启默认装入《三国演义》，作品库支持双示例共存、互装与独立升级或重置。
+- 命令行新增 `ygg migrate --to-english`（支持 `--dry-run`, `--iso-dates`, `--clean-en-ban-prefix`），用于将既有中文项目完整迁移为规范英文目录与键名结构。
+
+### 变更
+
+- 全栈补齐权威英文磁盘协议：项目顶层统一支持 `worldbook/`, `novel/`, `guidelines/`, `maps/`, `appearance/`, `card.yaml`, `author/`, `reference/`，世界书内部统一支持英文目录与文件名、英文 YAML 键名与内建枚举、ISO 纪年格式及英文空间时间单位（`day`, `hour`, `minute`），并通过纯 JS 边界归一化层（`core/schema-i18n.mjs`）保持既有 `v1.0` 至 `v1.4.0` 中文项目 100% 兼容读写与双语冲突拦截。
+- `ygg init` 与客户端新建项目默认采用规范英文结构，并保留 `--legacy-zh` 选项用于生成旧中文结构。
+- `examples/三国演义/` 迁移为规范英文骨架 `examples/three-kingdoms/`，保留全部中文文学正文与汉末纪年。
+- 离线文档站双语架构沙盘、12 张机制图谱、中英文文档及内置锁定的官方技能 `yggdrasill-skills v0.4.1` 全面对齐权威英文磁盘协议。
+- SillyTavern 酒馆适配更新为 67 个程序文件，程序指纹为 `a5403015ca338e1a83299a13561a9fc660cc5167ff4087685a23038b951b3960`；重新打包兼容 `v1.1.0` 至 `v1.4.0` 存档可传 `--compatible de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd`。
+
+### 修复
+
+- 放宽检查器第 4 层自然英文 ID 命名提示规则（单词或连字符专名不再误报编码样式，含拉丁字母 ID 长度阈值放宽至 36 字符）、英文禁区否定前缀与英文口头特征长度限制，并修复英文世界书在活世界书设定更新与写作同步设定写入时的路径映射问题。
+- 修复 `README.md` 与 `README.zh-CN.md` 首屏导航卡跳转对应语种文档站链接的问题。
+- 修复英文世界书同时包含单双引号时，`ygg pack` 被 `esbuild` 优化为反引号模板字面量而导致 `ygg unpack` 静态校验失败的问题。
+
+### 发布产物
+
+- `Yggdrasill-1.4.1-macos-arm64.dmg`
+- `Yggdrasill-1.4.1-macos-x64.dmg`
+- `Yggdrasill-1.4.1-windows-x64.zip`
+- `Yggdrasill-1.4.1-windows-x64-setup.exe`
+- `Yggdrasill-1.4.1-windows-arm64.zip`
+- `Yggdrasill-1.4.1-windows-arm64-setup.exe`
+- `Yggdrasill-1.4.1-linux-x64.tar.gz`
+- `Yggdrasill-1.4.1-linux-x64.deb`
+- `Yggdrasill-1.4.1-linux-x64.rpm`
+- `Yggdrasill-1.4.1-linux-arm64.tar.gz`
+- `Yggdrasill-1.4.1-linux-arm64.deb`
+- `Yggdrasill-1.4.1-linux-arm64.rpm`
+- `Yggdrasill-1.4.1-android-arm64.apk`
+- `Yggdrasill-1.4.1-android-x64.apk`
+- `camelot-rise.json`
+- `sanguo-yanyi-ch01-03.json`
+- `yggdrasill.json`
+- `SHA256SUMS.txt`
+
 ## [1.4.0] - 2026-12-31
 
 ### 新增

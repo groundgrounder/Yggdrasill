@@ -73,7 +73,7 @@ test('package-linux.sh is executable and passes bash -n syntax check', () => {
   assert.equal(res.status, 0, `bash -n failed:\n${res.stderr}`);
 });
 
-test('release.yml and client-ci.yml configure 6-target native desktop builds, ARM64 Flutter bootstrap, binary arch gates, split Android APKs, 16 release assets, and pass bash -n', () => {
+test('release.yml and client-ci.yml configure 6-target native desktop builds, ARM64 Flutter bootstrap, binary arch gates, split Android APKs, 17 release assets, and pass bash -n', () => {
   const releaseRaw = fs.readFileSync(RELEASE_WORKFLOW_PATH, 'utf8');
   const clientCiRaw = fs.readFileSync(CLIENT_CI_WORKFLOW_PATH, 'utf8');
 
@@ -329,12 +329,12 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
   assert.equal(relAndroidUpload.with.path, 'dist/Yggdrasill-${{ env.VERSION }}-android-*.apk');
   assert.equal(relAndroidUpload.with['if-no-files-found'], 'error');
 
-  // Verify release.yml publish-release 16 assets and SHA256SUMS.txt
+  // Verify release.yml publish-release 17 assets and SHA256SUMS.txt
   const relPublishSteps = release.jobs['publish-release'].steps;
   const downloadStep = relPublishSteps.find(
     (s) => typeof s.uses === 'string' && s.uses.startsWith('actions/download-artifact@'),
   );
-  assert.equal(downloadStep?.name, 'Download all sixteen release assets');
+  assert.equal(downloadStep?.name, 'Download all seventeen release assets');
   const shaStep = relPublishSteps.find(
     (s) => typeof s.run === 'string' && s.run.includes('SHA256SUMS.txt') && s.run.includes('files=('),
   );
@@ -360,16 +360,17 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
     '"Yggdrasill-${VERSION}-linux-arm64.rpm"',
     '"Yggdrasill-${VERSION}-android-arm64.apk"',
     '"Yggdrasill-${VERSION}-android-x64.apk"',
+    'camelot-rise.json',
     'sanguo-yanyi-ch01-03.json',
     'yggdrasill.json',
   ];
-  assert.deepEqual(assetEntries, expectedAssets, 'SHA256SUMS.txt asset list must match all 16 release assets');
+  assert.deepEqual(assetEntries, expectedAssets, 'SHA256SUMS.txt asset list must match all 17 release assets');
 
   const publishStep = relPublishSteps.find(
     (s) => typeof s.run === 'string' && s.run.includes('gh release create'),
   );
   assert.ok(publishStep, 'release.yml missing Publish GitHub Release step');
-  assert.match(publishStep.run, /test "\$\{#files\[@\]\}" -eq 16/);
+  assert.match(publishStep.run, /test "\$\{#files\[@\]\}" -eq 17/);
 
   // Verify Windows and macOS multiarch build configs
   const iss = fs.readFileSync(path.join(REPO_ROOT, 'client', 'windows', 'installer', 'yggdrasill.iss'), 'utf8');
@@ -642,7 +643,7 @@ test('package-linux.sh preserves executable bit on bundled yggdrasill-mcp when p
     fs.writeFileSync(binPath, '#!/bin/sh\nexit 0\n', 'utf8');
     fs.chmodSync(binPath, 0o755);
     const mcpPath = path.join(bundleDir, 'yggdrasill-mcp');
-    fs.writeFileSync(mcpPath, '#!/bin/sh\necho "yggdrasill-mcp 1.4.0"\n', 'utf8');
+    fs.writeFileSync(mcpPath, '#!/bin/sh\necho "yggdrasill-mcp 1.4.1"\n', 'utf8');
     fs.chmodSync(mcpPath, 0o644);
     fs.writeFileSync(path.join(bundleDir, 'lib', 'libygg_rust_core.so'), 'synthetic-so-payload');
     fs.writeFileSync(path.join(bundleDir, 'data', 'flutter_assets', 'AssetManifest.json'), '{}');
@@ -652,7 +653,7 @@ test('package-linux.sh preserves executable bit on bundled yggdrasill-mcp when p
       [
         SCRIPT_PATH,
         '--version',
-        '1.4.0',
+        '1.4.1',
         '--bundle-dir',
         bundleDir,
         '--out-dir',
@@ -706,7 +707,7 @@ test('package-linux.sh --arch supports x64/arm64 aliases and rejects invalid arc
         [
           SCRIPT_PATH,
           '--version',
-          '1.4.0',
+          '1.4.1',
           '--arch',
           archArg,
           '--bundle-dir',
@@ -745,7 +746,7 @@ test('package-linux.sh --arch supports x64/arm64 aliases and rejects invalid arc
       [
         SCRIPT_PATH,
         '--version',
-        '1.4.0',
+        '1.4.1',
         '--arch',
         'mips64',
         '--bundle-dir',
