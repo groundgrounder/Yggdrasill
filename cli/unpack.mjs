@@ -8,7 +8,7 @@ import {unpackCard, UnpackError} from '../adapter/unpack.mjs';
 export const USAGE = '用法：ygg unpack <角色卡文件> -o <输出目录> [--force] [--json]\n'
   + '      支持世界树打包的角色卡 JSON 或酒馆导出的 PNG（优先 ccv3，回退 chara）。\n'
   + '      -o, --out <目录>   必填，指定解包输出目录\n'
-  + '      -f, --force        输出目录非空时仅安全清理 世界书/ 与 外观/ 并覆写还原文件（保留无关文件）\n'
+  + '      -f, --force        输出目录非空时仅安全清理 worldbook/ 与 appearance/（或旧中文 世界书/ 与 外观/）并覆写还原文件（保留无关文件）\n'
   + '      --json             输出结构化 JSON 摘要\n'
   + '      -h, --help         显示本帮助信息';
 

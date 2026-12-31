@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+import defaultFs from 'node:fs/promises';
 import defaultPath from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {packCard, PackError} from '../adapter/pack.mjs';
+import {resolveProjectSlotForWrite} from './paths.mjs';
 
 export const USAGE = '用法：ygg pack [项目目录] [--face <卡面文件>] [--prepare-only] [--compatible <64位指纹>]...\n'
-  + '      项目目录与 --face 均相对当前工作目录解析；省略项目目录时取当前目录，--face 缺省为 <项目目录>/卡面.yaml。\n'
+  + '      项目目录与 --face 均相对当前工作目录解析；省略项目目录时取当前目录，--face 缺省为 <项目目录>/card.yaml（旧中文项目兼容 卡面.yaml）。\n'
   + '      --prepare-only 只生成 adapter/bundle.generated.json，不调用 esbuild 打包角色卡。';
 
 export function parsePackArgs(args) {
@@ -42,7 +44,7 @@ function argumentError(message) {
 }
 
 export async function runPack(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,
-  path: pathImpl = defaultPath} = {}) {
+  fs: fsImpl = defaultFs, path: pathImpl = defaultPath} = {}) {
   let options;
   try { options = parsePackArgs(args); }
   catch (error) {
@@ -52,7 +54,18 @@ export async function runPack(args, {cwd = process.cwd(), stdout = process.stdou
   if (options.help) { stdout.write(`${USAGE}\n`); return 0; }
 
   const projectDir = pathImpl.resolve(cwd, options.project ?? '.');
-  const faceFile = options.face ? pathImpl.resolve(cwd, options.face) : pathImpl.join(projectDir, '卡面.yaml');
+  let faceFile;
+  try {
+    if (options.face) {
+      faceFile = pathImpl.resolve(cwd, options.face);
+    } else {
+      const cardSlot = await resolveProjectSlotForWrite(projectDir, 'card.yaml', {fs: fsImpl, path: pathImpl});
+      faceFile = cardSlot.fullPath;
+    }
+  } catch (error) {
+    stderr.write(`错误 pack.失败：${error?.message ?? String(error)}\n`);
+    return 1;
+  }
   const adapterDir = defaultPath.dirname(fileURLToPath(new URL('../adapter/pack.mjs', import.meta.url)));
   const repo = defaultPath.resolve(adapterDir, '..');
 

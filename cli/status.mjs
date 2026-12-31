@@ -3,7 +3,7 @@ import defaultPath from 'node:path';
 import {inspectProjectStatus, StatusError} from '../core/project-status.mjs';
 
 const USAGE = '用法：ygg status [项目目录或世界书目录] [--json]\n'
-  + '      省略目录时诊断当前目录；目录可以是项目根或其中的 世界书/。';
+  + '      省略目录时诊断当前目录；目录可以是项目根或其中的 worldbook/（兼容旧中文 世界书/）。';
 
 export async function runStatus(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,
   fs = defaultFs, path = defaultPath} = {}) {

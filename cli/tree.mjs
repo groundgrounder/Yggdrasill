@@ -28,7 +28,8 @@ export async function runTree(args, {cwd = process.cwd(), stdout = process.stdou
     if (issues.some(item => item?.级别 === '错误'))
       throw new TreeExportError('事件树导出.读取失败', issues.filter(item => item?.级别 === '错误')
         .map(item => `${item.文件}：${item.说明}`).join('；'));
-    const title = path.basename(root) === '世界书' ? path.basename(path.dirname(root)) : path.basename(root);
+    const baseName = path.basename(root);
+    const title = baseName === '世界书' || baseName === 'worldbook' ? path.basename(path.dirname(root)) : baseName;
     const analysis = analyzeEventTree(catalog, decl);
     const stats = buildStats(catalog, decl, title, analysis);
     const markdown = parsed.statsOnly ? null : exportEventTreeMarkdown(catalog, decl, {标题: title});
