@@ -46,6 +46,7 @@ class YggReadingTypography {
   }) {
     final clamped = scale.clamp(minTextScale, maxTextScale);
     return TextStyle(
+      locale: kYggSimplifiedChineseLocale,
       fontFamily: yggUiFontFamily(platform: platform),
       fontFamilyFallback: yggUiFontFallback(platform: platform),
       fontSize: baseFontSize * clamped,
@@ -478,14 +479,24 @@ const List<String> kYggUiFontFallbackApple = <String>[
   'sans-serif',
 ];
 
+/// 锁定 OpenType `locl` 简体中文字形变体的 Locale。
+const Locale kYggSimplifiedChineseLocale = Locale('zh', 'CN');
+
 /// Linux / Android 及其他平台 UI 中文回退链。
 const List<String> kYggUiFontFallbackOther = <String>[
   'Noto Sans CJK SC',
   'Source Han Sans SC',
+  'Noto Sans SC',
   'WenQuanYi Micro Hei',
+  'WenQuanYi Zen Hei',
+  'Droid Sans Fallback',
   'PingFang SC',
+  'Hiragino Sans GB',
   'Microsoft YaHei UI',
   'Microsoft YaHei',
+  'MiSans',
+  'DengXian',
+  'SimHei',
   'sans-serif',
 ];
 
@@ -511,11 +522,26 @@ const List<String> kYggMonoFontFallbackApple = <String>[
 
 /// Linux / Android 及其他平台等宽字体回退链。
 const List<String> kYggMonoFontFallbackOther = <String>[
-  'Noto Sans Mono CJK SC',
   'DejaVu Sans Mono',
   'Liberation Mono',
+  'Noto Sans Mono',
+  'Noto Sans Mono CJK SC',
+  'Source Han Mono SC',
+  'Sarasa Mono SC',
+  'WenQuanYi Micro Hei Mono',
   'Noto Sans CJK SC',
   'Source Han Sans SC',
+  'Noto Sans SC',
+  'WenQuanYi Micro Hei',
+  'WenQuanYi Zen Hei',
+  'Droid Sans Fallback',
+  'PingFang SC',
+  'Hiragino Sans GB',
+  'Microsoft YaHei UI',
+  'Microsoft YaHei',
+  'MiSans',
+  'DengXian',
+  'SimHei',
   'sans-serif',
 ];
 
@@ -525,12 +551,21 @@ const List<String> kYggMonoFontFallback = <String>[
   'SF Mono',
   'Consolas',
   'Menlo',
+  'DejaVu Sans Mono',
+  'Liberation Mono',
+  'Noto Sans Mono',
+  'Source Han Mono SC',
+  'Sarasa Mono SC',
   'Microsoft YaHei UI',
   'Microsoft YaHei',
   'PingFang SC',
   'Hiragino Sans GB',
   'Noto Sans Mono CJK SC',
   'Noto Sans CJK SC',
+  'Noto Sans SC',
+  'WenQuanYi Micro Hei',
+  'WenQuanYi Zen Hei',
+  'MiSans',
   'monospace',
   'sans-serif',
 ];
@@ -583,12 +618,14 @@ TextStyle yggMonoTextStyle({
   FontWeight? fontWeight,
   Color? color,
   double? letterSpacing,
+  Locale? locale,
   TargetPlatform? platform,
 }) {
   final family = yggMonoFontFamily(platform: platform);
   final fallback = yggMonoFontFallback(platform: platform);
   if (base != null) {
     return base.copyWith(
+      locale: locale ?? base.locale ?? kYggSimplifiedChineseLocale,
       fontFamily: family,
       fontFamilyFallback: fallback,
       fontSize: fontSize,
@@ -599,6 +636,7 @@ TextStyle yggMonoTextStyle({
     );
   }
   return TextStyle(
+    locale: locale ?? kYggSimplifiedChineseLocale,
     fontFamily: family,
     fontFamilyFallback: fallback,
     fontSize: fontSize,

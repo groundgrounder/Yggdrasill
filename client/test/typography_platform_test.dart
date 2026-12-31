@@ -53,11 +53,13 @@ void main() {
       );
       expect(readingStyle.fontFamily, 'Segoe UI');
       expect(readingStyle.fontFamilyFallback, expectedUiFallback);
+      expect(readingStyle.locale, const Locale('zh', 'CN'));
 
       final monoStyle = yggMonoTextStyle(platform: platform, fontSize: 13.5);
       expect(monoStyle.fontFamily, 'Cascadia Mono');
       expect(monoStyle.fontFamilyFallback, expectedMonoFallback);
       expect(monoStyle.fontFamilyFallback, isNot(contains('YggSans')));
+      expect(monoStyle.locale, const Locale('zh', 'CN'));
 
       for (final theme in <ThemeData>[
         YggTheme.light(platform: platform),
@@ -69,13 +71,19 @@ void main() {
           expect(style!.fontFamily, 'Segoe UI');
           expect(style.fontFamilyFallback, expectedUiFallback);
           expect(style.fontFamilyFallback, isNot(contains('YggSans')));
+          expect(style.locale, const Locale('zh', 'CN'));
         }
         expect(theme.chipTheme.labelStyle?.fontFamily, 'Segoe UI');
         expect(theme.chipTheme.labelStyle?.fontFamilyFallback, expectedUiFallback);
+        expect(theme.chipTheme.labelStyle?.locale, const Locale('zh', 'CN'));
         expect(theme.snackBarTheme.contentTextStyle?.fontFamily, 'Segoe UI');
         expect(
           theme.snackBarTheme.contentTextStyle?.fontFamilyFallback,
           expectedUiFallback,
+        );
+        expect(
+          theme.snackBarTheme.contentTextStyle?.locale,
+          const Locale('zh', 'CN'),
         );
       }
     });
@@ -112,10 +120,12 @@ void main() {
         );
         expect(readingStyle.fontFamily, isNull);
         expect(readingStyle.fontFamilyFallback, expectedUiFallback);
+        expect(readingStyle.locale, const Locale('zh', 'CN'));
 
         final monoStyle = yggMonoTextStyle(platform: platform, fontSize: 12.5);
         expect(monoStyle.fontFamily, 'SF Mono');
         expect(monoStyle.fontFamilyFallback, expectedMonoFallback);
+        expect(monoStyle.locale, const Locale('zh', 'CN'));
 
         for (final theme in <ThemeData>[
           YggTheme.light(platform: platform),
@@ -128,16 +138,22 @@ void main() {
             expect(style.fontFamily, isNot('Roboto'));
             expect(style.fontFamilyFallback, expectedUiFallback);
             expect(style.fontFamilyFallback, isNot(contains('YggSans')));
+            expect(style.locale, const Locale('zh', 'CN'));
           }
           expect(theme.chipTheme.labelStyle?.fontFamily, isNull);
           expect(
             theme.chipTheme.labelStyle?.fontFamilyFallback,
             expectedUiFallback,
           );
+          expect(theme.chipTheme.labelStyle?.locale, const Locale('zh', 'CN'));
           expect(theme.snackBarTheme.contentTextStyle?.fontFamily, isNull);
           expect(
             theme.snackBarTheme.contentTextStyle?.fontFamilyFallback,
             expectedUiFallback,
+          );
+          expect(
+            theme.snackBarTheme.contentTextStyle?.locale,
+            const Locale('zh', 'CN'),
           );
         }
       }
@@ -147,18 +163,40 @@ void main() {
       const expectedUiFallback = <String>[
         'Noto Sans CJK SC',
         'Source Han Sans SC',
+        'Noto Sans SC',
         'WenQuanYi Micro Hei',
+        'WenQuanYi Zen Hei',
+        'Droid Sans Fallback',
         'PingFang SC',
+        'Hiragino Sans GB',
         'Microsoft YaHei UI',
         'Microsoft YaHei',
+        'MiSans',
+        'DengXian',
+        'SimHei',
         'sans-serif',
       ];
       const expectedMonoFallback = <String>[
-        'Noto Sans Mono CJK SC',
         'DejaVu Sans Mono',
         'Liberation Mono',
+        'Noto Sans Mono',
+        'Noto Sans Mono CJK SC',
+        'Source Han Mono SC',
+        'Sarasa Mono SC',
+        'WenQuanYi Micro Hei Mono',
         'Noto Sans CJK SC',
         'Source Han Sans SC',
+        'Noto Sans SC',
+        'WenQuanYi Micro Hei',
+        'WenQuanYi Zen Hei',
+        'Droid Sans Fallback',
+        'PingFang SC',
+        'Hiragino Sans GB',
+        'Microsoft YaHei UI',
+        'Microsoft YaHei',
+        'MiSans',
+        'DengXian',
+        'SimHei',
         'sans-serif',
       ];
 
@@ -178,10 +216,12 @@ void main() {
         );
         expect(readingStyle.fontFamily, isNull);
         expect(readingStyle.fontFamilyFallback, expectedUiFallback);
+        expect(readingStyle.locale, const Locale('zh', 'CN'));
 
         final monoStyle = yggMonoTextStyle(platform: platform);
         expect(monoStyle.fontFamily, 'monospace');
         expect(monoStyle.fontFamilyFallback, expectedMonoFallback);
+        expect(monoStyle.locale, const Locale('zh', 'CN'));
 
         for (final theme in <ThemeData>[
           YggTheme.light(platform: platform),
@@ -192,16 +232,22 @@ void main() {
             expect(style, isNotNull);
             expect(style!.fontFamilyFallback, expectedUiFallback);
             expect(style.fontFamilyFallback, isNot(contains('YggSans')));
+            expect(style.locale, const Locale('zh', 'CN'));
           }
           expect(theme.chipTheme.labelStyle?.fontFamily, isNull);
           expect(
             theme.chipTheme.labelStyle?.fontFamilyFallback,
             expectedUiFallback,
           );
+          expect(theme.chipTheme.labelStyle?.locale, const Locale('zh', 'CN'));
           expect(theme.snackBarTheme.contentTextStyle?.fontFamily, isNull);
           expect(
             theme.snackBarTheme.contentTextStyle?.fontFamilyFallback,
             expectedUiFallback,
+          );
+          expect(
+            theme.snackBarTheme.contentTextStyle?.locale,
+            const Locale('zh', 'CN'),
           );
         }
       }
@@ -213,12 +259,93 @@ void main() {
         containsAll(<String>[
           'Cascadia Mono',
           'Consolas',
+          'DejaVu Sans Mono',
+          'Liberation Mono',
+          'Noto Sans Mono',
+          'Source Han Mono SC',
+          'Sarasa Mono SC',
           'Microsoft YaHei UI',
           'Microsoft YaHei',
           'Noto Sans CJK SC',
+          'Noto Sans SC',
+          'WenQuanYi Micro Hei',
+          'WenQuanYi Zen Hei',
+          'MiSans',
         ]),
       );
       expect(kYggMonoFontFallback, isNot(contains('YggSans')));
+    });
+
+    test('Mono fallback chain contains every UI fallback in order and blocks non-simplified variants', () {
+      var cursor = 0;
+      for (final font in kYggUiFontFallbackOther) {
+        final at = kYggMonoFontFallbackOther.indexOf(font, cursor);
+        expect(
+          at,
+          greaterThanOrEqualTo(cursor),
+          reason: '等宽回退链缺少或乱序 UI 回退字体：$font',
+        );
+        cursor = at + 1;
+      }
+
+      expect(
+        kYggMonoFontFallbackOther.take(3).toList(),
+        const <String>[
+          'DejaVu Sans Mono',
+          'Liberation Mono',
+          'Noto Sans Mono',
+        ],
+      );
+
+      const bannedExact = <String>{
+        'YggSans',
+        'SimSun',
+        'NSimSun',
+        'MS Gothic',
+        'MS PGothic',
+        'Yu Gothic',
+      };
+      final bannedVariantRe = RegExp(r'(?:^|[-\s])(?:JP|TC|HK|KR)(?:$|[-\s])');
+      final chains = <String, List<String>>{
+        'windows-ui': kYggUiFontFallbackWindows,
+        'windows-mono': kYggMonoFontFallbackWindows,
+        'apple-ui': kYggUiFontFallbackApple,
+        'apple-mono': kYggMonoFontFallbackApple,
+        'other-ui': kYggUiFontFallbackOther,
+        'other-mono': kYggMonoFontFallbackOther,
+        'compat-mono': kYggMonoFontFallback,
+      };
+      for (final entry in chains.entries) {
+        for (final font in entry.value) {
+          expect(
+            bannedExact.contains(font),
+            isFalse,
+            reason: '${entry.key} 混入禁用字体：$font',
+          );
+          expect(
+            bannedVariantRe.hasMatch(font),
+            isFalse,
+            reason: '${entry.key} 混入非简体字形变体：$font',
+          );
+        }
+      }
+    });
+
+    test('yggMonoTextStyle respects explicit locale over base and default', () {
+      const custom = Locale('zh', 'TW');
+      final bare = yggMonoTextStyle(locale: custom, fontSize: 12);
+      expect(bare.locale, custom);
+      final merged = yggMonoTextStyle(
+        base: const TextStyle(locale: Locale('ja', 'JP')),
+        locale: custom,
+      );
+      expect(merged.locale, custom);
+      final inherited = yggMonoTextStyle(
+        base: const TextStyle(locale: Locale('en', 'US')),
+      );
+      expect(inherited.locale, const Locale('en', 'US'));
+      final fallback = yggMonoTextStyle(base: const TextStyle());
+      expect(fallback.locale, const Locale('zh', 'CN'));
     });
 
     testWidgets('IdeYamlEditor locks line box height with forceStrutHeight and platform mono font', (
@@ -261,6 +388,7 @@ void main() {
         textField.style?.fontFamilyFallback,
         yggMonoFontFallback(platform: TargetPlatform.windows),
       );
+      expect(textField.style?.locale, const Locale('zh', 'CN'));
       expect(textField.strutStyle, isNotNull);
       expect(textField.strutStyle!.forceStrutHeight, isTrue);
       expect(textField.strutStyle!.fontFamily, 'Cascadia Mono');
@@ -281,6 +409,52 @@ void main() {
       expect(
         gutterLine1.style?.fontFamilyFallback,
         yggMonoFontFallback(platform: TargetPlatform.windows),
+      );
+    });
+
+    testWidgets('IdeYamlEditor on Linux locks simplified Chinese locale on style and strut', (
+      WidgetTester tester,
+    ) async {
+      final controller = YggYamlTextController(text: '事件ID: 桃园结义\n事件标题: 桃园三结义');
+      final scrollController = ScrollController();
+      addTearDown(controller.dispose);
+      addTearDown(scrollController.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: YggTheme.light(platform: TargetPlatform.linux),
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: IdeYamlEditor(
+              filePath: '世界书/历史/事件/桃园结义/事件.txt',
+              controller: controller,
+              scrollController: scrollController,
+              diagnostics: const <IdeDiagnostic>[],
+              symbols: const <IdeSymbol>[],
+              references: const <IdeReference>[],
+              softWrap: false,
+              onChanged: (_) {},
+              onSaveShortcut: () {},
+              onJumpToSymbol: (_, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final textField = tester.widget<TextField>(
+        find.byKey(const Key('ide-yaml-textfield')),
+      );
+      expect(textField.style?.locale, const Locale('zh', 'CN'));
+      expect(
+        textField.style?.fontFamilyFallback,
+        yggMonoFontFallback(platform: TargetPlatform.linux),
+      );
+      expect(
+        textField.strutStyle?.fontFamilyFallback,
+        yggMonoFontFallback(platform: TargetPlatform.linux),
       );
     });
 

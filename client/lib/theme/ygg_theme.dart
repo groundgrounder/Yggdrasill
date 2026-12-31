@@ -90,6 +90,7 @@ abstract final class YggTheme {
     ).textTheme;
     final textTheme = baseTextTheme.copyWith(
       headlineMedium: TextStyle(
+        locale: kYggSimplifiedChineseLocale,
         fontFamily: uiFontFamily,
         fontFamilyFallback: uiFontFallback,
         fontSize: 24,
@@ -99,6 +100,7 @@ abstract final class YggTheme {
         color: tokens.inkPrimary,
       ),
       titleLarge: TextStyle(
+        locale: kYggSimplifiedChineseLocale,
         fontFamily: uiFontFamily,
         fontFamilyFallback: uiFontFallback,
         fontSize: 18,
@@ -107,6 +109,7 @@ abstract final class YggTheme {
         color: tokens.inkPrimary,
       ),
       titleMedium: TextStyle(
+        locale: kYggSimplifiedChineseLocale,
         fontFamily: uiFontFamily,
         fontFamilyFallback: uiFontFallback,
         fontSize: 15,
@@ -119,6 +122,7 @@ abstract final class YggTheme {
         platform: resolvedPlatform,
       ),
       bodyMedium: TextStyle(
+        locale: kYggSimplifiedChineseLocale,
         fontFamily: uiFontFamily,
         fontFamilyFallback: uiFontFallback,
         fontSize: 14,
@@ -126,6 +130,7 @@ abstract final class YggTheme {
         color: tokens.inkPrimary,
       ),
       bodySmall: TextStyle(
+        locale: kYggSimplifiedChineseLocale,
         fontFamily: uiFontFamily,
         fontFamilyFallback: uiFontFallback,
         fontSize: 12.5,
@@ -133,6 +138,7 @@ abstract final class YggTheme {
         color: tokens.inkSecondary,
       ),
       labelLarge: TextStyle(
+        locale: kYggSimplifiedChineseLocale,
         fontFamily: uiFontFamily,
         fontFamilyFallback: uiFontFallback,
         fontSize: 13.5,
@@ -141,6 +147,7 @@ abstract final class YggTheme {
         color: tokens.inkPrimary,
       ),
       labelMedium: TextStyle(
+        locale: kYggSimplifiedChineseLocale,
         fontFamily: uiFontFamily,
         fontFamilyFallback: uiFontFallback,
         fontSize: 12,
@@ -148,6 +155,7 @@ abstract final class YggTheme {
         color: tokens.inkSecondary,
       ),
       labelSmall: TextStyle(
+        locale: kYggSimplifiedChineseLocale,
         fontFamily: uiFontFamily,
         fontFamilyFallback: uiFontFallback,
         fontSize: 11,
@@ -391,6 +399,7 @@ abstract final class YggTheme {
           borderRadius: BorderRadius.circular(tokens.radiusSm),
         ),
         labelStyle: TextStyle(
+          locale: kYggSimplifiedChineseLocale,
           fontFamily: uiFontFamily,
           fontFamilyFallback: uiFontFallback,
           fontSize: 12.5,
@@ -418,6 +427,7 @@ abstract final class YggTheme {
             ? (isDark ? tokens.surfaceSubtle : tokens.inkPrimary)
             : (isDark ? const Color(0xFF2A2824) : const Color(0xFF262420)),
         contentTextStyle: TextStyle(
+          locale: kYggSimplifiedChineseLocale,
           fontFamily: uiFontFamily,
           fontFamilyFallback: uiFontFallback,
           fontSize: 13,
