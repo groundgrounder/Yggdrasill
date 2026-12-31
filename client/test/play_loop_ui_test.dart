@@ -2810,4 +2810,255 @@ void main() {
       expect(gw.recordedActions, contains('creative_prefs:true'));
     },
   );
+
+  testWidgets(
+    '扮演流式思考块在正文到达前可折叠展示，正文出现后自动收起且不污染存档与记账',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final gw = _ReasoningStreamPlayGateway();
+      final defaults = defaultAppSettings();
+      final settings = AppSettings(
+        themeMode: defaults.themeMode,
+        themePreset: defaults.themePreset,
+        fontSize: defaults.fontSize,
+        lineHeight: defaults.lineHeight,
+        primaryModel: const ModelProfile(
+          baseUrl: 'https://api.example.com/v1',
+          apiKey: 'sk-play-thought',
+          model: 'deepseek-reasoner',
+          availableModels: <String>[],
+        ),
+        separateBookkeeper: false,
+        bookkeeperModel: defaults.bookkeeperModel,
+        bookkeeperResponseMode: defaults.bookkeeperResponseMode,
+        recentLocalProjects: defaults.recentLocalProjects,
+        allowEditBuiltinSkills: false,
+      );
+
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-play-thought',
+          initialSettings: settings,
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-play-thought',
+            worldId: 'sanguo-bundled',
+            settings: settings,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('play-input-field')),
+        '试探张飞态度',
+      );
+      await tester.tap(find.byKey(const Key('play-send-button')));
+      await tester.pump();
+      await tester.pump();
+
+      // 仅收到 reasoningDelta 时：显示可折叠思考块，默认收起，点击可展开
+      gw.releaseReasoning();
+      await tester.pump();
+
+      expect(
+        find.byKey(const Key('play-streaming-thought-block')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('play-streaming-thought-text')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const Key('play-streaming-thought-toggle')));
+      await tester.pump();
+      expect(find.text('分析张飞性格与桃园前情'), findsOneWidget);
+
+      // 一旦正文开始输出，思考块自动隐藏
+      gw.releaseDelta();
+      await tester.pump();
+      expect(
+        find.byKey(const Key('play-streaming-thought-block')),
+        findsNothing,
+      );
+      expect(find.textContaining('张飞瞪眼笑道：「且随我来！」'), findsOneWidget);
+
+      gw.releaseDone();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('play-streaming-thought-block')),
+        findsNothing,
+      );
+      expect(gw.lastCommittedNarration, '张飞瞪眼笑道：「且随我来！」');
+      expect(
+        gw.lastCommittedNarration,
+        isNot(contains('分析张飞性格与桃园前情')),
+      );
+      expect(gw.lastBookkeeperNarration, '张飞瞪眼笑道：「且随我来！」');
+      expect(
+        gw.lastBookkeeperNarration,
+        isNot(contains('分析张飞性格与桃园前情')),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '扮演首包直接返回错误事件时停止加载、提示错误并恢复输入草稿',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final gw = _InMemoryPlayGateway()
+        ..emptyStreamError = '首包响应失败，请检查接口地址';
+      final defaults = defaultAppSettings();
+      final settings = AppSettings(
+        themeMode: defaults.themeMode,
+        themePreset: defaults.themePreset,
+        fontSize: defaults.fontSize,
+        lineHeight: defaults.lineHeight,
+        primaryModel: const ModelProfile(
+          baseUrl: 'https://api.example.com/v1',
+          apiKey: 'sk-play-err',
+          model: 'gpt-4o',
+          availableModels: <String>[],
+        ),
+        separateBookkeeper: false,
+        bookkeeperModel: defaults.bookkeeperModel,
+        bookkeeperResponseMode: defaults.bookkeeperResponseMode,
+        recentLocalProjects: defaults.recentLocalProjects,
+        allowEditBuiltinSkills: false,
+      );
+
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-play-first-error',
+          initialSettings: settings,
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-play-first-error',
+            worldId: 'sanguo-bundled',
+            settings: settings,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('play-input-field')),
+        '推门查看街巷动静',
+      );
+      await tester.tap(find.byKey(const Key('play-send-button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('play-stop-generation-button')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('play-send-button')), findsOneWidget);
+      expect(find.textContaining('首包响应失败，请检查接口地址'), findsOneWidget);
+      final inputField = tester.widget<TextField>(
+        find.byKey(const Key('play-input-field')),
+      );
+      expect(inputField.controller?.text, '推门查看街巷动静');
+      expect(
+        inputField.controller?.selection.baseOffset,
+        '推门查看街巷动静'.length,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _ReasoningStreamPlayGateway extends _InMemoryPlayGateway {
+  final Completer<void> _reasoningGate = Completer<void>();
+  final Completer<void> _deltaGate = Completer<void>();
+  final Completer<void> _doneGate = Completer<void>();
+  String? lastCommittedNarration;
+  String? lastBookkeeperNarration;
+
+  void releaseReasoning() {
+    if (!_reasoningGate.isCompleted) _reasoningGate.complete();
+  }
+
+  void releaseDelta() {
+    if (!_deltaGate.isCompleted) _deltaGate.complete();
+  }
+
+  void releaseDone() {
+    if (!_doneGate.isCompleted) _doneGate.complete();
+  }
+
+  @override
+  Stream<LlmStreamEvent> llmStreamChat(LlmStreamRequest request) async* {
+    if (request.responseMode == LlmResponseMode.text) {
+      await _reasoningGate.future;
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.reasoningDelta,
+        delta: '分析张飞性格与桃园前情',
+      );
+      await _deltaGate.future;
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.delta,
+        delta: '张飞瞪眼笑道：「且随我来！」',
+      );
+      await _doneGate.future;
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.done,
+        delta: '',
+        finishReason: 'stop',
+      );
+      return;
+    }
+    yield* super.llmStreamChat(request);
+  }
+
+  @override
+  Future<String> storagePrepareBookkeeperPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+  }) {
+    lastBookkeeperNarration = narration;
+    return super.storagePrepareBookkeeperPrompt(
+      appDataDir: appDataDir,
+      worldId: worldId,
+      input: input,
+      narration: narration,
+    );
+  }
+
+  @override
+  Future<String> storageCommitTurn({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+    required String keepJsonText,
+    bool allowPartial = false,
+  }) {
+    lastCommittedNarration = narration;
+    return super.storageCommitTurn(
+      appDataDir: appDataDir,
+      worldId: worldId,
+      input: input,
+      narration: narration,
+      keepJsonText: keepJsonText,
+      allowPartial: allowPartial,
+    );
+  }
 }

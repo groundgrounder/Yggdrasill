@@ -284,6 +284,8 @@ class _PlayPageState extends State<PlayPage> {
   bool _isBookkeeping = false;
   String _streamingInput = '';
   String _streamingText = '';
+  String _streamingReasoningText = '';
+  bool _streamingThoughtExpanded = false;
   String? _activeRequestId;
   String? _activeBookkeeperRequestId;
   int? _bookkeeperCancelledEpoch;
@@ -700,6 +702,8 @@ class _PlayPageState extends State<PlayPage> {
       _isStreaming = true;
       _streamingInput = text;
       _streamingText = '';
+      _streamingReasoningText = '';
+      _streamingThoughtExpanded = false;
     });
     _scrollToBottom();
 
@@ -750,7 +754,12 @@ class _PlayPageState extends State<PlayPage> {
           .listen(
             (LlmStreamEvent ev) {
               if (!mounted || epoch != _turnEpoch) return;
-              if (ev.kind == LlmStreamEventKind.delta && ev.delta.isNotEmpty) {
+              if (ev.kind == LlmStreamEventKind.reasoningDelta &&
+                  ev.delta.isNotEmpty) {
+                setState(() => _streamingReasoningText += ev.delta);
+                _scrollToBottom();
+              } else if (ev.kind == LlmStreamEventKind.delta &&
+                  ev.delta.isNotEmpty) {
                 buffer.write(ev.delta);
                 setState(() => _streamingText = buffer.toString());
                 _scrollToBottom();
@@ -802,6 +811,8 @@ class _PlayPageState extends State<PlayPage> {
           _isStreaming = false;
           _streamingInput = '';
           _streamingText = '';
+          _streamingReasoningText = '';
+          _streamingThoughtExpanded = false;
           if (streamErr != null) _turnWarning = streamErr;
         });
         return;
@@ -857,6 +868,8 @@ class _PlayPageState extends State<PlayPage> {
         _isStreaming = false;
         _isBookkeeping = true;
         _streamingText = cleanNarration;
+        _streamingReasoningText = '';
+        _streamingThoughtExpanded = false;
         _turnOptionChips = extractedOptions;
       });
       await _runBookkeeperAndCommit(
@@ -881,6 +894,8 @@ class _PlayPageState extends State<PlayPage> {
         _isBookkeeping = false;
         _streamingInput = '';
         _streamingText = '';
+        _streamingReasoningText = '';
+        _streamingThoughtExpanded = false;
         _turnWarning = err.toString();
       });
     }
@@ -909,6 +924,8 @@ class _PlayPageState extends State<PlayPage> {
       _isStreamingOpening = true;
       _streamingInput = '';
       _streamingText = '';
+      _streamingReasoningText = '';
+      _streamingThoughtExpanded = false;
     });
     _scrollToBottom();
 
@@ -955,7 +972,12 @@ class _PlayPageState extends State<PlayPage> {
           .listen(
             (LlmStreamEvent ev) {
               if (!mounted || epoch != _turnEpoch) return;
-              if (ev.kind == LlmStreamEventKind.delta && ev.delta.isNotEmpty) {
+              if (ev.kind == LlmStreamEventKind.reasoningDelta &&
+                  ev.delta.isNotEmpty) {
+                setState(() => _streamingReasoningText += ev.delta);
+                _scrollToBottom();
+              } else if (ev.kind == LlmStreamEventKind.delta &&
+                  ev.delta.isNotEmpty) {
                 buffer.write(ev.delta);
                 setState(() => _streamingText = buffer.toString());
                 _scrollToBottom();
@@ -1000,6 +1022,8 @@ class _PlayPageState extends State<PlayPage> {
           _isStreamingOpening = false;
           _streamingInput = '';
           _streamingText = '';
+          _streamingReasoningText = '';
+          _streamingThoughtExpanded = false;
           if (streamErr != null) _turnWarning = streamErr;
         });
         return;
@@ -1047,6 +1071,8 @@ class _PlayPageState extends State<PlayPage> {
         _isStreamingOpening = false;
         _streamingInput = '';
         _streamingText = '';
+        _streamingReasoningText = '';
+        _streamingThoughtExpanded = false;
         _turnOptionChips = extractedOptions;
         if (streamErr != null) _turnWarning = streamErr;
       });
@@ -1062,6 +1088,8 @@ class _PlayPageState extends State<PlayPage> {
         _isStreamingOpening = false;
         _streamingInput = '';
         _streamingText = '';
+        _streamingReasoningText = '';
+        _streamingThoughtExpanded = false;
         _turnWarning = err.toString();
       });
     }
@@ -1270,6 +1298,8 @@ class _PlayPageState extends State<PlayPage> {
       _isBookkeeping = false;
       _streamingInput = '';
       _streamingText = '';
+      _streamingReasoningText = '';
+      _streamingThoughtExpanded = false;
     });
     _emitHeaderState();
     if (widget.embeddedInIde) {
@@ -1685,6 +1715,8 @@ class _PlayPageState extends State<PlayPage> {
     if (!mounted) return;
     setState(() {
       _session = WorldSessionBundle.parse(raw);
+      _streamingReasoningText = '';
+      _streamingThoughtExpanded = false;
       _turnOptionChips = const <String>[];
     });
     _emitHeaderState();
@@ -1704,6 +1736,8 @@ class _PlayPageState extends State<PlayPage> {
     if (!mounted) return;
     setState(() {
       _session = WorldSessionBundle.parse(raw);
+      _streamingReasoningText = '';
+      _streamingThoughtExpanded = false;
       _turnOptionChips = const <String>[];
     });
     _emitHeaderState();
@@ -1752,6 +1786,8 @@ class _PlayPageState extends State<PlayPage> {
       final next = WorldSessionBundle.parse(raw);
       setState(() {
         _session = next;
+        _streamingReasoningText = '';
+        _streamingThoughtExpanded = false;
         _turnOptionChips = const <String>[];
       });
       _emitHeaderState();
@@ -3007,12 +3043,16 @@ class _PlayPageState extends State<PlayPage> {
                       ),
                     ),
                     if (_isStreaming && _isStreamingOpening)
-                      _EditorialProseBlock(
-                        text: _streamingText,
-                        style: readingStyle,
-                        paragraphSpacing: tokens.reading.paragraphSpacing,
-                        showCursor: true,
-                      )
+                      if (_streamingText.isEmpty &&
+                          _streamingReasoningText.trim().isNotEmpty)
+                        _buildStreamingThoughtBlock(context, l10n, tokens)
+                      else
+                        _EditorialProseBlock(
+                          text: _streamingText,
+                          style: readingStyle,
+                          paragraphSpacing: tokens.reading.paragraphSpacing,
+                          showCursor: true,
+                        )
                     else if (floor.narration.trim().isNotEmpty)
                       _EditorialProseBlock(
                         text: floor.narration,
@@ -3056,7 +3096,10 @@ class _PlayPageState extends State<PlayPage> {
                         style: readingStyle,
                         paragraphSpacing: tokens.reading.paragraphSpacing,
                         showCursor: _isStreaming,
-                      ),
+                      )
+                    else if (_isStreaming &&
+                        _streamingReasoningText.trim().isNotEmpty)
+                      _buildStreamingThoughtBlock(context, l10n, tokens),
                   ],
                   if (!widget.embeddedInIde) ...<Widget>[
                     const SizedBox(height: YggSpacing.sm),
@@ -3102,6 +3145,77 @@ class _PlayPageState extends State<PlayPage> {
       ],
     ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildStreamingThoughtBlock(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    return Container(
+      key: const Key('play-streaming-thought-block'),
+      decoration: BoxDecoration(
+        color: tokens.surfaceSubtle,
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+        border: Border.all(color: tokens.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          InkWell(
+            key: const Key('play-streaming-thought-toggle'),
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
+            onTap: () => setState(
+              () => _streamingThoughtExpanded = !_streamingThoughtExpanded,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    _streamingThoughtExpanded
+                        ? YggIcons.chevronDown
+                        : YggIcons.chevronRight,
+                    size: 13,
+                    color: tokens.inkTertiary,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    l10n.agentThoughtHeader,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 11.5,
+                      color: tokens.inkSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    l10n.playStreamingStatus,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      color: tokens.inkTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_streamingThoughtExpanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+              child: Text(
+                _streamingReasoningText.trim(),
+                key: const Key('play-streaming-thought-text'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontSize: 12,
+                  color: tokens.inkSecondary,
+                  height: 1.5,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

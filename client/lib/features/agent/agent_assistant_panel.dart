@@ -2481,6 +2481,15 @@ class _AgentMobileAssistantPageState extends State<AgentMobileAssistantPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final globalSettings = YggSettingsScope.maybeOf(context);
+    if (globalSettings != null && globalSettings != _settings) {
+      _settings = globalSettings;
+    }
+  }
+
+  @override
   void dispose() {
     _assistantCtrl.dispose();
     super.dispose();

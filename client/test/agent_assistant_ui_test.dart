@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/agent/agent_assistant_panel.dart';
 import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
@@ -1306,6 +1307,73 @@ void main() {
         } finally {
           debugDefaultTargetPlatformOverride = prevPlatform;
         }
+      },
+    );
+
+    testWidgets(
+      '移动端 AI 助手订阅 YggSettingsScope 后实时同步更新后的 API 模型配置',
+      (WidgetTester tester) async {
+        final gw = _AgentTestGateway();
+        final initialSettings = _configuredSettings();
+        final settingsNotifier = ValueNotifier<AppSettings>(initialSettings);
+        addTearDown(settingsNotifier.dispose);
+
+        await tester.pumpWidget(
+          YggSettingsScope(
+            notifier: settingsNotifier,
+            child: _wrapApp(
+              AgentMobileAssistantPage(
+                gateway: gw,
+                appDataDir: '/tmp/app',
+                worldId: 'w-mobile-sync',
+                settings: initialSettings,
+                onOpenSettings: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final updatedSettings = AppSettings(
+          themeMode: initialSettings.themeMode,
+          themePreset: initialSettings.themePreset,
+          fontSize: initialSettings.fontSize,
+          lineHeight: initialSettings.lineHeight,
+          primaryModel: const ModelProfile(
+            baseUrl: 'https://updated.example.com/v1',
+            apiKey: 'updated-key',
+            model: 'deepseek-reasoner',
+            temperature: 0.5,
+            maxTokens: 4096,
+            reasoningEffort: 'high',
+            availableModels: <String>[],
+          ),
+          separateBookkeeper: initialSettings.separateBookkeeper,
+          bookkeeperModel: initialSettings.bookkeeperModel,
+          bookkeeperResponseMode: initialSettings.bookkeeperResponseMode,
+          recentLocalProjects: initialSettings.recentLocalProjects,
+          allowEditBuiltinSkills: initialSettings.allowEditBuiltinSkills,
+        );
+        settingsNotifier.value = updatedSettings;
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('agent-prompt-input')),
+          '用新模型回答',
+        );
+        await tester.tap(find.byKey(const Key('agent-send-button')));
+        await tester.pumpAndSettle();
+
+        expect(gw.receivedRequests, hasLength(1));
+        expect(
+          gw.receivedRequests.last.primaryModel?.model,
+          'deepseek-reasoner',
+        );
+        expect(
+          gw.receivedRequests.last.primaryModel?.baseUrl,
+          'https://updated.example.com/v1',
+        );
+        expect(tester.takeException(), isNull);
       },
     );
   });
