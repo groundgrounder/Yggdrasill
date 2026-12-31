@@ -91,7 +91,7 @@ A Worldbook is built sequentially from Layer 0 to Layer 5 on the principle of **
 ### Layer 2: Shared Entries
 
 - **Skill**: `ygg-entries` ([`ygg-entries`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-entries/SKILL.md)).
-- **Output**: Shared entry libraries such as locations, factions, skills, and equipment. Keep entries atomic (one item, skill, location, or faction per file), put shared category rules in the library notes file, and mark unique one-of-a-kind equipment with `唯一: true`.
+- **Output**: Shared entry libraries such as locations, factions, skills, and equipment. Keep entries atomic (one item, skill, location, or faction per file), put shared category rules in the library notes file, and mark unique one-of-a-kind equipment with `unique: true` (legacy `唯一: true`).
 - **Author gate**: Verify all location, equipment, and skill IDs to be referenced in Layer 3 exist, and confirm entry bodies do not embed mutable states (such as who currently owns or stands at an entry); confirm `ygg check <worldbook-dir> --static-only` reports zero errors.
 
 ### Layer 3: Story Skeleton
@@ -132,8 +132,8 @@ Check three things before proceeding to prose:
 ### Layer 4: Event Prose
 
 - **Skill**: `ygg-scenes` ([`ygg-scenes`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-scenes/SKILL.md)).
-- **Output**: Check the source text using Layer 0 coordinates and fill in `event.txt` plus each participant's `characters/{groupID}.txt` (Character Perspective). Copy verbatim original lines into the speaker's own `候选台词` (candidate lines) and record provenance under `author/sources/`.
-- **Author gate**: Verify original lines are not misattributed (lines spoken *to* a character must not enter their candidate lines) and confirm edited Narrative Conditions keep the same scope. Under `按分支` (per-branch overrides), `角色概要` and `角色定位` override outer values during confirmed experiences and pending events, while `角色知情` and `主观记忆` append to outer lists; all four are excluded during the candidate stage. Run two read-only checks for coverage and formatting:
+- **Output**: Check the source text using Layer 0 coordinates and fill in `event.txt` plus each participant's `characters/{groupID}.txt` (Character Perspective). Copy verbatim original lines into the speaker's own `lines` (`候选台词`) and record provenance under `author/sources/`.
+- **Author gate**: Verify original lines are not misattributed (lines spoken *to* a character must not enter their candidate lines) and confirm edited Narrative Conditions keep the same scope. Under `by_branch` (`按分支`, per-branch overrides), `character_summary` (`角色概要`) and `character_role` (`角色定位`) override outer values during confirmed experiences and pending events, while `knowledge` (`角色知情`) and `subjective_memory` (`主观记忆`) append to outer lists; all four are excluded during the candidate stage. Run two read-only checks for coverage and formatting:
 
 ```sh
 ygg tree <worldbook-dir> --stats-only
@@ -172,13 +172,13 @@ If you only write and roleplay in the client or CLI, you can stop at the previou
 #### Layer 5: Character Card Packing
 
 - **Skill**: `ygg-pack` ([`ygg-pack`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-pack/SKILL.md)).
-- **Output**: Finalize `card.yaml` in the project root with a version-stable `卡ID` (card ID), `卡版本` (card version), `名称` (name), `描述` (description), prose-only `开场白` (First Message), default `开局` (opening setup), and `开场命令` (opening commands). Then pack:
+- **Output**: Finalize `card.yaml` in the project root with a version-stable `card_id` (`卡ID`), `card_version` (`卡版本`), `name` (`名称`), `description` (`描述`), prose-only `greeting` (`开场白`, First Message), default `opening` (`开局`), and `opening_commands` (`开场命令`). Then pack:
 
 ```sh
 ygg pack <project-dir>
 ```
 
-Output lands in `adapter/dist/<name>.json`. Confirm four items in the pack log: all opening commands executed cleanly, `卡ID` and `卡版本` in the manifest are correct, no `/author/` paths leaked into the bundle, and theme validation and embedding succeeded.
+Output lands in `adapter/dist/<name>.json`. Confirm four items in the pack log: all opening commands executed cleanly, `card_id` and `card_version` in the manifest are correct, no `/author/` paths leaked into the bundle, and theme validation and embedding succeeded.
 
 ## Large Card Audit (Optional)
 

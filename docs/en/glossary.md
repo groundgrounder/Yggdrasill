@@ -76,7 +76,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Layer 5 — Card-Specific Writing Rules** (第五层): Per-card additions on top of Layer 4 that may only tighten or supplement rules, never relax them. Machine-checkable rules live in `settings/text-rules.yaml`; the rest live in roleplay guidelines (see Chapter 1).
 
-**Machine Fields** (机器字段): Fields read exclusively by the engine and stripped during context assembly: `门槛` (prerequisites), `确认策略` (confirmation policy), `默认分支` (default branch), `变化` (mutations), `前置档案` (prerequisite profile), `生效条件` (activation condition), `默认` (default flag), `适用分支` (applicable branches), `适用版本` (applicable variants), and `关联事件` (related events) (see Chapters 3 and 5).
+**Machine Fields** (机器字段): Fields read exclusively by the engine and stripped during context assembly: `prerequisites` (`门槛`), `confirmation_policy` (`确认策略`), `default_branch` (`默认分支`), `changes` (`变化`), `parent_profile` (`前置档案`), `condition` (`生效条件`), `default` (`默认`), `applies_to_branches` (`适用分支`), `variants` (`适用版本`), and `related_events` (`关联事件`) (see Chapters 3 and 5).
 
 *Distinction*: Not every engine-read field is a machine field. Entry types, categories, and skill ranks enter context alongside entry body text. Event main types, tags, and locations are not stripped automatically either, though routing includes only the specified event fields.
 
@@ -196,7 +196,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Default Profile** (默认档案): A profile with no activation condition (always valid). Each variant may declare at most one (see Chapter 2).
 
-**Prerequisite Profile** (前置档案): Defines temporal ordering between profiles of the same variant (acyclic). If two matching profiles sit in an ancestor-descendant chain, the descendant supersedes the ancestor. Prerequisites express chronology, not priority (see Chapter 2).
+**Prerequisite Profile** (`parent_profile` / 前置档案): Defines temporal ordering between profiles of the same variant (acyclic). If two matching profiles sit in an ancestor-descendant chain, the descendant supersedes the ancestor. Prerequisites express chronology, not priority (see Chapter 2).
 
 **Activation Condition** (生效条件): Condition required for a non-default profile to apply. Must contain at least one positive reference to event confirmation or worldline, must not rely solely on time, must not cite state granted by the profile itself, and must not use sealing-unevaluable conditions (see Chapters 2 and 3).
 
@@ -374,7 +374,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Assembly / Rendering / Audit** (组装 / 渲染 / 审计): Assembly collects items and strips machine fields. Rendering serializes sections with wrapper tags (YAML for structured sections). Audit records included/skipped items, reasons, character counts, budgets, and anomalies for the author without entering context (see Chapter 5).
 
-**Runtime Parameters** (运行参数): Optional budget overrides under `运行参数` in `<project>/yggdrasill.yaml`. Defaults: 6 experiences / 3,000 chars, 4 candidates / 4,000 chars, 6 full present characters / 12,000 chars, 1,500 chars per entry library, Mention Window 2 messages (see Chapter 5).
+**Runtime Parameters** (`settings` / 运行参数): Optional budget overrides under `settings` (legacy `运行参数`) in `<project>/yggdrasill.yaml`. Defaults: 6 experiences / 3,000 chars, 4 candidates / 4,000 chars, 6 full present characters / 12,000 chars, 1,500 chars per entry library, Mention Window 2 messages (see Chapter 5).
 
 **Current World State** (世界当前状态): Third context section containing current time, current location, plot flags, populated Layer 2 world fields, active event arcs (with confirmed events in chronological order), and pending items (see Chapter 5).
 

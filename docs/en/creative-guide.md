@@ -159,7 +159,7 @@ ygg norms use <project> --text-norms 内置默认 --style 短句白描
 
 Open **Manage Presets → Import SillyTavern Preset** to load a SillyTavern Chat Completion preset JSON up to 16 MB. The importer strips top-level `extensions`, unwraps macro variables, and collapses empty placeholders and noise entries, then offers two paths:
 
-1. **AI Cleanup**: Generates a cleanup prompt over the selected entries so a model splits them into `文本规范` (Writing Rules), `文风` (Style Preset), and optional `旁白` (Narrator) drafts for review before saving.
+1. **AI Cleanup**: Generates a cleanup prompt over the selected entries so a model splits them into `writing_rules` (`文本规范`), `style` (`文风`), and optional `narrator` (`旁白`) drafts for review before saving.
 2. **Offline Direct Merge**: Merges selected entries in order directly into a Markdown preset with no model call. CLI equivalent: `ygg norms import-st <project> --file preset.json --save --category 文本规范 --name 自定义规范`.
 
 ### Roleplay Preferences
@@ -206,4 +206,4 @@ Inside the client **Map** view, drag location nodes directly to update coordinat
 Writing and roleplay share one `worldbook/` directory and connect through two commands:
 
 1. **Roleplay from Chapter**: When brainstorming alternate paths, click **Roleplay from Chapter** or run `ygg novel play <project> <chapter-rel-path> --save <saveId>`. It creates a playable save anchored to that chapter's time, worldline, POV, location, and branch history choices.
-2. **Adapt from Roleplay**: After reaching a useful scene in roleplay, run **Adapt from Roleplay** or `ygg novel adapt <project> --save <saveId> --from <start-turn> --to <end-turn> --out-chapter <chapter-rel-path>`. Commands and comments are stripped to produce a standard chapter draft tagged with `来源存档` provenance, ready for review and **Sync to Worldbook**.
+2. **Adapt from Roleplay**: After reaching a useful scene in roleplay, run **Adapt from Roleplay** or `ygg novel adapt <project> --save <saveId> --from <start-turn> --to <end-turn> --out-chapter <chapter-rel-path>`. Commands and comments are stripped to produce a standard chapter draft tagged with `source_save` (`来源存档`) provenance, ready for review and **Sync to Worldbook**.

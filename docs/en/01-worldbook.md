@@ -169,7 +169,7 @@ Yggdrasill defines only the parts of Author Notes read or written by tools. `rea
 
 ## Sample Walkthrough
 
-The public-domain sample *Romance of the Three Kingdoms* (`examples/三国演义/`) illustrates how these rules apply to a concrete card, supplemented with neutral generic examples for a few syntax features unused by the main sample. Built from the public-domain Wikisource text of Chapters 1–3 of *Romance of the Three Kingdoms*, the sample contains 37 Character Groups, 45 profiles, 150 events, 15 event arcs, and 80 entries across 3 entry libraries (59 locations, 13 equipment, 8 factions), exercising both organization modes, multiple field kinds, and all five layers. It uses a uniform calendar: `中平` with 3-digit years, 12 months per year, and 30 days per month. A card with uneven month lengths (such as a four-season calendar `每月天数: [91, 91, 91, 92]`) lists each month's days the same way in `settings/calendar.yaml`.
+The public-domain sample *Romance of the Three Kingdoms* (`examples/三国演义/`) illustrates how these rules apply to a concrete card, supplemented with neutral generic examples for a few syntax features unused by the main sample. Built from the public-domain Wikisource text of Chapters 1–3 of *Romance of the Three Kingdoms*, the sample contains 37 Character Groups, 45 profiles, 150 events, 15 event arcs, and 80 entries across 3 entry libraries (59 locations, 13 equipment, 8 factions), exercising both organization modes, multiple field kinds, and all five layers. It uses a uniform calendar: `中平` with 3-digit years, 12 months per year, and 30 days per month. A card with uneven month lengths (such as a four-season calendar `days_per_month: [91, 91, 91, 92]`, legacy Chinese `每月天数`) lists each month's days the same way in `settings/calendar.yaml`.
 
 ### Layout
 
@@ -190,7 +190,7 @@ examples/三国演义/
 │   │   ├── opening-options.yaml
 │   │   └── opening-plans/{榜前长叹.yaml, 温明园盛宴.yaml}
 │   ├── settings/
-│   │   └── 纪年 等级 能力 事件分类 条目库 本局变量 剧情标记 角色分类 文本规范（.yaml）
+│   │   └── calendar  ranks  abilities  event-types  libraries  session-vars  plot-flags  character-types  text-rules  time-loop  space (.yaml)
 │   ├── locations/
 │   │   └── 幽州/
 │   │       ├── 幽州.txt
@@ -208,22 +208,23 @@ examples/三国演义/
 └── card.yaml
 ```
 
-The three fixed roots (`characters/`, `history/`, `settings/`) are identical across all cards. The three entry libraries (`locations/`, `equipment/`, `势力/`) are declared by *Romance of the Three Kingdoms* in `settings/libraries.yaml`: locations use hierarchical mode, while equipment and factions use category mode (`分级: [类型]`). Beyond locations, equipment, factions, and skills, cards may define custom entry libraries as needed—such as spells, ships, or formations. There are two World Overview files and one Roleplay Guidelines file. Author notes sit outside the Worldbook, storing provenance records by chapter; the optional `appearance/` directory likewise sits outside the Worldbook, holding card-specific declarative themes (excluded from the Worldbook hash).
+The three fixed roots (`characters/`, `history/`, `settings/`) are identical across all cards (legacy Chinese layout uses `角色/`, `历史/`, and `设定/{纪年,等级,能力,事件分类,条目库,本局变量,剧情标记,角色分类,文本规范,时间回溯,空间}.yaml` without mixing English and Chinese paths). The three entry libraries (`locations/`, `equipment/`, `势力/`) are declared by *Romance of the Three Kingdoms* in `settings/libraries.yaml`: locations use hierarchical mode, while equipment and factions use category mode (`levels: [type]`, legacy Chinese `分级: [类型]`). Beyond locations, equipment, factions, and skills, cards may define custom entry libraries as needed—such as spells, ships, or formations. There are two World Overview files and one Roleplay Guidelines file. Author notes sit outside the Worldbook, storing provenance records by chapter; the optional `appearance/` directory likewise sits outside the Worldbook, holding card-specific declarative themes (excluded from the Worldbook hash).
 
 ### Five Layers on Abilities
 
 `勇力` (combat prowess) is one ability dimension in *Romance of the Three Kingdoms*, illustrating how a Layer 2 declaration runs through Layers 3 through 5. `settings/ranks.yaml` declares the rank sequence `勇力: [常人, 骁勇, 绝伦]`, and `settings/abilities.yaml` declares it as a single-rank overall-power dimension:
 
 ```yaml
-维度:
+# Canonical English schema (legacy Chinese keys remain compatible)
+dimensions:
   勇力:
-    类型: 单值等级
-    等级: 勇力
-    综合实力: true
-技能可用: []
+    type: single_rank
+    rank: 勇力
+    overall_power: true
+skill_rules: []
 ```
 
-Layer 3 profile initial abilities and event mutations reference this declaration—for example, `刘备` in `白身期` writes `勇力: 骁勇` (inherited by later stages along the prerequisite chain), and `张角·太平道期` writes `勇力: 常人`. If another card declares a rank-map ability dimension and a skill library (for example, declaring a `武艺` dimension with keys such as `剑术` and `骑射`, and requiring in `技能可用` that a skill needs `武艺.剑术` at a specified rank), the checker validates both key names and rank domains against the same Layer 2 declaration.
+Layer 3 profile initial abilities and event mutations reference this declaration—for example, `刘备` in `白身期` writes `勇力: 骁勇` (inherited by later stages along the prerequisite chain), and `张角·太平道期` writes `勇力: 常人`. If another card declares a rank-map ability dimension and a skill library (for example, declaring a `武艺` dimension with keys such as `剑术` and `骑射`, and requiring in `skill_rules` [`技能可用`] that a skill needs `武艺.剑术` at a specified rank), the checker validates both key names and rank domains against the same Layer 2 declaration.
 
 When a Layer 2 declaration changes, every Layer 3 reference not migrated in sync breaks: for instance, renaming one rank in a rank sequence and running a full check on a temporary copy lists every profile, entry, and event mutation still naming the old rank. Changing the declaration alone without explicit migration causes static checks to error and prevents sampling from running.
 
@@ -274,7 +275,7 @@ branches:
         value: 死于张飞刀下之将
 ```
 
-Fields from several layers coexist inside the same file. `事件概要` and `分支结果` are text fields, and `分支条件` is a Narrative Condition; all are constrained by Layers 4 and 5: the checker scans them for banned words, em-dashes, and cliché phrasing, and *Romance of the Three Kingdoms* adds Layer 5 banned words in `settings/text-rules.yaml` (such as `史书`, `译文`, `回目`, `毛本`, and `罗贯中`). `主类型`, `标签`, `事件结果`, `触发时间`, `地点`, `核心参与者`, and `分支ID` belong to Layer 3: the trigger window must match the `中平` calendar format, the location `董卓军寨（未名）` must exist in the location library, and main type, tags, and event outcomes must exist in the event classification declaration. Every mutation's path, operation, and value must conform to Layer 2: `董卓之命` is a plot flag declared in `settings/plot-flags.yaml`, `职位` and `身份` are character fields declared in `settings/session-vars.yaml`, and `已死于张飞之手` is in `董卓之命`'s legal value list. `确认策略`, `默认分支`, and `变化` are machine fields stripped during assembly. What the model reads are the specific fields routing picks for events: as a candidate, event ID, title, summary, impact scope, public information, latest trigger window, and the ID, branch condition, and branch result of each branch whose prerequisites hold; after confirmation, event ID, title, summary, impact scope, actual time, the taken branch's result, public information, and secret information. Although `主类型`, `标签`, and `地点` are not stripped, the model does not read them.
+Fields from several layers coexist inside the same file. `summary` (`事件概要`) and `branch_outcomes` (`分支结果`) are text fields, and `branch_conditions` (`分支条件`) is a Narrative Condition; all are constrained by Layers 4 and 5: the checker scans them for banned words, em-dashes, and cliché phrasing, and *Romance of the Three Kingdoms* adds Layer 5 banned words in `settings/text-rules.yaml` (such as `史书`, `译文`, `回目`, `毛本`, and `罗贯中`). `main_type` (`主类型`), `tags` (`标签`), `outcomes` (`事件结果`), `trigger_time` (`触发时间`), `location` (`地点`), `core_participants` (`核心参与者`), and `branch_id` (`分支ID`) belong to Layer 3: the trigger window must match the `中平` calendar format, the location `董卓军寨（未名）` must exist in the location library, and main type, tags, and event outcomes must exist in the event classification declaration. Every mutation's path, operation, and value must conform to Layer 2: `董卓之命` is a plot flag declared in `settings/plot-flags.yaml`, `职位` and `身份` are character fields declared in `settings/session-vars.yaml`, and `已死于张飞之手` is in `董卓之命`'s legal value list. `confirmation_policy` (`确认策略`), `default_branch` (`默认分支`), and `changes` (`变化`) are machine fields stripped during assembly. What the model reads are the specific fields routing picks for events: as a candidate, event ID, title, summary, impact scope, public information, latest trigger window, and the ID, branch condition, and branch result of each branch whose prerequisites hold; after confirmation, event ID, title, summary, impact scope, actual time, the taken branch's result, public information, and secret information. Although `main_type`, `tags`, and `location` are not stripped, the model does not read them.
 
 Because both earliest and latest trigger times are `中平001年05月15日`, the event's trigger window is that single day. Opening at `中平001年04月02日` (opening plan `榜前长叹`), this window is not before the opening time, so the event does not belong before opening and sealing does not add it. Opening at `中平006年06月13日` (opening plan `温明园盛宴`), this window is before the opening time, so sealing fills it in under the default branch `提刀悬置`, recording it as confirmed on branch `提刀悬置` at actual time `中平001年05月15日`.
 

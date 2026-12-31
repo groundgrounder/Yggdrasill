@@ -101,18 +101,18 @@ Session State is written solely through commands; no model ever mutates Session 
 
 ## Commands
 
-In the write process above, the "execute the command's own write" step varies by command. There are six standard commands, plus `设立存档点` and `触发回溯` when `settings/time-loop.yaml` is enabled; each command corresponds to one write:
+In the write process above, the "execute the command's own write" step varies by command. There are six standard commands, plus `set_checkpoint` (`设立存档点`) and `trigger_rollback` (`触发回溯`) when `settings/time-loop.yaml` is enabled; each command corresponds to one write:
 
-| Command | Parameters |
+| Command (Legacy Chinese) | Parameters (Legacy Chinese) |
 |---|---|
-| `确认事件` (confirm event) | `事件ID`, `分支ID`, optional extra `实际参与者` |
-| `动态事件` (dynamic event) | `事件ID`, `摘要`, `变化`, optional `实际参与者`, `结束事件串`, `地点`, `关键词` |
-| `确认初始化` (confirm initialization) | `角色组ID` |
-| `写场景` (write scene) | Optional `当前时间`, `当前地点`, `在场`, `所在` |
-| `待定项` (pending item) | `操作`, `字段路径`; adding also requires `候选值`, `事件ID`, and `说明` |
-| `动态伏笔` (dynamic foreshadowing) | `操作`, `伏笔ID`, plus per-operation `内容`, `相关角色`, `相关地点`, `预计时间`, or `结果` |
-| `设立存档点` (optional) | `名称`, optional `说明` |
-| `触发回溯` (optional) | `摘要`, optional `主体` and `保留变化` |
+| `confirm_event` (`确认事件`) | `event_id` (`事件ID`), `branch_id` (`分支ID`), optional extra `participants` (`实际参与者`), `display_title` (`显示标题`) |
+| `dynamic_event` (`动态事件`) | `event_id` (`事件ID`), `summary` (`摘要`), `changes` (`变化`), optional `participants` (`实际参与者`), `end_arc` (`结束事件串`), `location` (`地点`), `keywords` (`关键词`) |
+| `confirm_init` (`确认初始化`) | `character_group_id` (`角色组ID`) |
+| `write_scene` (`写场景`) | Optional `current_time` (`当前时间`), `current_location` (`当前地点`: `{landmark, scene}` / `{地标, 场景}`), `present` (`在场`), `location` (`所在`) |
+| `pending_item` (`待定项`) | `op` (`操作`: `add`/`remove`), `path` (`字段路径`); adding also requires `candidates` (`候选值`), `event_id` (`事件ID`), and `note` (`说明`) |
+| `foreshadowing` (`动态伏笔`) | `op` (`操作`: `add`/`update`/`resolve`), `id` / `foreshadow_id` (`伏笔ID`), plus per-operation `content` (`内容`), `characters` (`相关角色`), `locations` (`相关地点`), `due_time` (`预计时间`), or `result` (`结果`) |
+| `set_checkpoint` (`设立存档点`, optional) | `name` (`名称`), optional `note` (`说明`) |
+| `trigger_rollback` (`触发回溯`, optional) | `summary` (`摘要`), optional `subject` (`主体`) and `retained_changes` (`保留变化`) |
 
 `确认事件` requires sealed state, a preset event, and a branch belonging to that event. When Session State already has a confirmed record matching the chosen branch, the result is `未写入`. When the event has an excluded record or a confirmed record with a different branch, it reports `协议.事件状态`. When the event is pending, the selected branch must match the pending branch and registers alongside pending registration; mismatches error. Otherwise the event must be a candidate on Effective State and the selected branch's prerequisites must pass. Actual participants are the union of core participants (listed first) and additional groups supplied, all enabled. Actual time equals Current Time, and the branch's mutations apply.
 
@@ -173,10 +173,11 @@ Sealing at `中平007年` (end of timeline) resolves and confirms all 150 events
 After opening with `榜前长叹` (`中平001年04月02日`), submitting the following turn of commands during roleplay:
 
 ```yaml
-- 写场景: {当前地点: {地标: 涿县, 场景: 张榜处}, 在场: {刘备: true, 张飞: true}}
-- 确认事件: {事件ID: 榜前定交, 分支ID: 定交}
-- 待定项: {操作: 新增, 字段路径: 角色.刘备.身份, 候选值: [义军首领, 中山靖王后裔], 事件ID: 榜前定交, 说明: 举事名号尚未正式定下}
-- 确认事件: {事件ID: 榜前定交, 分支ID: 定交}
+# Canonical English command schema (legacy Chinese command names/keys remain compatible)
+- write_scene: {current_location: {landmark: 涿县, scene: 张榜处}, present: {刘备: true, 张飞: true}}
+- confirm_event: {event_id: 榜前定交, branch_id: 定交}
+- pending_item: {op: add, path: character.刘备.身份, candidates: [义军首领, 中山靖王后裔], event_id: 榜前定交, note: 举事名号尚未正式定下}
+- confirm_event: {event_id: 榜前定交, branch_id: 定交}
 ```
 
 Command 1 writes Current Location and marks both present. Because `刘备` and `张飞` both use `出场自动`, they are treated as present after the write, so code automatically writes `初次登场·刘备` and `初次登场·张飞` in the same commit, filling `勇力: 骁勇` while preserving prior sealed records such as `关系.卢植: 师生`. Command 2 confirms `榜前定交`: it sits in today's window and its prerequisite (`榜行涿县引刘备` confirmed) holds, writing mutual `关系: 相识` between `刘备` and `张飞`. Command 3 writes a pending item referencing the newly confirmed `榜前定交`. Command 4 confirms `榜前定交` again; because Session State already holds that event record, the result is `未写入`.
