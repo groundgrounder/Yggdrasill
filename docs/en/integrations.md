@@ -43,7 +43,7 @@ Run [`ygg mcp`](reference/cli.md#mcp) (or click **Copy MCP Config** in desktop *
 |---|---|
 | [`ygg play`](reference/cli.md#play) | Start from scratch or load Worldbooks and Character Cards with multi-save and export support |
 | [`ygg novel`](reference/cli.md#novel) | Manage volumes, chapters, branch storylines, Continuity Check, lore sync, and export |
-| [`ygg norms`](reference/cli.md#norms) | Manage the `规范/` multi-preset pool and import SillyTavern presets |
+| [`ygg norms`](reference/cli.md#norms) | Manage the `guidelines/` multi-preset pool and import SillyTavern presets |
 | [`ygg map`](reference/cli.md#map) | Inspect location trees, compute distances and travel times, extract spatial slices, and validate SVGs |
 | [`ygg mcp`](reference/cli.md#mcp) | Run the stdio MCP server with optional read-only isolation and deferred directory binding |
 | [`ygg check`](reference/cli.md#check), [`ygg if`](reference/cli.md#if), [`ygg context`](reference/cli.md#context) | Validate Worldbooks, simulate branch impacts, and audit single-turn context budgets |

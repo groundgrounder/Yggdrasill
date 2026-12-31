@@ -8,31 +8,31 @@ A complete Yggdrasill project lives in a single root directory `<project>/` with
 
 ```text
 <project>/
-├── 世界书/           # Worldbook: structured lore, profiles, event tree, openings, spatial schema
-├── 小说/             # Writing manuscripts, book config, branch storylines, and notes
-│   ├── 书目.yaml     # Optional metadata, custom ordering, and default guideline bindings
-│   ├── 正文/         # Initial Storyline (volume dirs, single-file chapters, or multi-scene dirs)
-│   ├── 番外/         # Branch storylines (one subdir per branch containing 支线.yaml)
-│   └── 笔记/         # Outlines and memos (excluded from book export)
-├── 规范/             # Project-level creative guideline preset pool and defaults
-│   ├── 配置.yaml     # Default Writing Rules and Style Preset bindings
-│   ├── 文本规范/     # Custom Writing Rules presets (.md)
-│   ├── 文风/         # Custom Style Preset files (.md)
-│   └── 旁白/         # Custom Narrator presets (.md)
-├── 作者资料/         # Author working notes, reading ledgers, default card export directory
-├── 来源资料/         # Optional read-only source chapters (excluded from pack, export, and checks)
+├── worldbook/           # Worldbook: structured lore, profiles, event tree, openings, spatial schema
+├── novel/             # Writing manuscripts, book config, branch storylines, and notes
+│   ├── book.yaml     # Optional metadata, custom ordering, and default guideline bindings
+│   ├── chapters/         # Initial Storyline (volume dirs, single-file chapters, or multi-scene dirs)
+│   ├── branches/         # Branch storylines (one subdir per branch containing branch.yaml)
+│   └── notes/         # Outlines and memos (excluded from book export)
+├── guidelines/             # Project-level creative guideline preset pool and defaults
+│   ├── config.yaml     # Default Writing Rules and Style Preset bindings
+│   ├── 文本guidelines/     # Custom Writing Rules presets (.md)
+│   ├── styles/         # Custom Style Preset files (.md)
+│   └── narrators/         # Custom Narrator presets (.md)
+├── author/         # Author working notes, reading ledgers, default card export directory
+├── reference/         # Optional read-only source chapters (excluded from pack, export, and checks)
 ├── saves/            # CLI roleplay saves (client saves live in app data)
-├── 地图/             # Static-safe SVG or local bitmap base maps
-├── 外观/             # Optional SillyTavern export theme
-├── 卡面.yaml         # Optional SillyTavern Character Card manifest
+├── maps/             # Static-safe SVG or local bitmap base maps
+├── appearance/             # Optional SillyTavern export theme
+├── card.yaml         # Optional SillyTavern Character Card manifest
 └── yggdrasill.yaml   # Optional routing and runtime parameter overrides
 ```
 
 Boundary rules:
 
-- `ygg check` and `ygg pack` read only `世界书/` and `yggdrasill.yaml` (plus `卡面.yaml` and optional `外观/` when packing). They ignore `作者资料/`, `来源资料/`, `小说/`, `规范/`, and `saves/`, so editing drafts, presets, or saves never changes the Worldbook hash or program fingerprint.
-- `规范/` is shared by both writing and roleplay, while each mode stores its active bindings independently.
-- `地图/` holds static base-map assets only. Coordinates and routes remain governed by `世界书/设定/空间.yaml` and `世界书/地点/`.
+- `ygg check` and `ygg pack` read only `worldbook/` and `yggdrasill.yaml` (plus `card.yaml` and optional `appearance/` when packing). They ignore `author/`, `reference/`, `novel/`, `guidelines/`, and `saves/`, so editing drafts, presets, or saves never changes the Worldbook hash or program fingerprint.
+- `guidelines/` is shared by both writing and roleplay, while each mode stores its active bindings independently.
+- `maps/` holds static base-map assets only. Coordinates and routes remain governed by `worldbook/settings/空间.yaml` and `worldbook/locations/`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/vis-flywheel-en-dark.svg">
@@ -61,7 +61,7 @@ Open a project on desktop or mobile and switch to **Writing** to draft by storyl
 
 ### Equal-Footed Storylines
 
-The client sidebar lists the Initial Storyline (backed by `正文/`) alongside branch storylines (backed by `番外/<branch-id>/`) as peers with no primary/secondary hierarchy. Each branch storyline stores its own base worldline, base time, history choices, and guideline overrides inside `支线.yaml`.
+The client sidebar lists the Initial Storyline (backed by `chapters/`) alongside branch storylines (backed by `branches/<branch-id>/`) as peers with no primary/secondary hierarchy. Each branch storyline stores its own base worldline, base time, history choices, and guideline overrides inside `branch.yaml`.
 
 CLI examples:
 
@@ -86,7 +86,7 @@ Click **Continuity Check** in the writing toolbar, or run `ygg novel check <proj
 
 ### Sync to Worldbook
 
-After writing new characters, items, or events, click **Sync to Worldbook** (requests fire only after clicking **Start Sync**) to extract lore update proposals from the chapter, preview and validate them, and write approved updates into `世界书/`. The chapter is then marked with `已记账: true` on disk (displayed as **Synced** in the UI). CLI equivalents:
+After writing new characters, items, or events, click **Sync to Worldbook** (requests fire only after clicking **Start Sync**) to extract lore update proposals from the chapter, preview and validate them, and write approved updates into `worldbook/`. The chapter is then marked with `已记账: true` on disk (displayed as **Synced** in the UI). CLI equivalents:
 
 ```sh
 ygg novel sync-prompt <project> <chapter-rel-path> --out proposal-prompt.txt
@@ -122,7 +122,7 @@ Open **Roleplay** in the client to start interactive storytelling. The CLI equiv
 
 ## Creative Guidelines
 
-`<project>/规范/` stores reusable creative guideline presets shared by writing and roleplay without modifying `世界书/`.
+`<project>/guidelines/` stores reusable creative guideline presets shared by writing and roleplay without modifying `worldbook/`.
 
 ### Multi-Preset Pool
 
@@ -130,18 +130,18 @@ The pool has three categories with nine built-in read-only baselines (1 Writing 
 
 | Category | Built-in Read-Only Presets |
 |---|---|
-| Writing Rules (`文本规范/`) | `内置默认` (built-in default) |
-| Style Preset (`文风/`) | `冷峻简练` (spare/cool), `轻对话感` (dialogue-light), `电影感慢节奏` (slow cinematic), `古风古典` (classical), `克制悬疑` (restrained suspense), `轻松群像` (light ensemble) |
-| Narrator (`旁白/`) | `客观史官` (objective chronicler), `场外吐槽役` (off-stage commentator) |
+| Writing Rules (`文本guidelines/`) | `内置默认` (built-in default) |
+| Style Preset (`styles/`) | `冷峻简练` (spare/cool), `轻对话感` (dialogue-light), `电影感慢节奏` (slow cinematic), `古风古典` (classical), `克制悬疑` (restrained suspense), `轻松群像` (light ensemble) |
+| Narrator (`narrators/`) | `客观史官` (objective chronicler), `场外吐槽役` (off-stage commentator) |
 
-You can also save **project presets** (`<project>/规范/<category>/<name>.md`) and client-wide **global presets**. When names collide, precedence is **project > global > built-in**. Built-in presets are read-only; use **Duplicate Base** in **Manage Presets** to create an editable copy.
+You can also save **project presets** (`<project>/guidelines/<category>/<name>.md`) and client-wide **global presets**. When names collide, precedence is **project > global > built-in**. Built-in presets are read-only; use **Duplicate Base** in **Manage Presets** to create an editable copy.
 
 ### Three-Level Inheritance
 
 Bindings cascade with explicit fallback:
 
-- **Writing**: Project default `规范/配置.yaml` → book config `小说/书目.yaml` → storyline `番外/<branch-id>/支线.yaml`.
-- **Roleplay**: Project default `规范/配置.yaml` → save preferences inside `session.json` (`preferences`).
+- **Writing**: Project default `guidelines/config.yaml` → book config `novel/book.yaml` → storyline `branches/<branch-id>/branch.yaml`.
+- **Roleplay**: Project default `guidelines/config.yaml` → save preferences inside `session.json` (`preferences`).
 
 Setting any binding to `inherit` (shown as **Follow project default**) falls back to the parent level. See [Guidelines & Roleplay Reference](reference/guidelines-and-play.md) for all keys and values.
 
@@ -173,7 +173,7 @@ Open **Roleplay Preferences** (CLI: `ygg play config <saveId>`) to adjust per-sa
 
 ## Spatial Maps
 
-When a project needs geography, distance calculations, or spatial awareness, declare physical scale in `世界书/设定/空间.yaml` (`基准单位` base unit, `单位换算` conversions, `时间基准` time base, `行程速率` travel rates, `默认行程` default rate, and optional `地形系数` terrain multipliers). Then add 3D coordinates (`坐标`), routes (`通道`), and optional `独立空间` flags under `世界书/地点/`.
+When a project needs geography, distance calculations, or spatial awareness, declare physical scale in `worldbook/settings/空间.yaml` (`基准单位` base unit, `单位换算` conversions, `时间基准` time base, `行程速率` travel rates, `默认行程` default rate, and optional `地形系数` terrain multipliers). Then add 3D coordinates (`坐标`), routes (`通道`), and optional `独立空间` flags under `worldbook/locations/`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/map-dark.png">
@@ -199,11 +199,11 @@ When spatial declarations are present, routing injects the active Location Chain
 
 ### Base Map Calibration
 
-Inside the client **Map** view, drag location nodes directly to update coordinates and manage offline static-safe SVG or local bitmap base maps stored in `<project>/地图/`. Both two-point calibration, ruler calibration, and manual `[west, south, east, north]` bounds are supported. Run `validate-svg` before saving to verify an SVG contains no scripts, event handlers, or external links.
+Inside the client **Map** view, drag location nodes directly to update coordinates and manage offline static-safe SVG or local bitmap base maps stored in `<project>/maps/`. Both two-point calibration, ruler calibration, and manual `[west, south, east, north]` bounds are supported. Run `validate-svg` before saving to verify an SVG contains no scripts, event handlers, or external links.
 
 ## Two-Way Linking
 
-Writing and roleplay share one `世界书/` directory and connect through two commands:
+Writing and roleplay share one `worldbook/` directory and connect through two commands:
 
 1. **Roleplay from Chapter**: When brainstorming alternate paths, click **Roleplay from Chapter** or run `ygg novel play <project> <chapter-rel-path> --save <saveId>`. It creates a playable save anchored to that chapter's time, worldline, POV, location, and branch history choices.
 2. **Adapt from Roleplay**: After reaching a useful scene in roleplay, run **Adapt from Roleplay** or `ygg novel adapt <project> --save <saveId> --from <start-turn> --to <end-turn> --out-chapter <chapter-rel-path>`. Commands and comments are stripped to produce a standard chapter draft tagged with `来源存档` provenance, ready for review and **Sync to Worldbook**.

@@ -9,14 +9,14 @@ The table below applies only to pre-generation context for the Narrative Model. 
 | Order | Section | Content | Budget |
 | --- | --- | --- | --- |
 | 1 | Protocol text | Variable update rules, general character constraints, and roleplay guidelines generated from templates; selects the variant matching the Background State Update toggle | Unlimited |
-| 2 | World Overview | Raw text of top-level files under `世界概况/` in filename codepoint order; for multi-worldline cards, `世界概况/世界线/{世界线ID}/*.txt` (if present) appends after the shared overview | Unlimited |
+| 2 | World Overview | Raw text of top-level files under `overview/` (legacy `世界概况/`) in filename codepoint order; for multi-worldline cards, `overview/worldlines/{worldlineID}/*.txt` (if present) appends after the shared overview | Unlimited |
 | 3 | Current world state | See [Output Fields](#output-fields) | Unlimited |
 | 4 | Present characters | Characters treated as present; the player-controlled character ranks first when present, followed by remaining groups in ID codepoint order | Full headcount and character budget; steps down per character to compact or minimal when exceeded |
 | 5 | Mentioned characters | Enabled, off-scene character groups mentioned within the mention window, ordered by first occurrence | Unlimited |
 | 6 | Entries | Grouped in entry-library declaration order; within each library, ordered by selection order | Characters per library |
 | 7 | Events | Confirmed experiences, pending events, candidates, dynamic foreshadowing (when matched), and pending initializations | Counts and characters for experiences, candidates, and dynamic foreshadowing; unlimited for pending events and pending initializations |
 | 8 | Rewind anchor | Optional: emitted when time rewind is enabled and the checkpoint provides time or location | Unlimited |
-| 9 | Rewind memory | Optional: emitted only when time rewind is enabled and private memories exist for present subjects | Unlimited (FIFO-trimmed on write by `私密记忆上限`) |
+| 9 | Rewind memory | Optional: emitted only when time rewind (`settings/time-loop.yaml`) is enabled and private memories exist for present subjects | Unlimited (FIFO-trimmed on write by `private_memory_limit` / `私密记忆上限`) |
 
 Empty sections are omitted. Character counts equal the number of Unicode code points after JSON serialization; section usage is the sum of included items.
 
@@ -60,7 +60,7 @@ Each entry is selected once, credited to the earliest matching source. Skills mu
 
 ### Space Slice
 
-Location entries omit the four space fields, and root notes omit `底图`. When space is declared or any location carries `坐标` or `通道`, routing attempts to append `{空间切片: …}` at the end of `条目.地点`, centered on the current direct landmark. The current location chain runs from root to focus. Nearby nodes and passages list up to six entries by equivalent path distance or straight-line distance, expanding direct children one level. Character distribution lists only nearby enabled, living (`存续`) characters, excluding present characters. Writing only `独立空间` or `底图` does not trigger a space slice.
+Location entries omit the four space fields (`coords`, `isolated_space`, `channels`, `basemap`), and root notes omit `basemap`. When space is declared or any location carries `coords` or `channels`, routing attempts to append `{空间切片: …}` at the end of `条目.地点`, centered on the current direct landmark. The current location chain runs from root to focus. Nearby nodes and passages list up to six entries by equivalent path distance or straight-line distance, expanding direct children one level. Character distribution lists only nearby enabled, living (`alive` / `存续`) characters, excluding present characters. Writing only `isolated_space` or `basemap` does not trigger a space slice.
 
 ## Confirmed Experience Reasons
 
@@ -119,21 +119,21 @@ Space slices count toward `条目字符.地点` (using the default budget when u
 
 ## Runtime Parameters
 
-Stored in `yggdrasill.yaml` at the project root, containing only the single key `运行参数`. Defaults apply when omitted. Values must be non-negative integers; unknown keys raise an error.
+Stored in `yggdrasill.yaml` at the project root, containing only the single key `settings` (or legacy alias `运行参数`). Defaults apply when omitted. Values must be non-negative integers; unknown keys raise an error.
 
-| Key | Default | Purpose |
-| --- | --- | --- |
-| `经历.条数` | 6 | Maximum number of confirmed experiences |
-| `经历.字符` | 3000 | Character budget for confirmed experiences |
-| `候选.条数` | 4 | Maximum number of candidate events |
-| `候选.字符` | 4000 | Character budget for candidate events |
-| `动态伏笔.条数` | 4 | Maximum number of dynamic foreshadowing entries |
-| `动态伏笔.字符` | 1500 | Character budget for dynamic foreshadowing entries |
-| `在场角色.完整人数` | 6 | Maximum number of present characters allowed in full form (player prioritized) |
-| `在场角色.字符` | 12000 | Character budget for present characters; steps down per character to compact or minimal when exceeded |
-| `条目字符.默认` | 1500 | Default character budget per entry library |
-| `条目字符.{库名}` | Same as default | Character budget for a specific library (must be a declared entry library) |
-| `提及窗口` | 2 | Number of recent messages scanned for mentions |
+| Key (English) | Legacy Alias | Default | Purpose |
+| --- | --- | --- | --- |
+| `settings.experiences.count` | `经历.条数` | 6 | Maximum number of confirmed experiences |
+| `settings.experiences.chars` | `经历.字符` | 3000 | Character budget for confirmed experiences |
+| `settings.candidates.count` | `候选.条数` | 4 | Maximum number of candidate events |
+| `settings.candidates.chars` | `候选.字符` | 4000 | Character budget for candidate events |
+| `settings.foreshadowing.count` | `动态伏笔.条数` | 4 | Maximum number of dynamic foreshadowing entries |
+| `settings.foreshadowing.chars` | `动态伏笔.字符` | 1500 | Character budget for dynamic foreshadowing entries |
+| `settings.present_characters.full_count` | `在场角色.完整人数` | 6 | Maximum number of present characters allowed in full form (player prioritized) |
+| `settings.present_characters.chars` | `在场角色.字符` | 12000 | Character budget for present characters; steps down per character to compact or minimal when exceeded |
+| `settings.entry_chars.default` | `条目字符.默认` | 1500 | Default character budget per entry library |
+| `settings.entry_chars.{library}` | `条目字符.{库名}` | Same as default | Character budget for a specific library (must be a declared entry library) |
+| `settings.mention_window` | `提及窗口` | 2 | Number of recent messages scanned for mentions |
 
 ## Wrapper Tags
 

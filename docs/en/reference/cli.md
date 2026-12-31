@@ -14,11 +14,12 @@ ygg preview <worldbook-dir> <groupID> [--worldline <worldlineID>] [--time <date>
 ygg context <worldbook-dir> [--worldline <worldlineID>] [--time <date>] [--plan <planID>] [--state <session-json>] [--location <landmarkID>] [--scene <scene-text>] [--present <groupID>]... [--message <text>]... [--no-auto-init] [--raw] [--json]
 ygg tree <worldbook-dir> [--out <file-path>] [--stats-only] [--json]
 ygg status [project-dir-or-worldbook-dir] [--json]
-ygg init <project-dir> [--era-prefix <prefix>] [--year-digits <int>] [--months <int>] [--days-per-month <int>] [--force] [--json]
+ygg init <project-dir> [--era-prefix <prefix>] [--year-digits <int>] [--months <int>] [--days-per-month <int>] [--legacy-zh] [--force] [--json]
 ygg pack [project-dir] [--face <card-manifest>] [--prepare-only] [--compatible <64-hex-fingerprint>]...
 ygg unpack <card-file> -o <out-dir> [--force] [--json]
 ygg format <worldbook-dir> [--check] [--write] [--json]
 ygg migrate <worldbook-dir> [--dry-run] [--multi-only] [--json]
+ygg migrate <project-dir-or-worldbook-dir> --to-english [--dry-run] [--iso-dates] [--clean-en-ban-prefix] [--json]
 ygg play <sub-action> [--help]
 ygg map <sub-action> [--help]
 ygg novel <sub-action> [--help]
@@ -28,10 +29,10 @@ ygg mcp [--project <project-dir>] [--skills-dir <skills-dir>] [--read-only] [--h
 
 Default directory rules:
 
-- `check` defaults to `世界书` under the current directory when `<worldbook-dir>` is omitted.
-- `trace`, `if`, `preview`, `context`, `tree`, `map`, `format`, and `migrate` require an explicit Worldbook directory.
+- `check` defaults to `worldbook/` (or legacy `世界书/`) under the current directory when `<worldbook-dir>` is omitted.
+- `trace`, `if`, `preview`, `context`, `tree`, `map`, `format`, and `migrate` require an explicit Worldbook directory (or project directory for `migrate --to-english`).
 - `status` diagnoses the current directory when omitted.
-- `pack` resolves `[project-dir]` and `--face` relative to `cwd`; project directory defaults to `cwd`, and `--face` defaults to `<project-dir>/卡面.yaml`.
+- `pack` resolves `[project-dir]` and `--face` relative to `cwd`; project directory defaults to `cwd`, and `--face` defaults to `<project-dir>/card.yaml` (or legacy `卡面.yaml`).
 - `unpack` requires a packed Yggdrasill Character Card (JSON or PNG) and an output directory via `-o` / `--out`.
 - `init` takes the new project directory to create.
 
@@ -42,7 +43,7 @@ Read-only vs write boundaries:
 - `format` is check-only by default and writes files only with explicit `--write`.
 - `migrate` writes character profiles in the specified Worldbook by default; pass `--dry-run` to preview without writing (see [`migrate`](#migrate) below).
 - `pack` writes build outputs to `adapter/bundle.generated.json` and `adapter/dist/` without modifying Worldbook source files.
-- `unpack` statically parses packed cards (zero code execution), verifies the Worldbook hash, and restores `世界书/`, `卡面.yaml`, plus optional `yggdrasill.yaml`, `外观/`, and `封面.png` into `-o`. Non-empty directories are rejected by default; `--force` safely clears only `世界书/` and `外观/` inside the target and overwrites restored files while preserving unrelated files.
+- `unpack` statically parses packed cards (zero code execution), verifies the Worldbook hash, and restores `worldbook/`, `card.yaml` (or legacy equivalents), plus optional `yggdrasill.yaml`, `appearance/`, and `cover.png` into `-o`. Non-empty directories are rejected by default; `--force` safely clears only `worldbook/` and `appearance/` (and legacy aliases) inside the target and overwrites restored files while preserving unrelated files.
 - None of these commands calls the Narrative Model.
 
 Parameter and runtime error codes are documented in [Reference: Checker Rules](checker-rules.md#commands). The top-level CLI supports `ygg --help` / `-h` (prints full usage to `stdout`) and `ygg --version` / `-v` (prints the version to `stdout`). All 17 subcommands support `--help` / `-h` (prints subcommand usage to `stdout`). All help/version invocations exit `0`; unknown flags, missing required arguments, or invalid arguments write to `stderr` and exit non-zero.
@@ -98,7 +99,7 @@ Output has five sections:
 - `对象`: Object key, kind, ID, and defining file.
 - `引用它`: Every object, file, and field referencing it, tagged with reference kind and polarity.
 - `它引用`: Objects referenced by this object.
-- `出处`: Matching records under `作者资料/出处/`.
+- `出处`: Matching records under `author/sources/` (legacy `作者资料/出处/`).
 - `异常`: Missing reference targets, key ambiguity, missing object, and similar issues.
 
 Always run `trace` before structural edits and list every file and field under `引用它` so they stay synchronized. Negations (`none`) in event or branch prerequisites are tagged as exclusions so they are never confused with positive prerequisites. `trace` lists direct references only and does not compute impact surfaces; use `if` for impact analysis.
@@ -119,7 +120,7 @@ ygg trace examples/三国演义/世界书 '角色组:刘备'
 | Option | Purpose |
 |---|---|
 | `--worldline <worldlineID>` | Start the `if` path from the specified worldline and compare full-timeline differences against the default worldline; when combined with `--plan`, must match the plan's worldline |
-| `--plan <planID>` | Start the `if` path from `历史/开局方案/<planID>.yaml` |
+| `--plan <planID>` | Start the `if` path from `history/opening-plans/<planID>.yaml` |
 | `--exclude <eventID>` | Exclude an event from occurring; repeatable |
 | `--branch <eventID>:<branchID>` | Force an event onto the specified branch; repeatable |
 | `--disable-group <groupID>` | Disable a Character Group; repeatable |
@@ -159,7 +160,7 @@ This switches `张飞怒欲杀卓` from its default branch `提刀悬置` to `�
 |---|---|
 | `--worldline <worldlineID>` | Seal under the specified worldline; cannot be combined with `--state` |
 | `--time <date>` | Specify opening time; defaults to timeline end (after all event windows close), matching `if` |
-| `--plan <planID>` | Seal with `历史/开局方案/<planID>.yaml`; when `--time` is omitted, timeline end is still used and plan `开局时间` does not override it |
+| `--plan <planID>` | Seal with `history/opening-plans/<planID>.yaml`; when `--time` is omitted, timeline end is still used and plan `start_time` does not override it |
 | `--state <session-json>` | Read an already-sealed session JSON instead of sealing; cannot be combined with `--worldline`, `--time`, or `--plan` |
 | `--show-state` | Also output the full state of the target Character Group after sealing (or from `--state`), including `所在`, `职位`, `身份`, `关系`, abilities, and equipment; human-readable output adds a `状态` block between `预览` and `异常` |
 | `--json` | Emit fixed top-level keys `角色组`, `开局`, `方案`, `预览`, `原因`, `异常`; with `--show-state`, emits 7 keys adding `状态` after `原因` |
@@ -185,7 +186,7 @@ ygg preview examples/三国演义/世界书 刘备 --state /tmp/本局.json
 |---|---|
 | `--worldline <worldlineID>` | Seal under the specified worldline and load worldline-specific overview files; cannot be combined with `--state` |
 | `--time <date>` | Specify opening time; defaults to the plan's `开局时间`, then timeline end |
-| `--plan <planID>` | Seal using `历史/开局方案/<planID>.yaml`; cannot be combined with `--state` |
+| `--plan <planID>` | Seal using `history/opening-plans/<planID>.yaml`; cannot be combined with `--state` |
 | `--state <session-json>` | Load an already-sealed session JSON instead of sealing |
 | `--location <landmarkID>` | Simulate current location; if `--scene` is omitted, scene defaults to the landmark ID |
 | `--scene <scene-text>` | Simulate scene text inside current location; when passed alone, the session must already have a current location |
@@ -205,13 +206,13 @@ ygg context examples/三国演义/世界书 --plan 榜前长叹 --location 涿�
 
 ## tree
 
-`tree` performs a read-only export of a deterministic Markdown Event Tree plus static dialogue-line statistics. It does not read `来源资料/`; original lines are identified strictly by exact match against `作者资料/出处` line records. Verbatim accuracy against source texts is verified manually by the Author.
+`tree` performs a read-only export of a deterministic Markdown Event Tree plus static dialogue-line statistics. It does not read `reference/` (legacy `来源资料/`); original lines are identified strictly by exact match against `author/sources/` (`作者资料/出处/`) line records. Verbatim accuracy against source texts is verified manually by the Author.
 
 | Usage | Purpose |
 |---|---|
 | `ygg tree <worldbook-dir>` | Print the full Markdown Event Tree to stdout; repeated runs are byte-for-byte identical |
 | `ygg tree <worldbook-dir> --stats-only` | Print only the Event Tree and dialogue-line statistics summary |
-| `ygg tree <worldbook-dir> --out <file-path>` | Write Markdown output (overwrites by default), suited for `作者资料/生成/事件树.md` |
+| `ygg tree <worldbook-dir> --out <file-path>` | Write Markdown output (overwrites by default), suited for `author/generated/event-tree.md` |
 | `ygg tree <worldbook-dir> --json` | Emit `世界书`, `摘要`, `事件串`, `独立事件`, `台词统计`, `markdown`, `输出文件`, `异常` |
 
 Output paths are validated: targeting anywhere inside `<worldbook-dir>` (including the directory itself) fails with `事件树导出.路径` and exits non-zero without creating any file. Body output includes event trigger windows, classification, confirmation policy, core participants, locations, positive prerequisites and exclusions, reachability, branches (default flag and mutation count), and line counts, plus event arc structure, per-group line totals, Character Perspectives lacking lines, and structural anomalies.
@@ -245,11 +246,11 @@ Successful JSON also contains `世界书` (`文件` for `validate-svg`) and an e
 
 ## status
 
-`status` performs a read-only inventory of Layers 0–5 for a project root (or `世界书/` directory): reading ledgers, declarations and global prose, entry counts per library, Character Groups and event skeletons (including one read-only static check), Character Perspectives and line counts, staging/candidate file counts, and the Card Manifest. It reports `当前阶段`, concrete `缺口`, and `推荐skill`.
+`status` performs a read-only inventory of Layers 0–5 for a project root (or `worldbook/` directory; legacy `世界书/` supported): reading ledgers, declarations and global prose, entry counts per library, Character Groups and event skeletons (including one read-only static check), Character Perspectives and line counts, staging/candidate file counts, and the Card Manifest. It reports `当前阶段`, concrete `缺口`, and `推荐skill`.
 
 | Usage | Purpose |
 |---|---|
-| `ygg status [project-dir-or-worldbook-dir]` | Defaults to the current directory; accepts either project root or its `世界书/` |
+| `ygg status [project-dir-or-worldbook-dir]` | Defaults to the current directory; accepts either project root or its `worldbook/` (or legacy `世界书/`) |
 | `ygg status <dir> --json` | Emit `项目`, `各层`, `计数`, `台词统计`, `静态检查`, `当前阶段`, `缺口`, `推荐skill`, `异常` |
 
 Static-check errors are recorded in the result without changing the exit code; only missing paths or diagnostic failures exit non-zero. It modifies nothing and does not replace per-layer exit gates.
@@ -262,12 +263,13 @@ ygg status examples/三国演义
 
 ## init
 
-`init` creates a new project's layered skeleton: 9 directories under `世界书/`, 6 directories under `作者资料/`, and `来源资料/`. It writes `设定/纪年.yaml` from flags, copies default `事件分类.yaml` and `本局变量.yaml`, and creates a minimal `条目库.yaml` (declaring `地点` and `势力` to match default `职位` key references). The generated scaffold passes `check --static-only` immediately.
+`init` creates a new project's canonical English layered skeleton by default: 9 directories under `worldbook/`, 6 directories under `author/`, and `reference/`. It writes `settings/calendar.yaml` (ISO format) from flags, copies default `event-types.yaml` and `session-vars.yaml`, and creates a minimal `libraries.yaml` (declaring `locations` and `factions`). Pass `--legacy-zh` to scaffold the legacy Chinese layout (`世界书/`, `作者资料/`, `来源资料/`). The generated scaffold passes `check --static-only` immediately.
 
 | Option | Purpose |
 |---|---|
-| `--era-prefix <prefix>` | Calendar prefix (default `纪元`) |
+| `--era-prefix <prefix>` | Calendar prefix (default `AR` in English mode; `纪元` with `--legacy-zh`) |
 | `--year-digits`, `--months`, `--days-per-month` | Calendar parameters (defaults `4`, `12`, `30`); `--year-digits` must be an integer `1`–`11`, `--months` and `--days-per-month` must be integers `1`–`99` |
+| `--legacy-zh` | Generate the legacy Chinese directory and YAML schema instead of the canonical English layout |
 | `--force` | Overwrite the four existing scaffold files; does not delete or overwrite any other files |
 | `--json` | Emit `项目目录`, `世界书目录`, `纪年`, `已创建目录`, `已写入文件`, `跳过或覆盖说明`, `异常` |
 
@@ -276,7 +278,8 @@ Without `--force`, all target files are preflight-checked first; if any exists, 
 Example:
 
 ```sh
-ygg init ../我的角色卡 --era-prefix 中平 --year-digits 3 --months 12 --days-per-month 30
+ygg init ../my-world --era-prefix AR --year-digits 3 --months 12 --days-per-month 30
+ygg init ../legacy-world --legacy-zh --era-prefix 中平 --year-digits 3 --months 12 --days-per-month 30
 ```
 
 ## format
@@ -304,29 +307,34 @@ ygg format examples/三国演义/世界书 --check
 
 ## migrate
 
-`migrate` lifts single-layer basic info in an existing Yggdrasill Worldbook into group-level baselines plus stage deltas, and removes duplicate initial abilities inheritable along `前置档案` chains. Character Groups that already have group-level baselines also undergo initial-ability deduplication. Character Voice & Persona, initial equipment, and all other profile settings keep their existing semantics.
+`migrate` supports two workflows:
+
+1. **Full-project schema migration (`--to-english`)**: deterministically migrates a legacy Chinese project (`世界书/`, `小说/`, `规范/`, `地图/`, `外观/`, `卡面.yaml`, `作者资料/`, `来源资料/`) and its YAML keys, built-in enums, and optional dates to the canonical English disk protocol. Fails fast with `目录.双语冲突` if English and legacy Chinese synonyms already coexist.
+2. **Profile baseline lifting (default)**: lifts single-layer basic info in an existing Worldbook into group-level baselines plus stage deltas, and removes duplicate initial abilities inheritable along `parent_profile` (`前置档案`) chains. Character Voice & Persona, initial equipment, and all other profile settings keep their existing semantics.
 
 | Usage | Behavior |
 |---|---|
-| `ygg migrate <worldbook-dir>` | Write by default, processing Character Groups with profiles in the given Worldbook |
+| `ygg migrate <project-dir> --to-english --dry-run` | Read-only preview of all directory renames, file rewrites, and empty-dir removals |
+| `ygg migrate <project-dir> --to-english` | Execute the lossless migration to the canonical English schema |
+| `ygg migrate <project-dir> --to-english --iso-dates` | Also convert calendar formatting to ISO dates (`YYYY-MM-DD`) |
+| `ygg migrate <project-dir> --to-english --clean-en-ban-prefix` | Normalize English `ban_list` items by removing redundant Chinese `不` prefixes |
+| `ygg migrate <worldbook-dir>` | Write profile baseline lifting in place for Character Groups with profiles |
 | `ygg migrate <worldbook-dir> --dry-run` | Read-only preview listing planned additions, rewrites, and deletions |
 | `ygg migrate <worldbook-dir> --multi-only` | Process only Character Groups with at least two profiles; combinable with `--dry-run` |
-| `ygg migrate <worldbook-dir> --json` | Combinable with the flags above; emits `项目`, `角色组`, `变更` on success |
+| `ygg migrate <dir> --json` | Combinable with the flags above; emits structured JSON change summary |
 
-Before writing, the tool compares effective basic info and effective initial abilities per stage in memory before and after migration; any mismatch aborts with zero disk writes. On success, added or modified files are replaced atomically with canonical YAML formatting before obsolete empty-delta stage basic-info files are deleted. Writes touch only group-level and stage-level `基本信息.txt` files plus `角色组.yaml` files with deduplicated initial abilities. For identical inputs and options, re-running `migrate` is strictly idempotent with zero additions, rewrites, or deletions.
-
-For existing legacy projects, preview and inspect diffs on a copy before writing and checking. The target must be an unpacked Worldbook directory; see the [Author Guide](../authoring-guide.md) for unpacking and importing SillyTavern cards.
+`--to-english` cannot be combined with `--multi-only`; `--iso-dates` and `--clean-en-ban-prefix` require `--to-english`. Before writing, the tool validates in memory; any conflict or mismatch aborts with zero disk writes. Re-running `migrate` on an already migrated project is strictly idempotent.
 
 ```sh
-ygg migrate 世界书 --dry-run --json
-ygg migrate 世界书
-ygg check 世界书
-ygg format 世界书 --check
+ygg migrate ./my-legacy-project --to-english --dry-run
+ygg migrate ./my-legacy-project --to-english
+ygg check ./my-legacy-project/worldbook
+ygg format ./my-legacy-project/worldbook --check
 ```
 
 ## pack
 
-`ygg pack` compiles a Worldbook that passes static checks together with the Yggdrasill runtime, protocol text templates, Card Manifest, and optional `<project-dir>/外观/` theme pack into a SillyTavern-ready Character Card JSON with a Build Manifest. See [Chapter 6 — Packing Mechanism](../06-sillytavern-adapter.md#packing-mechanism).
+`ygg pack` compiles a Worldbook that passes static checks together with the Yggdrasill runtime, protocol text templates, Card Manifest, and optional `<project-dir>/appearance/` (legacy `外观/`) theme pack into a SillyTavern-ready Character Card JSON with a Build Manifest. See [Chapter 6 — Packing Mechanism](../06-sillytavern-adapter.md#packing-mechanism).
 
 ```sh
 ygg pack [project-dir] [--face <card-manifest>] [--prepare-only] [--compatible <64-hex-fingerprint>]...
@@ -335,11 +343,11 @@ ygg pack [project-dir] [--face <card-manifest>] [--prepare-only] [--compatible <
 | Option | Resolution and Purpose |
 |---|---|
 | `[project-dir]` | Resolved relative to `cwd`; defaults to `cwd` |
-| `--face <card-manifest>` | Resolved relative to `cwd`; defaults to `<project-dir>/卡面.yaml` |
+| `--face <card-manifest>` | Resolved relative to `cwd`; defaults to `<project-dir>/card.yaml` (or legacy `卡面.yaml`) |
 | `--prepare-only` | Run validation and opening rehearsal and generate `adapter/bundle.generated.json` without invoking `esbuild` |
 | `--compatible <64-hex-fingerprint>` | Repeatable 64-character lowercase hex legacy program fingerprint added to `兼容程序` in the Build Manifest |
 
-Packing validates required Card Manifest fields (`卡ID`, `卡版本`, `名称`, `描述`, `开场白`), default `开局` mapping, and optional `开场命令`; rejects `<命令>` inside `开场白`; executes static Worldbook checks and a rehearsal run of opening commands; validates and bundles optional `<project-dir>/外观/` themes under declarative security redlines into `bundle.themes` (excluded from `世界书哈希`); verifies bundled modules via local `esbuild` against the program manifest; and confirms `/作者资料/` is excluded. Output card files are written to `adapter/dist/<name>.json`.
+Packing validates required Card Manifest fields (`card_id`, `card_version`, `name`, `description`, `greeting`), default `opening` mapping, and optional `opening_commands`; rejects `<命令>` inside `greeting`; executes static Worldbook checks and a rehearsal run of opening commands; validates and bundles optional `<project-dir>/appearance/` themes under declarative security redlines into `bundle.themes` (excluded from Worldbook hash); verifies bundled modules via local `esbuild` against the program manifest; and confirms `/author/` (`/作者资料/`) is excluded. Output card files are written to `adapter/dist/<name>.json`.
 
 Examples:
 
@@ -361,16 +369,16 @@ ygg unpack <card-file> -o <out-dir> [--force] [--json]
 |---|---|
 | `<card-file>` | Required packed Yggdrasill card (JSON or PNG); rejects symlinks and non-regular files |
 | `-o, --out <dir>` | Required output directory (rejects filesystem root and ancestors containing the input card file) |
-| `-f, --force` | When the output directory exists and is non-empty, safely clears only `世界书/` and `外观/` and overwrites restored files while keeping unrelated files; otherwise fails with `unpack.已存在` and zero writes |
+| `-f, --force` | When the output directory exists and is non-empty, safely clears only `worldbook/` and `appearance/` (and legacy aliases) and overwrites restored files while keeping unrelated files; otherwise fails with `unpack.已存在` and zero writes |
 | `--json` | Emit fixed top-level keys `来源`, `格式`, `卡信息`, `输出目录`, `世界书文件数`, `含运行参数`, `主题数`, `已提取封面`, `世界书哈希`, `已写入文件`, `异常` |
 
 Restored output includes:
 
-- `<out-dir>/世界书/`: all Worldbook files at their original paths.
-- `<out-dir>/卡面.yaml`: Card Manifest restored in `pack` allowlist key order (including `开局`, `开场白`, and any non-empty `开场命令`, `可选在场`, `必需角色组`, `按方案`).
+- `<out-dir>/worldbook/`: all Worldbook files at their original paths (legacy cards restore `世界书/`).
+- `<out-dir>/card.yaml`: Card Manifest restored in `pack` allowlist key order.
 - `<out-dir>/yggdrasill.yaml`: restored verbatim when runtime parameters are present.
-- `<out-dir>/外观/`: restored `主题.yaml` and optional `样式.css` when card-specific themes are present (single theme directly in `外观/`, multiple themes under `theme.id` subdirectories).
-- `<out-dir>/封面.png`: original cover image extracted from PNG cards (never placed inside `世界书/`).
+- `<out-dir>/appearance/`: restored `theme.yaml` and optional `theme.css` when card-specific themes are present.
+- `<out-dir>/cover.png`: original cover image extracted from PNG cards (never placed inside `worldbook/`).
 
 For ordinary SillyTavern cards or standalone Lorebooks not packed by Yggdrasill, `unpack` returns `unpack.非世界树卡` and recommends `ygg-migrate` in [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills).
 
@@ -403,7 +411,7 @@ ygg play export <saveId> --out <out-project-dir> [--plan-id <ID>] [--adopt-playe
 ```
 
 - `inspect` statically probes external sources (zero code execution, never modifies source directories), distinguishing three kinds: Yggdrasill project or Worldbook directory (`kind: "yggdrasill-project"`), packed Yggdrasill card `.png`/`.json` (`kind: "yggdrasill-card"`, statically verifying Worldbook hash in memory), and ordinary SillyTavern card `.png`/`.json` or standalone Lorebook `.json` (`kind: "sillytavern"`, reusing unpack support to extract core description, First Message, and Lorebook index/preview). Yggdrasill sources return `worldlines`, `plans`, `roles`, and `defaultOpening`; ordinary SillyTavern cards accept `--lorebook <lorebook-file>` to attach a standalone Lorebook and `--out <out-dir>` to unpack and save (non-empty target requires `--force`, and output must not overlap input). Passing `--lorebook`/`--out` on Yggdrasill sources, or `--force` without `--out`, exits `2` with zero writes.
-- `sandbox-init` generates a Lore-Updates Worldbook with zero preset events following the [Sandbox Spec](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/references/sandbox-spec.md). Opening writes `session.json`, `state.json`, `floors/0000.json`, and `chat.jsonl`. Reads initial roleplay preferences from `spec.游玩偏好` and `--prefs <json-or-file>` (the latter overrides the former; stored only in `session.json` without touching `世界书/`).
+- `sandbox-init` generates a Lore-Updates Worldbook with zero preset events following the [Sandbox Spec](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/references/sandbox-spec.md). Opening writes `session.json`, `state.json`, `floors/0000.json`, and `chat.jsonl`. Reads initial roleplay preferences from `spec.游玩偏好` and `--prefs <json-or-file>` (the latter overrides the former; stored only in `session.json` without touching `worldbook/`).
 - `card-init` mounts a project directory, Worldbook directory, or packed Yggdrasill card. Local Worldbooks are mounted read-only by default; passing `--living` creates an isolated copy inside the save. Packed cards are always statically unpacked as a save copy. `--roleplay` and `--player-spec` are mutually exclusive (`--player-spec` accepts a JSON object or path to one). `--prefs <json-or-file>` writes initial roleplay preferences to `session.json` only. When card defaults are absent, supply an opening plan or valid opening date. Rebuilding an existing save with `--force` also cleans `<saves-dir>/.tmp/<saveId>/`.
 - `context` prints narrative context text by default (injecting roleplay instructions and current preference block); `--json` also returns `preferences`, audit, and floor number. Input flags are mutually exclusive. If an unsettled `pending` floor exists, `context` refuses to advance with exit code `2` (`stage: "pending"`).
 - `stage` records a pending floor inside the isolated temp directory `<saves-dir>/.tmp/<saveId>/` (`pending.json` and `floor-NNNN/` working files) without modifying the save directory or appearing in `list`. If a `pending` floor already exists without `--force`, exits `2`; `--force` clears the old temp directory before overwriting; `--clear` deletes the temp directory and is mutually exclusive with staging flags; blank prose exits `2` with zero writes.
@@ -411,38 +419,38 @@ ygg play export <saveId> --out <out-project-dir> [--plan-id <ID>] [--adopt-playe
 - `commit` accepts Background State Update JSON (optionally wrapped in a fenced JSON block). It validates extension entries and Worldbook integrity before validating core state mutations and executing the Protocol. Failures write structured errors to `stderr` and exit `2`, leaving the save at its previous floor. `--pending` is mutually exclusive with `--narration-file` / `--input-file`: failures preserve staging, increment `attempts`, and record `lastError`; success atomically publishes the floor and clears staging (`pendingCleared: true`). Running synchronous `commit` without `--pending` while `pending` exists also exits `2` (`stage: "pending"`). `--allow-partial` commits succeeding Protocol commands while reporting failing ones (JSON, Schema, and Worldbook checks must still pass).
 - `status` and `list` emit JSON status summaries (including normalized `preferences` and any active `pending` summary with a `stale` flag). `undo` rolls back one turn by default, or to `--to <floor>` between `0` and `currentFloor - 1`; it restores dynamically added files, state, and chat history while preserving `session.json` preferences and cleaning `<saves-dir>/.tmp/<saveId>/` (`clearedPending: true` if a pending floor was cleared). `check` runs static checks and sampling and exits `1` on errors.
 - `cast` read-only inspects live dynamic state for the player, present characters, and appeared characters (active profile stage, age, multi-level Location Chain, alive/deceased status, appearance changes, abilities, available skills, equipment, and non-empty session variables) without modifying the save or temp files; works even with unsettled `pending` (emitting a notice). Prints a readable panel by default or JSON with `--json`; `--present` filters to the player and present characters; `--role <roleID-or-display-name>` matches one appeared character by ID, display name, or alias. Enforces strict anti-spoiler boundaries: unappeared characters never appear in lists, and querying an unappeared or missing character exits `2` (`stage: "cast"`) without leaking information.
-- `config` views or partially updates roleplay preferences (`textNorms`, `textNormsCustom`, `turnOptions`, `turnOptionsMode` defaulting to `text` with optional `native`, `style` including `mode: inherit|off|custom`, and `narratorPersona` including `preset`) plus the Lore Updates toggle `--living on|off` (`--living on` is permitted only for saves with an isolated `世界书/` copy; read-only mounted Worldbooks exit `2` with `stage: "preferences"`, while disabling is always allowed). Atomically updates only `session.json` without modifying `世界书/`, `state.json`, `chat.jsonl`, `floors/*`, or `.tmp/`, and is **never blocked by unsettled `pending`**. With no mutation flags, returns `{ok: true, saveId, updated: false, living, preferences, resolvedNorms}`. `--prefs <json-or-file>` serves as base with explicit flags overriding it (setting `--narrator-preset`/`name`/`role`/`traits`/`voice` without `--narrator off` auto-enables the Narrator). `--options`, `--narrator`, and `--living` accept only `on`/`off`/`true`/`false` (case-insensitive); `--options-mode` accepts `text`/`native`; `--style-mode` accepts `inherit`/`off`/`custom`. Conflicts between `--clear-text-norms`/`--clear-style`/`--clear-narrator` and matching fields (or non-empty fields inside `--prefs`), or invalid structures, exit `2` (`stage: "preferences"`).
-- `export` produces a standalone Worldbook project with a new opening plan, merging into `按方案` when a Card Manifest exists. If the source project has `规范/`, it is copied to the exported project root without mixing into `世界书/` or packing into cards. Refuses export when unsettled `pending` exists (exit `2`, `stage: "pending"`). `--adopt-player` absorbs a custom player character; `--promote-events` promotes dynamic events to preset events; `--pack` additionally builds the packed JSON Character Card. Both init commands and `export` require `--force` to replace an existing target directory.
+- `config` views or partially updates roleplay preferences (`textNorms`, `textNormsCustom`, `turnOptions`, `turnOptionsMode` defaulting to `text` with optional `native`, `style` including `mode: inherit|off|custom`, and `narratorPersona` including `preset`) plus the Lore Updates toggle `--living on|off` (`--living on` is permitted only for saves with an isolated `worldbook/` copy; read-only mounted Worldbooks exit `2` with `stage: "preferences"`, while disabling is always allowed). Atomically updates only `session.json` without modifying `worldbook/`, `state.json`, `chat.jsonl`, `floors/*`, or `.tmp/`, and is **never blocked by unsettled `pending`**. With no mutation flags, returns `{ok: true, saveId, updated: false, living, preferences, resolvedNorms}`. `--prefs <json-or-file>` serves as base with explicit flags overriding it (setting `--narrator-preset`/`name`/`role`/`traits`/`voice` without `--narrator off` auto-enables the Narrator). `--options`, `--narrator`, and `--living` accept only `on`/`off`/`true`/`false` (case-insensitive); `--options-mode` accepts `text`/`native`; `--style-mode` accepts `inherit`/`off`/`custom`. Conflicts between `--clear-text-norms`/`--clear-style`/`--clear-narrator` and matching fields (or non-empty fields inside `--prefs`), or invalid structures, exit `2` (`stage: "preferences"`).
+- `export` produces a standalone Worldbook project with a new opening plan, merging into `plan_openings` when a Card Manifest exists. If the source project has `guidelines/` (or legacy `规范/`), it is copied to the exported project root without mixing into `worldbook/` or packing into cards. Refuses export when unsettled `pending` exists (exit `2`, `stage: "pending"`). `--adopt-player` absorbs a custom player character; `--promote-events` promotes dynamic events to preset events; `--pack` additionally builds the packed JSON Character Card. Both init commands and `export` require `--force` to replace an existing target directory.
 
 ## norms
 
-`norms` manages the creative guidelines multi-preset pool (`文本规范/`, `文风/`, `旁白/`) and project default bindings (`规范/配置.yaml`) under `<project-dir>/规范/`, sibling to `世界书/` and `小说/` without affecting the Worldbook hash. All 6 sub-actions support `--help` / `-h` and `--json`, reject symlinks and path traversal, forbid saving reserved words (`关闭`, `off`, `inherit`, `跟随作品默认`, `不限定`, `builtin`, `内置默认`), and refuse to delete read-only built-in presets.
+`norms` manages the creative guidelines multi-preset pool (`rules/`, `styles/`, `narrators/`) and project default bindings (`guidelines/config.yaml`) under `<project-dir>/guidelines/` (legacy `规范/`), sibling to `worldbook/` and `novel/` without affecting the Worldbook hash. All 6 sub-actions support `--help` / `-h` and `--json`, reject symlinks and path traversal, forbid saving reserved words (`off`, `关闭`, `inherit`, `跟随作品默认`, `unrestricted`, `不限定`, `builtin`, `内置默认`), and refuse to delete read-only built-in presets.
 
 ```sh
-ygg norms list [project-dir] [--category <文本规范|文风|旁白>] [--json]
+ygg norms list [project-dir] [--category <rules|styles|narrators>] [--json]
 ygg norms show [project-dir] <category> <preset-name> [--raw] [--json]
 ygg norms save [project-dir] <category> <preset-name> (--file <file> | --content <text>) [--title <title>] [--summary <summary>] [--force] [--json]
 ygg norms delete [project-dir] <category> <preset-name> [--json]
-ygg norms use [project-dir] [--text-norms <关闭|内置默认|preset-name>] [--style <不限定|preset-name>] [--json]
-ygg norms import-st [project-dir] --file <st-preset.json> [--all] [--split] [--include-shell] [--category <文本规范|文风|旁白>] [--name <preset-name>] [--title <title>] [--summary <summary>] [--prompt-only] [--save] [--force] [--json]
+ygg norms use [project-dir] [--text-norms <off|builtin|preset-name>] [--style <unrestricted|preset-name>] [--json]
+ygg norms import-st [project-dir] --file <st-preset.json> [--all] [--split] [--include-shell] [--category <rules|styles|narrators>] [--name <preset-name>] [--title <title>] [--summary <summary>] [--prompt-only] [--save] [--force] [--json]
 ```
 
-- `list` shows built-in read-only baselines (1 Writing Rules preset `内置默认`, 6 Style Presets, 2 Narrator baselines) alongside project custom presets (tagged with `source` and `readonly`) plus current `规范/配置.yaml` bindings. Category accepts `文本规范`/`text-norms`, `文风`/`style`, and `旁白`/`narrator`.
+- `list` shows built-in read-only baselines (1 Writing Rules preset `builtin`, 6 Style Presets, 2 Narrator baselines) alongside project custom presets (tagged with `source` and `readonly`) plus current `guidelines/config.yaml` bindings. Category accepts `rules`/`text-norms`, `styles`/`style`, and `narrators`/`narrator` (and legacy Chinese names).
 - `show` displays preset details; `--raw` prints the full plain-text Markdown source with YAML Frontmatter ready to reuse as a custom preset template.
-- `save` atomically writes `<project-dir>/规范/<category>/<preset-name>.md` from `--file` or `--content` (`--force` required to overwrite). Optional `--title` and `--summary` override metadata (mapping to `称呼` and `身份` for `旁白`).
-- `delete` removes a project custom preset (refuses read-only built-ins). If `规范/配置.yaml` references the deleted preset, it resets that binding to its default (`关闭` or `不限定`) and reports it under `resetBindings`.
-- `use` views or atomically updates `<project-dir>/规范/配置.yaml`, verifying the target preset exists in the pool before writing.
+- `save` atomically writes `<project-dir>/guidelines/<category>/<preset-name>.md` from `--file` or `--content` (`--force` required to overwrite). Optional `--title` and `--summary` override metadata (mapping to `name` and `identity` for `narrators`).
+- `delete` removes a project custom preset (refuses read-only built-ins). If `guidelines/config.yaml` references the deleted preset, it resets that binding to its default (`off` or `unrestricted`) and reports it under `resetBindings`.
+- `use` views or atomically updates `<project-dir>/guidelines/config.yaml`, verifying the target preset exists in the pool before writing.
 - `import-st` reads and parses a SillyTavern preset JSON (up to 16 MB; rejects symlinks and non-regular files; counts and strips top-level `extensions` before parsing). Runs macro unwrapping/cleanup (`setvar`/`addvar`/`setglobalvar`/`addglobalvar`, `getvar` deduplication, `{{//}}` and `{{trim}}` removal), body purification (strips outer single-brace wrappers, HTML comments, pseudo-container tags, and stray punctuation; fixes malformed headings and demotes nested headings; normalizes role placeholders and cleans extra spaces between Chinese characters), 7-category noise filtering, and mutual-exclusion conflict detection. Enabled entries flagged as `酒馆外壳` are skipped by default (`--include-shell` includes them). `--prompt-only` emits the AI cleanup prompt and JSON Schema (`--all` includes disabled optional entries). `--save --split` requires no `--category` (optional `--name` sets the base Writing Rules preset name) and splits out 1 baseline `文本规范` preset plus multiple standalone `文风` presets (with POV/length metadata) and optional `旁白` preset. Legacy `--save --category <category> --name <preset-name>` remains supported for single-file offline merge (`--force` required to overwrite).
 
 ## novel
 
-`novel` is the writing CLI peer to `play`, built around `<project-dir>/小说/` (see [Writing Directory Reference](novel.md)). Across 12 sub-actions with English flags, it provides initialization, tree listing, chapter/storyline creation, creative-guidelines binding configuration, POV-sealed Context Routing, deterministic Continuity Check (including optional travel hints), Sync to Worldbook write-back, Roleplay from Chapter, Adapt from Roleplay, and multi-format export (Markdown, TXT, EPUB 3).
+`novel` is the writing CLI peer to `play`, built around `<project-dir>/novel/` (legacy `小说/`; see [Writing Directory Reference](novel.md)). Across 12 sub-actions with English flags, it provides initialization, tree listing, chapter/storyline creation, creative-guidelines binding configuration, POV-sealed Context Routing, deterministic Continuity Check (including optional travel hints), Sync to Worldbook write-back, Roleplay from Chapter, Adapt from Roleplay, and multi-format export (Markdown, TXT, EPUB 3).
 
 ```sh
 ygg novel init [project-dir] [--title <title>] [--author <author>] [--style <style>] [--force] [--json]
 ygg novel list [project-dir] [--branch <branchID>] [--json]
 ygg novel new [project-dir] --title <title> [--volume <volume-dir>] [--branch <branchID>] [--chapter-dir <chapter-dir>] [--time <date>] [--location <landmarkID>] [--pov <groupID>] [--present <ID,ID>] [--json]
-ygg novel branch [project-dir] <branchID> --title <branch-title> [--worldline <ID>] [--time <date>] [--premise <premise>] [--choice <eventID>:<branchID-or-未发生>]... [--json]
+ygg novel branch [project-dir] <branchID> --title <branch-title> [--worldline <ID>] [--time <date>] [--premise <premise>] [--choice <eventID>:<branchID-or-not_occurred>]... [--json]
 ygg novel context [project-dir] <chapter-rel-path> [--json]
 ygg novel check [project-dir] [chapter-rel-path] [--deep-prompt] [--json]
 ygg novel sync-prompt [project-dir] <chapter-rel-path> [--out <file>] [--json]
@@ -450,16 +458,16 @@ ygg novel sync-apply [project-dir] <chapter-rel-path> --proposal <proposal-json-
 ygg novel play [project-dir] <chapter-rel-path> --save <saveId> [--saves-dir <dir>] [--living] [--force] [--json]
 ygg novel adapt [project-dir] --save <saveId> [--saves-dir <dir>] [--from <start-floor>] [--to <end-floor>] [--out-chapter <chapter-rel-path>] [--prompt-only] [--json]
 ygg novel export [project-dir] --format <md|txt|epub> --out <out-file> [--scope <main|all|branch:<ID>|chapter:<path>>] [--json]
-ygg novel config [project-dir] [--branch <branchID>] [--text-norms <跟随作品默认|关闭|内置默认|preset-name>] [--style-preset <跟随作品默认|不限定|preset-name>] [--style <note>] [--clear-style] [--json]
+ygg novel config [project-dir] [--branch <branchID>] [--text-norms <inherit|off|builtin|preset-name>] [--style-preset <inherit|unrestricted|preset-name>] [--style <note>] [--clear-style] [--json]
 ```
 
-- `init`, `list`, `new`, and `branch` manage `书目.yaml`, `正文/` (volumes, chapters, and multi-scene folders), `番外/<branchID>/支线.yaml`, and `笔记/` under `<project-dir>/小说/`. Natural numeric ordering applies automatically; optional `排序` lists in `书目.yaml` place listed items first and append unlisted items afterward.
-- `context` combines chapter YAML Frontmatter and branch history choices to run deterministic Timeline Sealing and routing, automatically reading `<project-dir>/规范/` with `支线.yaml` → `书目.yaml` → `规范/配置.yaml` three-level inheritance to inject Writing Rules and Style Presets (output stays unchanged when none are configured). Future events past the anchor are strictly stripped (`excludedFutureEventCount`, `excludedFutureEventIds`); setting `视角` filters out private and secret fields belonging to non-POV characters.
+- `init`, `list`, `new`, and `branch` manage `book.yaml`, `chapters/` (volumes, chapters, and multi-scene folders), `branches/<branchID>/branch.yaml`, and `notes/` under `<project-dir>/novel/`. Natural numeric ordering applies automatically; optional `order` lists in `book.yaml` place listed items first and append unlisted items afterward.
+- `context` combines chapter YAML Frontmatter and branch history choices to run deterministic Timeline Sealing and routing, automatically reading `<project-dir>/guidelines/` with `branch.yaml` → `book.yaml` → `guidelines/config.yaml` three-level inheritance to inject Writing Rules and Style Presets (output stays unchanged when none are configured). Future events past the anchor are strictly stripped (`excludedFutureEventCount`, `excludedFutureEventIds`); setting `pov` filters out private and secret fields belonging to non-POV characters.
 - `check` runs Layer 1 deterministic Continuity Check (including optional travel hints) covering reference validity, calendar legality and cross-chapter non-flashback chronological reversals, `倒叙`/`插叙` exemptions, character lifecycle conflicts, future/cross-worldline/branch-simulation mutual-exclusion spoilers, and branch history-choice validity. Exits non-zero on errors. `--deep-prompt` appends the Layer 2 spoiler-free deep-review prompt and JSON Schema.
-- `sync-prompt` generates the end-of-chapter fact-extraction prompt and 4-category proposal Schema (`newRoles`, `newEntries`, `dynamicEvents`, `confirmEvents`). `sync-apply` validates the proposal, confirms 0 new Worldbook errors via in-memory `checkWorldbookCore`, writes to `世界书/`, and marks the chapter `已记账: true` (invalid proposals are rejected; `--dry-run` previews without writing).
-- `play` derives an opening seed from the chapter anchor and initializes a real resumable `ygg play` save ready for `status`/`context`. `adapt` extracts clean plot from a real `ygg play` save and floor range, generates a polishing prompt honoring `<project-dir>/规范/` and `书目.yaml` bindings, and writes a standard chapter `.md` tagged with `来源存档`.
-- `export` produces `md`, `txt`, or zero-dependency compliant EPUB 3 across `main`, `all`, `branch:<ID>`, or `chapter:<rel-path>`, automatically stripping Frontmatter and `<!-- ... -->` author comments while excluding `笔记/`.
-- `config` views or atomically updates `文本规范`, `文风预设`, and `默认文风` (supplemental notes; clearable with `--clear-style`) in `小说/书目.yaml` or `小说/番外/<branchID>/支线.yaml`, verifying referenced presets exist and returning the three-level inheritance result.
+- `sync-prompt` generates the end-of-chapter fact-extraction prompt and 4-category proposal Schema (`newRoles`, `newEntries`, `dynamicEvents`, `confirmEvents`). `sync-apply` validates the proposal, confirms 0 new Worldbook errors via in-memory `checkWorldbookCore`, writes to `worldbook/`, and marks the chapter `synced: true` (invalid proposals are rejected; `--dry-run` previews without writing).
+- `play` derives an opening seed from the chapter anchor and initializes a real resumable `ygg play` save ready for `status`/`context`. `adapt` extracts clean plot from a real `ygg play` save and floor range, generates a polishing prompt honoring `<project-dir>/guidelines/` and `book.yaml` bindings, and writes a standard chapter `.md` tagged with `source_save`.
+- `export` produces `md`, `txt`, or zero-dependency compliant EPUB 3 across `main`, `all`, `branch:<ID>`, or `chapter:<rel-path>`, automatically stripping Frontmatter and `<!-- ... -->` author comments while excluding `notes/`.
+- `config` views or atomically updates `writing_rules`, `style_preset`, and `default_style` (supplemental notes; clearable with `--clear-style`) in `novel/book.yaml` or `novel/branches/<branchID>/branch.yaml`, verifying referenced presets exist and returning the three-level inheritance result.
 
 ## mcp
 
@@ -467,7 +475,7 @@ ygg novel config [project-dir] [--branch <branchID>] [--text-norms <跟随作品
 
 | Option | Purpose |
 |---|---|
-| `--project <dir>` | Default project directory or its `世界书/` subdirectory; when omitted, binds lazily while handshake, tool listing, and skill discovery remain active |
+| `--project <dir>` | Default project directory or its `worldbook/` (or legacy `世界书/`) subdirectory; when omitted, binds lazily while handshake, tool listing, and skill discovery remain active |
 | `--skills-dir <dir>` | Explicit skills root directory, taking priority over `YGG_SKILLS_DIR`, sibling `../yggdrasill-skills`, and `~/.agents/skills` |
 | `--read-only` | Read-only mode: hides all write tools from `tools/list` and blocks write calls in `tools/call` |
 | `--help`, `-h` | Print help to `stdout` and exit `0` without touching the filesystem |
@@ -561,7 +569,7 @@ After editing:
 - Edit text fields only; do not bundle structural, declaration, test, or Checker edits.
 - Re-verify Narrative Conditions slot by slot; if scope shifted, revert or split out a structural-tier change. `check` and `if` do not judge semantic scope—this requires manual review.
 - Run `check` and `format --check --json`; edited files should not enter the diff set. Pure text edits do not require `if` comparisons.
-- When editing `设定/文本规范.yaml`, confirm Layer 5 does not relax Layer 4.
+- When editing `settings/text-rules.yaml` (`设定/文本规范.yaml`), confirm Layer 5 does not relax Layer 4.
 - Report files and fields edited, ordinary text vs Narrative Condition, before/after five-slot comparison, manual review notes, and check results.
 
 For every tier, the report must record at minimum: what changed, which tier it belongs to, which checks ran and their results, pre-existing issues, and newly introduced issues. Never claim an unrun check passed. Passing `check` does not prove state assertions or condition scopes stayed unchanged. Never alter tests, the Checker, or declarations merely to silence a failure.

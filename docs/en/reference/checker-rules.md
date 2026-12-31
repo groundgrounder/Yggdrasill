@@ -6,9 +6,11 @@ This document lists the rule names reported by the Checker, error codes for the 
 
 | Rule | Level | Trigger |
 |---|---|---|
-| `目录.缺少固定根` | Error | Missing a fixed root directory: `角色/`, `历史/`, or `设定/` |
-| `目录.未声明目录` | Error | A directory under `世界书/` is not a fixed root, text container, or declared entry library |
-| `目录.未知文件` | Error | An unspecified file or directory appears under a fixed root or `历史/` and cannot be classified |
+| `目录.缺少固定根` | Error | Missing a fixed root directory: `characters/` (`角色/`), `history/` (`历史/`), or `settings/` (`设定/`) |
+| `目录.未声明目录` | Error | A directory under `worldbook/` (`世界书/`) is not a fixed root, text container, or declared entry library |
+| `目录.双语冲突` | Error | Both canonical English and legacy Chinese paths exist for the same slot inside one project root, Worldbook directory, or subdirectory (for example `worldbook/` and `世界书/`, `settings/calendar.yaml` and `设定/纪年.yaml`, `maps/` and `地图/`, `guidelines/` and `规范/`, `novel/` and `小说/`) |
+| `字段.双语冲突` | Error | Both canonical English and legacy Chinese YAML keys exist for the same field inside one mapping (for example `event_id` and `事件ID`) |
+| `目录.未知文件` | Error | An unspecified file or directory appears under a fixed root or `history/` (`历史/`) and cannot be classified |
 | `目录.扩展名不符` | Error | File extension is neither `.txt` nor `.yaml`, or does not match the file kind |
 | `目录.包裹标签` | Error | A source file contains a wrapper tag on its own line |
 | `目录.空壳说明` | Hint | A library notes file is empty |
@@ -23,14 +25,14 @@ This document lists the rule names reported by the Checker, error codes for the 
 | `命名.保留字` | Error | ID uses a reserved word |
 | `命名.编码样式` | Hint | ID of a Character Group, variant, event, or entry matches `^[A-Za-z0-9_-]+$` and contains `_` or digits, a hyphen outside title-cased compound proper-name form (`^[A-Z][a-z]+(?:-[A-Z][a-z]+)+$`), lower camelCase (`^[a-z]+[A-Z]`), three-or-more-segment spaceless PascalCase (`^(?:[A-Z][a-z]+){3,}$`), or an all-uppercase code of 2+ characters (`^[A-Z]{2,}$`) |
 | `命名.过长` | Hint | ID of a Character Group, variant, event, or entry exceeds 12 characters when containing no Latin letters, or 36 characters when containing Latin letters |
-| `命名.本卡规则` | Error | Violates the ID naming rules declared in `设定/文本规范.yaml` |
+| `命名.本卡规则` | Error | Violates the ID naming rules declared in `settings/text-rules.yaml` (`设定/文本规范.yaml`) |
 | `命名.文件名不符` | Error | An entry's `{library}ID` does not match its filename |
 
 ## Declarations
 
 | Rule | Level | Trigger |
 |---|---|---|
-| `设定.缺少文件` | Error | A required declaration file or referenced declaration file is missing, or Character Groups exist without `角色分类.yaml` |
+| `设定.缺少文件` | Error | A required declaration file or referenced declaration file is missing, or Character Groups exist without `character-types.yaml` (`角色分类.yaml`) |
 | `设定.格式` | Error | Declaration is not a mapping, has unknown keys or missing required keys, contains empty/duplicate lists, or world-event main type is missing from declared main types |
 | `设定.纪年` | Error | Calendar declaration does not contain all four required keys, or digit count, months per year, or days per month is invalid |
 | `设定.能力` | Error | Ability dimension type, rank sequence, keys, members, or overall-power flag is invalid, or dimension name collides with a character field |
@@ -42,7 +44,7 @@ This document lists the rule names reported by the Checker, error codes for the 
 | `设定.剧情标记` | Error | Plot flag values are not a non-empty list without duplicates |
 | `设定.文本规范` | Error | Layer 5 banned words, ID naming rules, extra profile fields, or length budgets are invalid or relax Layer 4 |
 | `设定.空间` | Error | Spatial declaration keys, units, scale factor, time conversion, travel rates, default rate, or terrain multipliers are invalid |
-| `设定.时间回溯` | Error | `设定/时间回溯.yaml` has invalid format, is enabled without a rewind subject, references a missing Character Group as rewind subject, lists unknown/out-of-bounds/duplicate paths or forbidden skeleton fields (`在场`/`所在`/`已初始化`/`能力移除记录`/`存亡`) in cross-loop retained fields, or specifies invalid checkpoint policy or private memory cap |
+| `设定.时间回溯` | Error | `settings/time-loop.yaml` (`设定/时间回溯.yaml`) has invalid format, is enabled without a rewind subject, references a missing Character Group as rewind subject, lists unknown/out-of-bounds/duplicate paths or forbidden skeleton fields (`present`/`location`/`initialized`/`ability_removal_records`/`life_state`) in cross-loop retained fields, or specifies invalid checkpoint policy or private memory cap |
 
 ## Spatial
 
@@ -80,15 +82,15 @@ Field values are validated against declarations using rule names `条目.{aspect
 
 | Rule | Level | Trigger |
 |---|---|---|
-| `角色组.缺文件` | Error | Character Group directory is missing `角色组.yaml` or `档案/` |
+| `角色组.缺文件` | Error | Character Group directory is missing `group.yaml` (`角色组.yaml`) or `profiles/` (`档案/`) |
 | `角色组.字段` | Error | Field syntax is invalid |
 | `角色组.未知字段` | Error | Character Group or variant contains an unknown field |
-| `角色组.角色分类` | Error | Character pack or category is not declared in `设定/角色分类.yaml` |
+| `角色组.角色分类` | Error | Character pack or category is not declared in `settings/character-types.yaml` (`设定/角色分类.yaml`) |
 | `角色组.初始所在` | Error | Initial location is not an entry in the location library |
 | `角色组.版本` | Error | Variant list, variant ID, or default variant is invalid |
 | `角色组.别名重复` | Error | Duplicate alias within the same Character Group |
 | `角色组.跨组别名` | Hint | Alias is also used by another Character Group |
-| `档案项.目录不符` | Error | Duplicate profile ID, or profile entries do not match subdirectories under `档案/` one-to-one |
+| `档案项.目录不符` | Error | Duplicate profile ID, or profile entries do not match subdirectories under `profiles/` (`档案/`) one-to-one |
 | `档案项.适用版本` | Error | `适用版本` is invalid, or a single-variant Character Group declares `适用版本` |
 | `档案项.默认` | Error | Default profile sets an activation condition, non-default profile omits one, or a variant declares multiple default profiles |
 | `档案项.生效条件` | Error | Non-default profile's activation condition contains neither a positive event-confirmation reference nor a positive worldline condition |
@@ -101,7 +103,7 @@ Field values are validated against declarations using rule names `条目.{aspect
 
 | Rule | Level | Trigger |
 |---|---|---|
-| `档案.缺文件` | Error | Profile directory is missing `角色印象.txt`, missing `基本信息.txt` in single-layer mode, or contains extra files/subdirectories. Stage basic info may be omitted when group-level basic info exists |
+| `档案.缺文件` | Error | Profile directory is missing `persona.txt` (`角色印象.txt`), missing `basic-info.txt` (`基本信息.txt`) in single-layer mode, or contains extra files/subdirectories. Stage basic info may be omitted when group-level basic info exists |
 | `档案.形态` | Error | Profile is not a mapping, or a field violates its shape, enum domain, reference, or subfield structure |
 | `档案.缺必填` | Error | Missing a required field |
 | `档案.未知字段` | Error | Contains a key outside the field table and Layer 5 extra fields |
@@ -116,13 +118,13 @@ Field values are validated against declarations using rule names `条目.{aspect
 
 | Rule | Level | Trigger |
 |---|---|---|
-| `事件.缺文件` | Error | Event directory is missing `事件.txt` |
+| `事件.缺文件` | Error | Event directory is missing `event.txt` (`事件.txt`) |
 | `事件.未知文件` | Error | Event directory contains unspecified files or subdirectories |
 | `事件.字段` | Error | Event is not a mapping, or field syntax is invalid |
 | `事件.未知字段` | Error | Event contains an unknown field |
 | `事件.缺必填` | Error | Missing a required field |
 | `事件.ID不符` | Error | Event ID does not match its directory name |
-| `事件.分类` | Error | Main type, tags, or event outcomes violate `设定/事件分类.yaml` |
+| `事件.分类` | Error | Main type, tags, or event outcomes violate `settings/event-types.yaml` (`设定/事件分类.yaml`) |
 | `事件.触发时间` | Error | Trigger-window keys are wrong, or the window is invalid or empty |
 | `事件.确认策略` | Error | Confirmation policy is not one of the three valid modes |
 | `事件.核心参与者` | Error | Core participants is not a duplicate-free list of existing Character Group IDs, or contains `玩家` |
@@ -183,7 +185,7 @@ Field values are validated against declarations using rule names `条目.{aspect
 | Rule | Level | Trigger |
 |---|---|---|
 | `开局.世界线格式` | Error | Worldline file fields are invalid, overview is missing, Character Group format is invalid, or multiple default worldlines exist |
-| `开局.世界线引用` | Error | Opening plan or `世界概况/世界线/{worldlineID}` references a missing worldline, or a single-worldline Worldbook specifies a worldline inside a plan |
+| `开局.世界线引用` | Error | Opening plan or `overview/worldlines/{worldlineID}` (`世界概况/世界线/{worldlineID}`) references a missing worldline, or a single-worldline Worldbook specifies a worldline inside a plan |
 | `开局.选项格式` | Error | Opening option fields are invalid (`问题` is optional; when present it must be non-empty text) |
 | `开局.选项引用` | Error | Option event is missing or duplicated, is candidate-only, or option key is neither a branch ID of that event nor `未发生` |
 | `开局.方案格式` | Error | Opening plan fields are invalid (including missing `世界线` on multi-worldline cards or `开局地点` not in location library) |
@@ -281,7 +283,7 @@ The CLI exposes 17 subcommands: `check`, `trace`, `if`, `preview`, `context`, `t
 | `初始化.路径` | Target exists and is not a directory, is inaccessible, default declarations failed to load, or directories/files could not be written |
 | `初始化.已存在` | `--force` was omitted and target already contains scaffold files; rejected during preflight with zero writes |
 | `pack.参数` | Invalid `pack` options, duplicate `--face`, invalid `--compatible` fingerprint, or extra project directory |
-| `pack.失败` | Card Manifest read/validation failure (including `可选在场`, `必需角色组`, unknown plan in `按方案`, unknown keys, `玩家` redline, duplicates/conflicts, or `<命令>` inside plan First Message), Worldbook compile/check failure, optional `<project-dir>/外观/` theme config or security-redline failure, top-level or per-plan opening-command sealing/execution failure, program-dependency validation failure, or missing/failed `esbuild` bundle |
+| `pack.失败` | Card Manifest read/validation failure (including `optional_present`, `required_groups`, unknown plan in `plan_openings`, unknown keys, `player` redline, duplicates/conflicts, or `<命令>` inside plan First Message), Worldbook compile/check failure, optional `<project-dir>/appearance/` (`外观/`) theme config or security-redline failure, top-level or per-plan opening-command sealing/execution failure, program-dependency validation failure, or missing/failed `esbuild` bundle |
 | `unpack.参数` | Invalid `unpack` options, missing card file or `-o/--out`, duplicate options, output directory is filesystem root, or output directory contains the input card file |
 | `unpack.已存在` | `--force` was omitted and output directory already exists and is non-empty; rejected during preflight with zero writes |
 | `unpack.非世界树卡` | Input lacks embedded Yggdrasill script or `bundle` (such as an ordinary SillyTavern card, standalone Lorebook, or PNG without card data); recommends `ygg-migrate` |

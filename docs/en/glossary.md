@@ -14,9 +14,9 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 *Distinction*: "Yggdrasill" refers to the full specification, engine, and workbench project, not a single UI view. The Event Tree is the graph of all events inside a Worldbook, not part of the Yggdrasill toolchain itself.
 
-**Project** (项目 / 作品): A work's root directory containing `世界书/`, `作者资料/`, and optional `来源资料/` and `yggdrasill.yaml`. Only the Worldbook and runtime parameters participate in engine execution. Other assets required for Character Cards (such as the Card Manifest) are governed by the adapter (see Chapters 1 and 6).
+**Project** (项目 / 作品): A work's root directory containing `worldbook/`, `author/`, and optional `reference/` and `yggdrasill.yaml`. Only the Worldbook and runtime parameters participate in engine execution. Other assets required for Character Cards (such as the Card Manifest) are governed by the adapter (see Chapters 1 and 6).
 
-**Worldbook** (世界书): The author-written source directory `世界书/` inside a project, holding world content and declarations without executable code. Its root contains three directory kinds: fixed roots, entry libraries, and text containers (see Chapter 1).
+**Worldbook** (世界书): The author-written source directory `worldbook/` inside a project, holding world content and declarations without executable code. Its root contains three directory kinds: fixed roots, entry libraries, and text containers (see Chapter 1).
 
 *Distinction*: In SillyTavern, a Lorebook is a set of keyword-triggered entries injected into prompts. Yggdrasill uses **Worldbook** for its structured source directory; what the model sees each turn is decided by deterministic Context Routing, not keyword scanning.
 
@@ -32,7 +32,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **`ygg`**: The CLI tool exposing 17 subcommands: `check`, `trace`, `if`, `preview`, `context`, `tree`, `status`, `init`, `pack`, `unpack`, `format`, `migrate`, `play`, `novel`, `norms`, `map`, and `mcp`. See the [CLI Reference](reference/cli.md) and [Writing Directory Reference](reference/novel.md).
 
-**Writing Directory (`小说/`)** (写作目录): The plain-text writing directory sibling to `世界书/` under `<project>/小说/`, containing optional `书目.yaml`, `正文/` (Initial Storyline volumes, chapters, and scenes), `番外/<branch-id>/` (branch storylines with `支线.yaml`), and optional `笔记/` (notes). Natural numeric filesystem order defines the default chapter order. Neither `ygg check` nor `ygg pack` reads this directory (see the [Writing Directory Reference](reference/novel.md)).
+**Writing Directory (`novel/`)** (写作目录): The plain-text writing directory sibling to `worldbook/` under `<project>/novel/`, containing optional `book.yaml`, `chapters/` (Initial Storyline volumes, chapters, and scenes), `branches/<branch-id>/` (branch storylines with `branch.yaml`), and optional `notes/` (notes). Natural numeric filesystem order defines the default chapter order. Neither `ygg check` nor `ygg pack` reads this directory (see the [Writing Directory Reference](reference/novel.md)).
 
 **Author Tools** (作者工具): Tools used to inspect, analyze, format, write, and review Worldbooks without participating in runtime execution: the 17 `ygg` CLI subcommands, the official skills in [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills), and the cross-platform Yggdrasill client (`client/`). Note that `ygg tree` computes static line statistics only; verbatim accuracy of canonical quotes against source texts is verified manually by the author (see Chapters 1 and 3).
 
@@ -68,13 +68,13 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Layer 1 — Architecture** (第一层): The fixed engine mechanics defining object types, evaluation rules, and mutation semantics. Changing Layer 1 requires revising the specification and running core and consistency tests (see Chapter 1).
 
-**Layer 2 — World Schema** (第二层): Card-specific types and value domains declared under `设定/`, such as calendar formatting, rank sequences, ability dimensions, event categories, entry libraries and fields, session variable fields and bounds, and plot flags. Removing a Layer 2 item removes a category of possibility rather than a single instance. Changes require a full check and explicit migration of any invalidated Layer 3 content (see Chapter 1).
+**Layer 2 — World Schema** (第二层): Card-specific types and value domains declared under `settings/`, such as calendar formatting, rank sequences, ability dimensions, event categories, entry libraries and fields, session variable fields and bounds, and plot flags. Removing a Layer 2 item removes a category of possibility rather than a single instance. Changes require a full check and explicit migration of any invalidated Layer 3 content (see Chapter 1).
 
 **Layer 3 — Content** (第三层): Concrete instances read by the engine: character groups, profile structural fields, event windows, prerequisites, branches, mutations, entry IDs, values, and references. Layer 3 may only reference types and values declared in Layer 2. Changes require reference resolution, structural checks, and sampling (see Chapter 1).
 
 **Layer 4 — Universal Writing Rules** (第四层): Prose rules shared across all cards covering all text fields. Prohibits implementation jargon and author-maintenance phrasing, forbids asserting mutable Session State inside static text, enforces required shapes, and restricts em-dash clutter and clichés. Changes require format and wording checks, plus scope checks on Narrative Conditions (see Chapter 1 and Writing Rules).
 
-**Layer 5 — Card-Specific Writing Rules** (第五层): Per-card additions on top of Layer 4 that may only tighten or supplement rules, never relax them. Machine-checkable rules live in `设定/文本规范.yaml`; the rest live in roleplay guidelines (see Chapter 1).
+**Layer 5 — Card-Specific Writing Rules** (第五层): Per-card additions on top of Layer 4 that may only tighten or supplement rules, never relax them. Machine-checkable rules live in `settings/text-rules.yaml`; the rest live in roleplay guidelines (see Chapter 1).
 
 **Machine Fields** (机器字段): Fields read exclusively by the engine and stripped during context assembly: `门槛` (prerequisites), `确认策略` (confirmation policy), `默认分支` (default branch), `变化` (mutations), `前置档案` (prerequisite profile), `生效条件` (activation condition), `默认` (default flag), `适用分支` (applicable branches), `适用版本` (applicable variants), and `关联事件` (related events) (see Chapters 3 and 5).
 
@@ -90,23 +90,23 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 ## Declarations
 
-**Declaration** (声明): Rules stored in `设定/` defining Layer 2 schemas and the machine-checkable subset of Layer 5. Both the core engine and checker read declarations without hardcoding any card's vocabulary (see Chapter 1).
+**Declaration** (声明): Rules stored in `settings/` defining Layer 2 schemas and the machine-checkable subset of Layer 5. Both the core engine and checker read declarations without hardcoding any card's vocabulary (see Chapter 1).
 
-**Single Source of Truth** (单一来源): Every Layer 2 type and value domain is declared exactly once under `设定/`. Lists needed by the model (such as rank ordering, relationship stages, or writable fields) are generated at pack time rather than duplicated in prose or notes. Changing one declaration updates rendered rules, checker validation, and protocol bounds together (see Chapter 1).
+**Single Source of Truth** (单一来源): Every Layer 2 type and value domain is declared exactly once under `settings/`. Lists needed by the model (such as rank ordering, relationship stages, or writable fields) are generated at pack time rather than duplicated in prose or notes. Changing one declaration updates rendered rules, checker validation, and protocol bounds together (see Chapter 1).
 
-**Default Declarations** (默认声明): Starter Layer 2 YAML files under `defaults/设定/` that new cards copy into their own `设定/` directory (including default event categories and suggested session variable fields such as relationships, affinity, identity, title, and knowledge) (see Chapter 1).
+**Default Declarations** (默认声明): Starter Layer 2 YAML files under `defaults/settings/` (legacy `defaults/设定/`) that new cards copy into their own `settings/` directory (including default event categories and suggested session variable fields such as relationships, affinity, identity, title, and knowledge) (see Chapter 1).
 
-**Calendar** (纪年): Time format declared in `设定/纪年.yaml` with four required keys: prefix, year digits, months per year, and days per month. Dates render as `{prefix}{Y}年` or `{prefix}{Y}年{MM}月{DD}日`, using `前` before the year for pre-era dates (zero year like `前000年` is rejected). Events target either a year or a day, never a bare month. Every date represents a half-open interval `[start, end)` (see Chapters 1, 3, and 4).
+**Calendar** (纪年): Time format declared in `settings/calendar.yaml` with four required keys: prefix, year digits, months per year, and days per month. Dates render as `{prefix}{Y}年` or `{prefix}{Y}年{MM}月{DD}日`, using `前` before the year for pre-era dates (zero year like `前000年` is rejected). Events target either a year or a day, never a bare month. Every date represents a half-open interval `[start, end)` (see Chapters 1, 3, and 4).
 
-**Rank Sequence** (等级序列): An ordered list of ranks from lowest to highest declared in `设定/等级.yaml` and referenced as `等级.{name}`. Cards may declare multiple sequences (for example, *Three Kingdoms* declares `勇力`, combat prowess). Ranks compare by position in the sequence (see Chapter 1).
+**Rank Sequence** (等级序列): An ordered list of ranks from lowest to highest declared in `settings/ranks.yaml` and referenced as `等级.{name}`. Cards may declare multiple sequences (for example, *Three Kingdoms* declares `勇力`, combat prowess). Ranks compare by position in the sequence (see Chapter 1).
 
-**Event Classification** (事件分类): Valid values for event main type (single-select), tags (multi-select), and event outcomes (multi-select union across branches), declared in `设定/事件分类.yaml`. Used for indexing and review rather than prerequisite evaluation. Each outcome names the session variable fields backing it; `档案切期` (Stage Transition) is the reserved backing name for branch references used in profile activation conditions. Also declares which main type represents world events (see Chapters 1 and 3).
+**Event Classification** (事件分类): Valid values for event main type (single-select), tags (multi-select), and event outcomes (multi-select union across branches), declared in `settings/event-types.yaml`. Used for indexing and review rather than prerequisite evaluation. Each outcome names the session variable fields backing it; `档案切期` (Stage Transition) is the reserved backing name for branch references used in profile activation conditions. Also declares which main type represents world events (see Chapters 1 and 3).
 
-**Plot Flag** (剧情标记): World-scoped named state declared in `设定/剧情标记.yaml`, mapping flag IDs to valid values. The first value is the default written during Timeline Sealing. Prerequisites test equality/inequality; mutations use set operations (see Chapter 1).
+**Plot Flag** (剧情标记): World-scoped named state declared in `settings/plot-flags.yaml`, mapping flag IDs to valid values. The first value is the default written during Timeline Sealing. Prerequisites test equality/inequality; mutations use set operations (see Chapter 1).
 
-**Character Classification** (角色分类): Flat lists of character packs and categories declared in `设定/角色分类.yaml`, used to organize opening selection lists rather than toggling whole packs (see Chapter 1).
+**Character Classification** (角色分类): Flat lists of character packs and categories declared in `settings/character-types.yaml`, used to organize opening selection lists rather than toggling whole packs (see Chapter 1).
 
-**Writing Rules Declaration** (文本规范声明): `设定/文本规范.yaml`, holding machine-checkable Layer 5 rules such as extra banned words, ID naming rules (Chinese-only or prefix requirements), extra optional profile fields, and tighter length budgets (see Chapter 1).
+**Writing Rules Declaration** (文本规范声明): `settings/text-rules.yaml`, holding machine-checkable Layer 5 rules such as extra banned words, ID naming rules (Chinese-only or prefix requirements), extra optional profile fields, and tighter length budgets (see Chapter 1).
 
 **Length Budget** (长度预算): Advisory non-whitespace character thresholds for Worldbook prose: readme notes 300, basic info 500, Character Voice & Persona 600, events 800. Exceeding a threshold emits a hint only, never an error or truncation. Layer 5 may only tighten budgets (see Chapter 1).
 
@@ -116,15 +116,15 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Value Domain** (值域): The legal range of an enum field: an inline list, a rank sequence, an ability dimension's keys, a calendar date, or a named vocabulary (see Chapter 1).
 
-**Vocabulary** (词表): A named value list under `词表` in `设定/本局变量.yaml`, referenced as `词表.{name}` with the first entry as default. `词表.装备状态` (equipment status) is mandatory because the Layer 1 skeleton references it (see Chapter 4).
+**Vocabulary** (词表): A named value list under `词表` in `settings/session-vars.yaml`, referenced as `词表.{name}` with the first entry as default. `词表.装备状态` (equipment status) is mandatory because the Layer 1 skeleton references it (see Chapter 4).
 
 *Distinction*: A value domain is any finite legal range; a vocabulary specifically refers to a named list under `词表`.
 
 ## Directories
 
-**Fixed Roots** (固定根): Three Layer 1 directories under `世界书/` with fixed names and layout: `角色/` (characters), `历史/` (history: events, event arcs, optional worldlines, opening options, and opening plans), and `设定/` (declarations, YAML only). Fixed roots do not contain library readme notes (see Chapter 1).
+**Fixed Roots** (固定根): Three Layer 1 directories under `worldbook/` with fixed names and layout: `characters/` (characters), `history/` (history: events, event arcs, optional worldlines, opening options, and opening plans), and `settings/` (declarations, YAML only). Fixed roots do not contain library readme notes (see Chapter 1).
 
-**Entry Library** (条目库): A collection of shared entries of one kind (such as skills, equipment, locations, or factions), laid out flat under `世界书/` and declared in `设定/条目库.yaml`. Each library defines its own ID namespace. The `技能` (skills), `装备` (equipment), and `地点` (locations) libraries are read directly by the protocol when declared (see Chapter 1).
+**Entry Library** (条目库): A collection of shared entries of one kind (such as skills, equipment, locations, or factions), laid out flat under `worldbook/` and declared in `settings/libraries.yaml`. Each library defines its own ID namespace. The `技能` (skills), `装备` (equipment), and `地点` (locations) libraries are read directly by the protocol when declared (see Chapter 1).
 
 **Entry** (条目): One concrete instance inside an entry library, stored as `<ID>.txt`. Its ID field is `{library}ID`; optional `名称` (display name) defaults to the ID. Undeclared keys raise an error (see Chapter 1).
 
@@ -142,13 +142,13 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Library Notes File** (说明文件): A `.txt` file sharing the name of an entry library root or category directory, holding domain prose constrained by Layers 4–5 and checked against system-perspective jargon. Omit it when there is nothing unique to add rather than repeating Layer 2 declarations. In hierarchical libraries, only the root file is a notes file; nested same-named files are entries themselves (see Chapters 1 and 5).
 
-**Text Containers** (文本容器): The two fixed prose directories `世界概况/` (World Overview) and `扮演准则/` (Roleplay Guidelines) (see Chapter 1).
+**Text Containers** (文本容器): The two fixed prose directories `overview/` (World Overview) and `roleplay-rules/` (Roleplay Guidelines) (see Chapter 1).
 
-**World Overview** (世界概况): Cross-cutting lore true across the entire playable era, split by topic files loaded in filename order. Multi-worldline cards may add `世界概况/世界线/{worldlineID}/` appended only when that worldline is selected (see Chapters 1 and 5).
+**World Overview** (世界概况): Cross-cutting lore true across the entire playable era, split by topic files loaded in filename order. Multi-worldline cards may add `overview/worldlines/{worldlineID}/` appended only when that worldline is selected (see Chapters 1 and 5).
 
 **Roleplay Guidelines** (扮演准则): Layer 5 rules that cannot be machine-checked (narrative person, dialogue ratio, style preferences, card-specific write guidance). Layer 1 rules are generated by templates instead of written here (see Chapter 1).
 
-**ID**: An object's identifier, matching its filename or directory name for character groups, profiles, preset events, event arcs, opening plans, and entries. Layer 1 requires non-empty strings without leading/trailing whitespace, `.`, `/`, `\`, or reserved words (`玩家`, `__proto__`, `constructor`, `prototype`). Layer 4 encourages meaningful in-world phrases rather than coded identifiers (among IDs using only ASCII letters, digits, `_`, or `-`, hinting on `_`, digits, hyphens outside title-cased compound proper-name form such as `Saint-Denis`, lower camelCase, three-or-more-segment spaceless PascalCase, or all-uppercase codes of 2+ characters) and hints above 12 characters without Latin letters or 36 characters with Latin letters. Layer 5 enforces rules from `设定/文本规范.yaml` (see Chapters 1–3).
+**ID**: An object's identifier, matching its filename or directory name for character groups, profiles, preset events, event arcs, opening plans, and entries. Layer 1 requires non-empty strings without leading/trailing whitespace, `.`, `/`, `\`, or reserved words (`玩家`, `__proto__`, `constructor`, `prototype`). Layer 4 encourages meaningful in-world phrases rather than coded identifiers (among IDs using only ASCII letters, digits, `_`, or `-`, hinting on `_`, digits, hyphens outside title-cased compound proper-name form such as `Saint-Denis`, lower camelCase, three-or-more-segment spaceless PascalCase, or all-uppercase codes of 2+ characters) and hints above 12 characters without Latin letters or 36 characters with Latin letters. Layer 5 enforces rules from `settings/text-rules.yaml` (see Chapters 1–3).
 
 **Display Name** (名称 / 显示名): Human-readable labels: `名称` on entries, `事件标题` on events (both defaulting to ID), and `显示名` on character groups and variants (resolved in order: selected variant, character group, group ID) (see Chapters 1–3 and 5).
 
@@ -160,21 +160,21 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Formatting Style** (书写风格): YAML formatting choices (indentation, block vs flow style, quotes). Outside all five layers; standardized by `ygg format` (check-only by default, writes with `--write`) (see Chapter 1 and the [CLI Reference](reference/cli.md#format)).
 
-**Author Notes** (作者资料): Author-only working files outside `世界书/`, never routed or packed: reading ledgers (`通读/`), provenance (`出处/`), staging (`暂存/`), candidate drafts (`候选/`), generated outputs (`生成/`), and archives (`归档/`). See [Writing Rules](writing-style-rules.md#author-notes).
+**Author Notes** (作者资料): Author-only working files outside `worldbook/`, never routed or packed: reading ledgers (`reading/`), provenance (`sources/`), staging (`staging/`), candidate drafts (`candidates/`), generated outputs (`generated/`), and archives (`archive/`). See [Writing Rules](writing-style-rules.md#author-notes).
 
-**Provenance** (出处): Structured records under `作者资料/出处/` tracking event sources and verbatim quote sources. The checker validates referenced IDs and uses quote records to mark canonical lines (see Chapter 1).
+**Provenance** (出处): Structured records under `author/sources/` tracking event sources and verbatim quote sources. The checker validates referenced IDs and uses quote records to mark canonical lines (see Chapter 1).
 
-**Staging** (暂存): Drafted content held under `作者资料/暂存/` mirroring its eventual `世界书/` path and indexed with type, ID, target path, structure, and activation condition (see Chapter 1).
+**Staging** (暂存): Drafted content held under `author/staging/` mirroring its eventual `worldbook/` path and indexed with type, ID, target path, structure, and activation condition (see Chapter 1).
 
 **Verification Log / Creative Plan** (核定日志 / 创作规划): Optional author-managed logs recording source checks, decisions, rationale, and todos without duplicating declarations or specification rules (see Chapter 1).
 
-**Source Material** (来源): Original texts kept under `来源资料/` (or a configured path) for manual quote verification. Engine code validates `作者资料/出处/` only and does not read `来源资料/` (see Chapter 1).
+**Source Material** (来源): Original texts kept under `reference/` (or a configured path) for manual quote verification. Engine code validates `author/sources/` only and does not read `reference/` (see Chapter 1).
 
 **Original Line** (原台词): Verbatim lines spoken by a character in source text, listed ahead of author-written lines inside event trigger corpora. Original em-dashes are kept as written (emitted as hints only) (see Chapters 1 and 3).
 
 ## Characters
 
-**Character Group** (角色组): Core subject referenced by session variables, events, and relationships. Stored under `角色/{groupID}/角色组.yaml` with display name, aliases, pack/category, default enabled flag, default variant, initialization mode, initial location, variants, and profiles (see Chapter 2).
+**Character Group** (角色组): Core subject referenced by session variables, events, and relationships. Stored under `characters/{groupID}/group.yaml` with display name, aliases, pack/category, default enabled flag, default variant, initialization mode, initial location, variants, and profiles (see Chapter 2).
 
 *Distinction*: Prose says "character" for the person depicted; wherever IDs, variables, or references apply, the technical subject is the Character Group.
 
@@ -184,9 +184,9 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Alias** (别名): Alternate names used to detect mentions of a character, declared at group or variant level (variant aliases apply only when that variant is selected). Duplicate aliases within one group are errors; duplicates across groups emit warnings (see Chapter 2).
 
-**Profile / Stage Profile** (档案 / 时期档案): Stable facts and behavioral patterns for a variant during one era. Each profile directory under `角色/{groupID}/档案/{profileID}/` holds Character Voice & Persona and optional stage basic info (deltas only when group-level basic info exists). Structural metadata (`适用版本`, `默认`, `前置档案`, `生效条件`, `初始能力`, `初始装备`) lives in `角色组.yaml`. Profiles describe how a character acts, never mutable session states like current affinity, office, inventory, wounds, or location (see Chapter 2).
+**Profile / Stage Profile** (档案 / 时期档案): Stable facts and behavioral patterns for a variant during one era. Each profile directory under `characters/{groupID}/profiles/{profileID}/` holds Character Voice & Persona and optional stage basic info (deltas only when group-level basic info exists). Structural metadata (`适用版本`, `默认`, `前置档案`, `生效条件`, `初始能力`, `初始装备`) lives in `group.yaml`. Profiles describe how a character acts, never mutable session states like current affinity, office, inventory, wounds, or location (see Chapter 2).
 
-**Profile Entry** (档案项): One item in `角色组.yaml`'s profile list, matching subdirectories under `档案/` one-to-one (see Chapter 2).
+**Profile Entry** (档案项): One item in `group.yaml`'s profile list, matching subdirectories under `profiles/` one-to-one (see Chapter 2).
 
 **Basic Info** (基本信息): Identity and appearance fields: name, title, gender, birth year, species, origin, stable appearance, clothing habits, and ability traits (traits plus skill supplements). Stores birth year rather than age so current age derives from the session clock (see Chapter 2).
 
@@ -208,7 +208,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Initial Abilities / Initial Equipment** (初始能力 / 初始装备): Starting abilities (inheriting along prerequisite chains) and equipment (declared explicitly per stage) written once during first-appearance initialization (see Chapter 2).
 
-**Initial Location** (初始所在): Fallback location ID from `角色组.yaml` used when Session State has never recorded a location for the character (see Chapters 2 and 4).
+**Initial Location** (初始所在): Fallback location ID from `group.yaml` used when Session State has never recorded a location for the character (see Chapters 2 and 4).
 
 **Appearance** (出场): A Character Group counts as having appeared when marked present, initialized, or recorded as an actual participant in a confirmed event. Merely being enabled, mentioned, or listed on candidate/excluded events does not count (see Chapters 3 and 4).
 
@@ -216,13 +216,13 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **First-Appearance Initialization** (首次登场初始化): One-time write populating a character's initial abilities and equipment into Session State under record `初次登场·{groupID}` (branch `初始化`). Fills only unset values, skips already-owned or unique equipment held elsewhere, and never restores removed abilities. Runs once per group (see Chapters 2 and 4).
 
-**Initialization Mode** (初始化方式): Declared in `角色组.yaml`, defaulting to explicit confirmation (enters context as pending initialization preview when present and waits for a confirmation command) or automatic on appearance (initialized during the same commit when becoming present or participating in a written event) (see Chapters 2 and 4).
+**Initialization Mode** (初始化方式): Declared in `group.yaml`, defaulting to explicit confirmation (enters context as pending initialization preview when present and waits for a confirmation command) or automatic on appearance (initialized during the same commit when becoming present or participating in a written event) (see Chapters 2 and 4).
 
 **Player Mode** (玩家模式): Determines how the player participates: **custom character** (default, stored under reserved ID `玩家` with profile, initial abilities, and initial equipment from `开局.玩家`) or **play existing character** (taking over an enabled Character Group with optional incremental overrides). Both modes support custom equipment, custom skills, extra skills, and removed skills, enforcing unique-equipment exclusivity at the end of sealing (see Chapters 2–4).
 
 ## Events
 
-**Event** (事件): The basic unit of history, either preset (`预设事件`, under `历史/事件/{eventID}/` with `事件.txt` and `角色/` perspectives) or dynamic (`动态事件`, created at runtime during roleplay via Background State Update or inline command without prerequisites or branches) (see Chapters 3 and 4).
+**Event** (事件): The basic unit of history, either preset (`预设事件`, under `history/events/{eventID}/` with `event.txt` and `characters/` perspectives) or dynamic (`动态事件`, created at runtime during roleplay via Background State Update or inline command without prerequisites or branches) (see Chapters 3 and 4).
 
 **Confirmation Policy** (确认策略): Machine field with three modes: **auto-confirm** (confirmed during sealing or queued as pending when its window closes with satisfied prerequisites and a selectable branch), **conditional** (eligible during sealing, requires narrative confirmation during roleplay, excluded once its window closes), and **candidate-only** (excluded from sealing; confirmed only during live roleplay) (see Chapters 3 and 4).
 
@@ -256,7 +256,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Public / Secret Information** (公开信息 / 隐秘信息): Public facts enter both candidates and confirmed experiences. Secret facts enter confirmed experiences only and are visible solely to characters whose Character Perspective records awareness or subjective memory (see Chapters 3 and 5).
 
-**Character Perspective** (角色位置): Per-character view of an event at `历史/事件/{eventID}/角色/{groupID}.txt`, holding summary, role, applicable branches, intervention condition, character knowledge, subjective memory, per-branch overrides (`按分支`), and trigger corpus. Never duplicates event prose or mutations (see Chapters 3 and 5).
+**Character Perspective** (角色位置): Per-character view of an event at `history/events/{eventID}/characters/{groupID}.txt`, holding summary, role, applicable branches, intervention condition, character knowledge, subjective memory, per-branch overrides (`按分支`), and trigger corpus. Never duplicates event prose or mutations (see Chapters 3 and 5).
 
 *Distinction*: **Character Perspective** names a character's narrative viewpoint inside an event, not their geographic coordinate or location (`所在`).
 
@@ -266,7 +266,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Reachable** (可达): Optimistic static check determining whether an event or branch can possibly occur under favorable assumptions. Unreachable items emit hints (see Chapter 3).
 
-**Event Arc** (事件串): Named multi-event progression defined in `历史/事件串/{arcID}.yaml` with overview, member events, and ending triggers. Internal ordering still comes strictly from prerequisites. Events belong to at most one arc; events in no arc are independent events (see Chapter 3).
+**Event Arc** (事件串): Named multi-event progression defined in `history/arcs/{arcID}.yaml` with overview, member events, and ending triggers. Internal ordering still comes strictly from prerequisites. Events belong to at most one arc; events in no arc are independent events (see Chapter 3).
 
 **Arc Start / Ending / Status** (起点 / 结局 / 事件串状态): Start events (no positive references to other members) are inferred automatically. Ending events declare completion. Derived status evaluates to **completed**, **active**, or **not started** without writing back to Session State. Active arcs enter world state context (see Chapters 3 and 4).
 
@@ -276,9 +276,9 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Chronological Reversal** (倒流): When a later event's mutation satisfies an earlier event's prerequisite. Reported as a conflict during sealing; excluded as expired when pending (see Chapters 3 and 4).
 
-**Worldline** (世界线): Timeline-wide alternate setting declared in optional `历史/世界线/{worldlineID}.yaml` with overview and optional default/character-group overrides. Stored in `开局.世界线` during sealing and referenceable by events, profiles, and worldline-specific overview files (see Chapters 1–3).
+**Worldline** (世界线): Timeline-wide alternate setting declared in optional `history/worldlines/{worldlineID}.yaml` with overview and optional default/character-group overrides. Stored in `开局.世界线` during sealing and referenceable by events, profiles, and worldline-specific overview files (see Chapters 1–3).
 
-**Opening Options / Opening Plans / History Choices** (开局选项 / 开局方案 / 历史选择): `历史/开局选项.yaml` declares selectable pre-start events whose latest window falls before opening time. `历史/开局方案/{planID}.yaml` bundles presets (overview, optional worldline, time, location, character groups, and history choices). History choices fix branches or exclude events during sealing; failing a chosen branch raises an error rather than silently falling back (see Chapters 3 and 4).
+**Opening Options / Opening Plans / History Choices** (开局选项 / 开局方案 / 历史选择): `history/opening-options.yaml` declares selectable pre-start events whose latest window falls before opening time. `history/opening-plans/{planID}.yaml` bundles presets (overview, optional worldline, time, location, character groups, and history choices). History choices fix branches or exclude events during sealing; failing a chosen branch raises an error rather than silently falling back (see Chapters 3 and 4).
 
 **What-If Simulation** (「如果」视图 / 分支推演 / `ygg if`): Path comparison shared between `ygg if` and the desktop **What-If Simulation** view (`core/what-if.mjs`). Seals the timeline twice (default vs modified plan, exclusions, branches, or disabled groups) and reports dropped events, new events, changed branches, stalled arcs, impact surface, and anomalies (see Chapter 3 and the [CLI Reference](reference/cli.md#if)).
 
@@ -288,7 +288,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Session State** (本局): All mutable runtime state of an active session. Timeline Sealing writes opening setup and pre-start history; subsequent edits occur solely through commands. Derived values (active profile, current abilities, effective event state, arc status) are recomputed each turn rather than stored (see Chapters 4 and 6).
 
-**Session Variables** (本局变量): Storage structure split into the fixed Layer 1 skeleton (`世界`, `开局`, `角色`, `事件`, `待定项`) and Layer 2 custom fields from `设定/本局变量.yaml` (default numeric delta cap: 100) (see Chapter 4).
+**Session Variables** (本局变量): Storage structure split into the fixed Layer 1 skeleton (`世界`, `开局`, `角色`, `事件`, `待定项`) and Layer 2 custom fields from `settings/session-vars.yaml` (default numeric delta cap: 100) (see Chapter 4).
 
 **Opening Setup** (开局设定): Read-only `开局` section written at sealing: optional worldline, opening time, sealed flag, history choices, plan ID, per-group enablement/variant, player mode, and player customizations (see Chapter 4).
 
@@ -340,7 +340,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Pending / Candidate / Not Applicable** (待登记 / 候选 / 不适用): Pending events are past-due auto-confirm events resolved and committed on the next write. Candidates are in-window events with satisfied prerequisites awaiting narrative confirmation. Not applicable events are in-window events whose prerequisites may still become true if state changes (see Chapter 4).
 
-*Distinction*: `作者资料/候选/` holds author drafts, and candidate lines sit inside trigger corpora; neither relates to the event state **candidate**.
+*Distinction*: `author/candidates/` holds author drafts, and candidate lines sit inside trigger corpora; neither relates to the event state **candidate**.
 
 **History Resolution** (历史求解): Shared loop used by sealing and pending registration. Orders eligible events by latest trigger start (then codepoint ID), repeatedly confirming the first event whose prerequisites pass and whose branch resolves, applying its mutations, and restarting until stable (see Chapter 4).
 
@@ -404,18 +404,18 @@ External UI and documentation follow [`client/lib/l10n/copy-glossary.json`](../.
 
 | Avoid / Do Not Use | Preferred Term | Underlying Contract (Unchanged) |
 |---|---|---|
-| world book | Worldbook (*lorebook / story bible* on first intro) | `世界书/` |
+| world book | Worldbook (*lorebook / story bible* on first intro) | `worldbook/` |
 | IDE | Workbench | `client/` |
 | dream-making tool, one-prompt world | AI writing and roleplay workbench | — |
 | anti-eat-book, anti-retcon | Continuity Check | `ygg novel check` |
 | hot growth | Lore Updates | Dynamic lore changes (`--living`) |
 | end-of-chapter bookkeeping, background bookkeeping | Sync to Worldbook / Sync Lore (Background State Update in SillyTavern adapter) | Chapter field `已记账`, `ygg novel sync-prompt`, `ygg novel sync-apply` |
 | bookkeeper model | Background Model | Independent background model config |
-| main route, spin-off route | Storyline / Initial Storyline / Branch Storyline | `正文/`, `番外/`, `branch_id = "main"` |
-| character position | Character Perspective | `历史/事件/{id}/角色/{groupID}.txt` |
-| character impression | Character Voice & Persona | `角色印象.txt` |
-| text norms | Writing Rules (CLI literal stays `ygg norms`) | `规范/文本规范/`, `ygg norms` |
-| novel writing, novel directory | Writing (or manuscript) | `小说/`, `ygg novel` |
+| main route, spin-off route | Storyline / Initial Storyline / Branch Storyline | `chapters/`, `branches/`, `branch_id = "main"` |
+| character position | Character Perspective | `history/events/{id}/characters/{groupID}.txt` |
+| character impression | Character Voice & Persona | `persona.txt` |
+| text norms | Writing Rules (CLI literal stays `ygg norms`) | `guidelines/rules/`, `ygg norms` |
+| novel writing, novel directory | Writing (or manuscript) | `novel/`, `ygg novel` |
 | immersive play, gaming | Roleplay | `ygg play` |
 | local project, experience world, world directory | Project (`Work` in copyright/bookshelf contexts) | Project root directory |
 | What-If deduction | What-If Simulation | `ygg if` |
@@ -438,10 +438,10 @@ External UI and documentation follow [`client/lib/l10n/copy-glossary.json`](../.
 | full verification | Full check | `ygg check` |
 | orphan event | Independent event | — |
 | sampled sealing | Sampling | — |
-| era profile (after first intro) | Profile | `档案/` |
-| registered skill | Skill in entry library | `技能/` |
+| era profile (after first intro) | Profile | `profiles/` |
+| registered skill | Skill in entry library | `skills/` |
 | late opening | Opening time after some events | — |
-| set of ranks | Rank sequence | `设定/等级.yaml` |
+| set of ranks | Rank sequence | `settings/ranks.yaml` |
 | sample world | Sample *Romance of the Three Kingdoms* | `examples/三国演义/` |
 | category / type (generic) | Kind (`type`/`category` kept for specific fields) | — |
 | same-named readme | Library notes file (YAML key stays `同名说明`) | `长度预算.同名说明` |

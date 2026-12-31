@@ -1,50 +1,52 @@
 # Creative Guidelines Reference
 
-This document specifies the `<project-dir>/规范/` multi-preset pool, three-level inheritance resolution, SillyTavern chat-completion preset import and sanitization, roleplay save layout and `session.json` preferences, and the deterministic trailing action-choice stripping contract. For day-to-day workflows, see the [Creative Guide](../creative-guide.md); for CLI flags, see [`ygg norms`](cli.md#norms) and [`ygg play`](cli.md#play).
+This document specifies the `<project-dir>/guidelines/` (legacy alias `规范/`) multi-preset pool, three-level inheritance resolution, SillyTavern chat-completion preset import and sanitization, roleplay save layout and `session.json` preferences, and the deterministic trailing action-choice stripping contract. For day-to-day workflows, see the [Creative Guide](../creative-guide.md); for CLI flags, see [`ygg norms`](cli.md#norms) and [`ygg play`](cli.md#play).
+
+Mixing `guidelines/` and `规范/` (or `config.yaml` and `配置.yaml`) inside the same project fails fast with `目录.双语冲突`. Existing legacy Chinese projects remain 100% readable and can be migrated with `ygg migrate <project-dir> --to-english`.
 
 ## Directory Layout
 
-`<project-dir>/规范/` sits sibling to `世界书/` and `小说/`. It does not participate in `ygg check` or `ygg pack`, and does not affect the Worldbook hash or SillyTavern program fingerprint.
+`<project-dir>/guidelines/` sits sibling to `worldbook/` and `novel/`. It does not participate in `ygg check` or `ygg pack`, and does not affect the Worldbook hash or SillyTavern program fingerprint.
 
 ```text
-<project-dir>/规范/
-├── 配置.yaml          # Project default bindings
-├── 文本规范/          # Writing Rules presets
+<project-dir>/guidelines/          # Legacy alias: 规范/
+├── config.yaml                    # Project default bindings (legacy: 配置.yaml)
+├── rules/                         # Writing Rules presets (legacy: 文本规范/)
 │   └── <preset-name>.md
-├── 文风/              # Style Presets
+├── styles/                        # Style Presets (legacy: 文风/)
 │   └── <preset-name>.md
-└── 旁白/              # Narrator presets
+└── narrators/                     # Narrator presets (legacy: 旁白/)
     └── <preset-name>.md
 ```
 
 Preset files do not support nested subdirectories. Filenames must end in `.md` and must not contain path separators, control characters, leading or trailing dots, or Windows reserved names (maximum 120 characters). The client also supports a global reusable preset directory; scan priority is **Project > Global > Built-in**.
 
-### `规范/配置.yaml` Fields
+### `guidelines/config.yaml` Fields
 
 Only the following two top-level keys are permitted; any unknown key raises a parse error:
 
-| Field | Legal Values | Default | Description |
-|---|---|---|---|
-| `文本规范` | `关闭` / `内置默认` / `<preset-name>` | `关闭` | Project-level default Writing Rules preset (aliases `off`, `none`, `builtin` normalize to their Chinese literals) |
-| `文风` | `不限定` / `<preset-name>` | `不限定` | Project-level default Style Preset (aliases `off`, `none` normalize to `不限定`) |
+| Field (English) | Legacy Alias | Legal Values | Default | Description |
+|---|---|---|---|---|
+| `writing_rules` | `文本规范` | `off` / `builtin` / `<preset-name>` | `off` | Project-level default Writing Rules preset |
+| `style` | `文风` | `unrestricted` / `<preset-name>` | `unrestricted` | Project-level default Style Preset |
 
-Project-level `规范/配置.yaml` may not be set to `跟随作品默认`, `inherit`, or `follow`.
+Project-level `guidelines/config.yaml` may not be set to `inherit`, `follow`, or `跟随作品默认`.
 
 ### Reserved Words
 
 Custom preset filenames may not use any of the following reserved words (case-insensitive):
 
-`关闭`, `off`, `inherit`, `跟随作品默认`, `不限定`, `builtin`, `内置默认`, `none`, `follow`.
+`off`, `关闭`, `inherit`, `跟随作品默认`, `unrestricted`, `不限定`, `builtin`, `内置默认`, `none`, `follow`.
 
 ### Preset Frontmatter Fields
 
 Presets in each category use YAML Frontmatter followed by plain-text Markdown prose:
 
-| Category | Directory Name and CLI Aliases | Supported Frontmatter Fields |
+| Category | Directory (English / Legacy) and CLI Aliases | Supported Frontmatter Fields (English / Legacy) |
 |---|---|---|
-| Writing Rules | `文本规范` (`text-norms`, `text_norms`, `textnorms`, `norms`) | `标题`, `简介` |
-| Style | `文风` (`style`, `styles`) | `标题`, `简介`, `人称`, `篇幅` |
-| Narrator | `旁白` (`narrator`, `narrator-persona`, `narratorpersona`) | `称呼`, `身份`, `性格立场`, `口吻` |
+| Writing Rules | `rules/` (`文本规范/`, `text-norms`, `text_norms`, `norms`) | `title` (`标题`), `summary` (`简介`) |
+| Style | `styles/` (`文风/`, `style`, `styles`) | `title` (`标题`), `summary` (`简介`), `pov` (`人称`), `length` (`篇幅`) |
+| Narrator | `narrators/` (`旁白/`, `narrator`, `narrator-persona`) | `name` (`称呼`), `identity` (`身份`), `personality` (`性格立场`), `tone` (`口吻`) |
 
 ### Built-In Read-Only Presets
 
@@ -58,15 +60,15 @@ The core engine ships 9 built-in read-only baseline presets (1 Writing Rules pre
 
 ## Three-Level Inheritance Order
 
-When a binding value is empty or equals `跟随作品默认` / `inherit` / `follow`, resolution falls through to the next level. Any referenced preset that cannot be found is recorded in `missingPresets` as `{category, name, scope}`.
+When a binding value is empty or equals `inherit` / `follow` / `跟随作品默认`, resolution falls through to the next level. Any referenced preset that cannot be found is recorded in `missingPresets` as `{category, name, scope}`.
 
 | Context | Field | Evaluation Order (Highest to Lowest Priority) |
 |---|---|---|
-| Writing (`resolveNovelNorms`) | Writing Rules | Transient option `options.textNorms` → branch `支线.yaml` `文本规范` → book `书目.yaml` `文本规范` → project `规范/配置.yaml` `文本规范` → `关闭` |
-| Writing (`resolveNovelNorms`) | Style Preset | Transient option `options.stylePreset` → branch `支线.yaml` `文风预设` → book `书目.yaml` `文风预设` → project `规范/配置.yaml` `文风` → `不限定` |
-| Writing (`resolveNovelNorms`) | Freeform Supplement | `options.writingStyle` → `options.style` → branch `支线.yaml` `默认文风` → book `书目.yaml` `默认文风` (coexists and stacks with the Style Preset) |
-| Roleplay (`resolvePlayNorms`) | Writing Rules | Save `preferences.textNorms` → project `规范/配置.yaml` `文本规范` → `关闭` (`preferences.textNormsCustom` is appended after the preset body) |
-| Roleplay (`resolvePlayNorms`) | Style | Disabled when `preferences.style.mode` is `off`; uses save settings when `custom`; reads `规范/配置.yaml` `文风` when `inherit` |
+| Writing (`resolveNovelNorms`) | Writing Rules | Transient option `options.textNorms` → branch `branch.yaml` `writing_rules` → book `book.yaml` `writing_rules` → project `guidelines/config.yaml` `writing_rules` → `off` |
+| Writing (`resolveNovelNorms`) | Style Preset | Transient option `options.stylePreset` → branch `branch.yaml` `style_preset` → book `book.yaml` `style_preset` → project `guidelines/config.yaml` `style` → `unrestricted` |
+| Writing (`resolveNovelNorms`) | Freeform Supplement | `options.writingStyle` → `options.style` → branch `branch.yaml` `default_style` → book `book.yaml` `default_style` (coexists and stacks with the Style Preset) |
+| Roleplay (`resolvePlayNorms`) | Writing Rules | Save `preferences.textNorms` → project `guidelines/config.yaml` `writing_rules` → `off` (`preferences.textNormsCustom` is appended after the preset body) |
+| Roleplay (`resolvePlayNorms`) | Style | Disabled when `preferences.style.mode` is `off`; uses save settings when `custom`; reads `guidelines/config.yaml` `style` when `inherit` |
 | Roleplay (`resolvePlayNorms`) | Narrator | Controlled by save `preferences.narratorPersona.enabled`; enabled only per save and never inherited from project defaults |
 
 ## SillyTavern Preset Import Contract
@@ -113,7 +115,7 @@ Matching entries are moved automatically into `filteredEntries` for collapsed di
 
 ### Offline Export Modes
 
-- `splitStPresetEntriesDrafts` (CLI `--save --split`, QuickJS option `splitByCategory: true`) splits each selected `文风` entry into its own Style Preset draft (carrying over or inheriting dedicated `pov` / `length` entry metadata), merges selected `旁白` entries into 1 Narrator draft, and purifies and merges the remaining general rules entries into 1 baseline Writing Rules draft, returning `{ok, mode: 'split', drafts, conflicts, selectedCount, warnings}`.
+- `splitStPresetEntriesDrafts` (CLI `--save --split`, QuickJS option `splitByCategory: true`) splits each selected style entry into its own Style Preset draft (carrying over or inheriting dedicated `pov` / `length` entry metadata), merges selected narrator entries into 1 Narrator draft, and purifies and merges the remaining general rules entries into 1 baseline Writing Rules draft, returning `{ok, mode: 'split', drafts, conflicts, selectedCount, warnings}`.
 - `mergeStPresetEntriesMarkdown` preserves single-file merge behavior, protected by the same purification and default shell-skipping rules.
 
 ## Roleplay Save Layout
@@ -128,8 +130,8 @@ In the `ygg play` CLI, each save lives in its own directory (with zero-padded 4-
 ├── floors/
 │   ├── 0000.json      # Opening baseline snapshot
 │   └── 0001.json      # Turn 1 snapshot (input, prose, commands, state, and warnings)
-├── 世界书/            # Isolated Worldbook copy for this save
-└── 规范/              # Optional copy of the guidelines directory captured at opening
+├── worldbook/         # Isolated Worldbook copy for this save (legacy: 世界书/)
+└── guidelines/        # Optional copy of the guidelines directory captured at opening (legacy: 规范/)
 ```
 
 The client stores roleplay saves under the app-data `saves/` directory for each project: in-app projects use `worlds/<world_id>/saves/`, and local folder projects use `local_play_sessions/<root_hash>/saves/` (see [Creative Guide — Storage Locations](../creative-guide.md#storage-locations)). Each save slot consists of `<saveId>.json` (containing `session`, `state`, turn snapshots, and chat records) and `<saveId>.chat.jsonl`, with `session.preferences` matching the table below.

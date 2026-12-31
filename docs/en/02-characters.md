@@ -4,9 +4,9 @@ Characters in a Worldbook are organized by **Character Group** (`角色组`), th
 
 ## Character Groups
 
-A Character Group is the subject referenced by Session Variables, event participants, and relationships: Session State tracks character state by Character Group, events list core participants by Character Group, and map fields keyed by Character Group use it as their key. A Character Group's directory is `角色/{groupID}/`, containing `角色组.yaml`, a `档案/` directory holding each stage profile, and an optional group-level `基本信息.txt`. `角色组.yaml` is tool data: the display names and aliases of the Character Group and its variants enter context, variant summaries are displayed to players, and the remaining fields are read only by tools. The Character Group ID comes from the directory name and is not repeated inside the file.
+A Character Group is the subject referenced by Session Variables, event participants, and relationships: Session State tracks character state by Character Group, events list core participants by Character Group, and map fields keyed by Character Group use it as their key. A Character Group's directory is `characters/{groupID}/`, containing `group.yaml`, a `profiles/` directory holding each stage profile, and an optional group-level `basic-info.txt`. `group.yaml` is tool data: the display names and aliases of the Character Group and its variants enter context, variant summaries are displayed to players, and the remaining fields are read only by tools. The Character Group ID comes from the directory name and is not repeated inside the file.
 
-Fields in `角色组.yaml` are, in order: `显示名` (display name), `别名` (aliases), `角色包` (character pack), `分类` (category), `默认启用` (default enabled), `默认版本` (default variant), `初始化方式` (initialization mode), `初始所在` (initial location), `版本` (variants), and `档案` (profile entries); optional fields without content omit the entire key. Display name is how the Character Group is addressed in context, defaulting to the Character Group ID when omitted. Aliases are alternate names used to detect when the character is mentioned; aliases must not duplicate within the same Character Group (including variant aliases). When two different Character Groups share an alias, the checker emits a hint rather than failing. Character pack and category each take one value from `设定/角色分类.yaml`, used solely to organize selectable characters at opening rather than as whole-pack toggles. Default enabled determines whether a Character Group participates in the session when not explicitly specified at opening. Enablement and selected variant are written into Opening Setup during Timeline Sealing; disabled Character Groups never appear, and events listing any disabled group among their core participants are excluded. Variants and profiles are covered below; initialization mode and initial location are covered under "Initialization." `玩家` is a reserved ID and may not be used by any Character Group.
+Fields in `group.yaml` are, in order: `显示名` (display name), `别名` (aliases), `角色包` (character pack), `分类` (category), `默认启用` (default enabled), `默认版本` (default variant), `初始化方式` (initialization mode), `初始所在` (initial location), `版本` (variants), and `档案` (profile entries); optional fields without content omit the entire key. Display name is how the Character Group is addressed in context, defaulting to the Character Group ID when omitted. Aliases are alternate names used to detect when the character is mentioned; aliases must not duplicate within the same Character Group (including variant aliases). When two different Character Groups share an alias, the checker emits a hint rather than failing. Character pack and category each take one value from `settings/character-types.yaml`, used solely to organize selectable characters at opening rather than as whole-pack toggles. Default enabled determines whether a Character Group participates in the session when not explicitly specified at opening. Enablement and selected variant are written into Opening Setup during Timeline Sealing; disabled Character Groups never appear, and events listing any disabled group among their core participants are excluded. Variants and profiles are covered below; initialization mode and initial location are covered under "Initialization." `玩家` is a reserved ID and may not be used by any Character Group.
 
 ## Variants
 
@@ -16,7 +16,7 @@ A Character Group may omit `版本`, which is treated as having a single variant
 
 ## Abilities
 
-Abilities represent a Character Group's current ability state in Session State, recorded by **Ability Dimension** (`能力维度`). Layer 1 defines dimension types, comparisons, and mutation operations. Layer 2 declares in `设定/能力.yaml` which dimensions this card has, which rank sequence or member set each uses, and the rules governing which skills a character can use.
+Abilities represent a Character Group's current ability state in Session State, recorded by **Ability Dimension** (`能力维度`). Layer 1 defines dimension types, comparisons, and mutation operations. Layer 2 declares in `settings/abilities.yaml` which dimensions this card has, which rank sequence or member set each uses, and the rules governing which skills a character can use.
 
 Ability dimensions come in three types. A **Rank Map** (`等级映射`) records ranks per key, where keys are the categories dividing the dimension; values are stored at `角色.{groupID}.{dimension}.{key}`, and ranks compare by their position in the dimension's rank sequence. A **Single Rank** (`单值等级`) records only one rank at `角色.{groupID}.{dimension}`. A **Set** (`集合`) records unordered, unique members at `角色.{groupID}.{dimension}`, where members may be qualifying entries from an entry library or free text, compared by membership. Dimensions are mutually independent and never derive from one another: maxing out a rank in one category does not raise other categories. Dimension names must not collide with Layer 1 skeleton character fields (`在场`, `所在`, `装备`, `能力移除记录`, `已初始化`) or Layer 2 declared character fields.
 
@@ -32,10 +32,10 @@ Gaining, promoting, losing, and restoring abilities are all written directly to 
 
 ## Profiles
 
-A stage **Profile** (`时期档案`) describes one variant's stable identity, appearance, and behavioral patterns during one era. Every profile has a `角色印象.txt` (Character Voice & Persona) under `角色/{groupID}/档案/{profileID}/`, plus basic info stored in one of the modes below. Profile ID comes from the directory name. Profile selection conditions and first-appearance initial values are registered together in `角色组.yaml`'s `档案` list, matching stage directories one-to-one.
+A stage **Profile** (`时期档案`) describes one variant's stable identity, appearance, and behavioral patterns during one era. Every profile has a `persona.txt` (Character Voice & Persona) under `characters/{groupID}/profiles/{profileID}/`, plus basic info stored in one of the modes below. Profile ID comes from the directory name. Profile selection conditions and first-appearance initial values are registered together in `group.yaml`'s `档案` list, matching stage directories one-to-one.
 
-- **Two-layer mode**: Shared baseline facts live in `角色/{groupID}/基本信息.txt`, and per-stage `角色/{groupID}/档案/{profileID}/基本信息.txt` holds only this stage's deltas. When a stage uses the baseline completely unchanged, omit that stage's entire `基本信息.txt`. Both group-level and stage files may specify only partial fields, provided each stage's merged state satisfies the full basic-info field constraints.
-- **Legacy single-layer mode**: When the group-level file is omitted, each stage still supplies a complete `基本信息.txt`, allowing existing Worldbooks to keep their original layout.
+- **Two-layer mode**: Shared baseline facts live in `characters/{groupID}/basic-info.txt`, and per-stage `characters/{groupID}/profiles/{profileID}/basic-info.txt` holds only this stage's deltas. When a stage uses the baseline completely unchanged, omit that stage's entire `basic-info.txt`. Both group-level and stage files may specify only partial fields, provided each stage's merged state satisfies the full basic-info field constraints.
+- **Legacy single-layer mode**: When the group-level file is omitted, each stage still supplies a complete `basic-info.txt`, allowing existing Worldbooks to keep their original layout.
 
 Group-level baseline and stage deltas merge in a deterministic order. Omitted fields inherit the baseline; scalars are overridden by the stage delta; maps with declared sub-fields merge recursively. Ordinary lists replace wholesale, and setting an optional list to `[]` clears it and removes the key from the merged result. Required `能力特征.特征` set to `[]` retains the empty list. `能力特征.技能补充` set to `[]` clears the list while retaining the key; when populated, entries with matching `技能ID` replace the baseline entry in place while preserving remaining baseline entries, and new entries append in delta order. Stage basic info overlays directly onto the group-level baseline.
 
@@ -63,11 +63,11 @@ Besides indicating when a profile applies, each profile entry writes the abiliti
 
 `初始装备` does **not** inherit implicitly. Every stage's required initial equipment must be explicitly listed on that stage's profile entry; omitting it means that stage has no initial equipment. Each item specifies equipment ID, status, and location.
 
-`初始所在` in `角色组.yaml` takes a location ID and is used when Session State has never recorded that Character Group's location. All these values are validated against declarations.
+`初始所在` in `group.yaml` takes a location ID and is used when Session State has never recorded that Character Group's location. All these values are validated against declarations.
 
 Initialization fills only what Session State has not yet recorded: rank dimensions fill only keys that have no value yet; set dimensions write only when Session State lacks that field entirely (an existing set, including an empty set, wins); equipment adds only when not yet held in Session State, and equipment declaring `唯一: true` is skipped without issuing if already held by another character; fields in `能力移除记录` are not restored. Initialization writes record `初次登场·{groupID}` with branch `初始化`, actual time equal to Current Time, and actual participants equal to that Character Group, and sets `已初始化` to true. An empty start that fills nothing is still marked initialized. Each Character Group initializes only once; Stage Transitions never re-initialize, and Timeline Sealing does not initialize Character Groups without saved opening customization.
 
-When initialization runs is determined by `初始化方式` in `角色组.yaml`, defaulting to `显式确认` (explicit confirmation). Both modes initialize only Character Groups that are enabled, not yet initialized, and have a valid active profile. A Character Group is **treated as present** (`视为在场`) when its `在场` is true in Session State. For a Character Group using `显式确认`, when treated as present and meeting the prerequisites above, context lists its pending initialization preview—the abilities and equipment computed by the rules above—to be written by the Narrative Model with the `确认初始化` command. For a Character Group using `出场自动` (automatic on appearance), when it becomes an actual participant of a write or is treated as present after a write, it initializes automatically within the same commit. When a profile conflict or resolution anomaly occurs, initialization is skipped and routing logs it in the audit record (the per-turn record kept for authors that does not enter context; see Chapter 5). Being enabled, mentioned, or becoming a candidate never triggers initialization.
+When initialization runs is determined by `初始化方式` in `group.yaml`, defaulting to `显式确认` (explicit confirmation). Both modes initialize only Character Groups that are enabled, not yet initialized, and have a valid active profile. A Character Group is **treated as present** (`视为在场`) when its `在场` is true in Session State. For a Character Group using `显式确认`, when treated as present and meeting the prerequisites above, context lists its pending initialization preview—the abilities and equipment computed by the rules above—to be written by the Narrative Model with the `确认初始化` command. For a Character Group using `出场自动` (automatic on appearance), when it becomes an actual participant of a write or is treated as present after a write, it initializes automatically within the same commit. When a profile conflict or resolution anomaly occurs, initialization is skipped and routing logs it in the audit record (the per-turn record kept for authors that does not enter context; see Chapter 5). Being enabled, mentioned, or becoming a candidate never triggers initialization.
 
 A Character Group counts as having **appeared** (`出场`) once treated as present, initialized, or recorded as an actual participant of a confirmed event. When marking a never-appeared Character Group present, `显式确认` requires confirming initialization first, whereas `出场自动` completes initialization within that commit. An already-appeared Character Group—for example, an actual participant of an event filled in during sealing—is not blocked from being marked present while uninitialized; its pending initialization preview stays in context until confirmed by the Narrative Model.
 
@@ -89,7 +89,7 @@ The following real Character Groups from the sample *Romance of the Three Kingdo
 
 ### Liu Bei
 
-`刘备`'s `角色组.yaml` is below; single-variant groups omit `版本` and `适用版本`:
+`刘备`'s `group.yaml` is below; single-variant groups omit `版本` and `适用版本`:
 
 ```yaml
 显示名: 刘备
@@ -129,14 +129,14 @@ With all other choices left at default, sealing at different timestamps produces
 
 ### Multi-Variant Shared and Mirror Profiles
 
-All Character Groups in *Romance of the Three Kingdoms* are single-variant. For works needing selectable protagonists or divergent routes at opening, declare `版本` in `角色组.yaml`. For example, a protagonist Character Group with `版本A` and `版本B` (or male and female variants) must declare both `默认版本` and every profile's `适用版本`:
+All Character Groups in *Romance of the Three Kingdoms* are single-variant. For works needing selectable protagonists or divergent routes at opening, declare `版本` in `group.yaml`. For example, a protagonist Character Group with `版本A` and `版本B` (or male and female variants) must declare both `默认版本` and every profile's `适用版本`:
 
 - **Shared profile**: If both variants share early experiences, set `适用版本: [版本A, 版本B]` on the default-era profile so both openings read the same early profile.
 - **Mirror profiles**: Once storylines diverge, give separate profiles `适用版本: [版本A]` and `适用版本: [版本B]`, branching via events referenced in their respective activation conditions or `角色版本` conditions with no conflict.
 
 ### Liu Bei: Oath Stage
 
-This stage uses the group-level baseline in `角色/刘备/基本信息.txt` and omits `基本信息.txt` from the stage directory. The group-level file reads:
+This stage uses the group-level baseline in `characters/刘备/basic-info.txt` and omits `basic-info.txt` from the stage directory. The group-level file reads:
 
 ```yaml
 姓名: 刘备
@@ -156,7 +156,7 @@ This stage uses the group-level baseline in `角色/刘备/基本信息.txt` and
   技能补充: []
 ```
 
-The file omits profile ID, which comes from the directory name. The same era's `角色印象.txt` records core identity (`结义长兄，义军之首`), three behavioral principles, four value priorities, speech patterns (`自称与称呼: 自称「备」，人常以字「玄德」称之。`), three general reactions, and two behavioral prohibitions. If a card declares a skill library, a set dimension (such as `功法`), and `技能可用` rules, profiles may also record individual presentation and personal restrictions for a specific skill under `能力特征.技能补充`; each entry enters context alongside the profile only when that skill is currently available in Session State.
+The file omits profile ID, which comes from the directory name. The same era's `persona.txt` records core identity (`结义长兄，义军之首`), three behavioral principles, four value priorities, speech patterns (`自称与称呼: 自称「备」，人常以字「玄德」称之。`), three general reactions, and two behavioral prohibitions. If a card declares a skill library, a set dimension (such as `功法`), and `技能可用` rules, profiles may also record individual presentation and personal restrictions for a specific skill under `能力特征.技能补充`; each entry enters context alongside the profile only when that skill is currently available in Session State.
 
 ### Initialization
 

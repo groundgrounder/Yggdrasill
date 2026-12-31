@@ -14,7 +14,7 @@ The desktop client defaults to the Gallery White theme. The screenshot shows sid
 
 The client adapts its layout to each operating system so the same project stays readable across screen sizes.
 
-- **Desktop**: Five persistent left-rail panels cover **Writing**, **Roleplay**, **World**, **Files**, and **Tools**. The **Files** panel displays `作者资料/` (author notes) and read-only `来源资料/` (source material), with actions to import source material and open the containing folder. The center workspace splits horizontally or vertically into tabbed panes so chapters, roleplay sessions, visual views, and Worldbook files can sit side by side. A collapsible AI assistant occupies the right side. Appearance defaults to the Gallery White theme, with Warm Paper available as a light/dark-orthogonal alternative.
+- **Desktop**: Five persistent left-rail panels cover **Writing**, **Roleplay**, **World**, **Files**, and **Tools**. The **Files** panel displays `author/` (author notes) and read-only `reference/` (source material), with actions to import source material and open the containing folder. The center workspace splits horizontally or vertically into tabbed panes so chapters, roleplay sessions, visual views, and Worldbook files can sit side by side. A collapsible AI assistant occupies the right side. Appearance defaults to the Gallery White theme, with Warm Paper available as a light/dark-orthogonal alternative.
 - **Mobile**: Launches into the **My Works** bookshelf. Opening a project switches between writing and roleplay views, while the AI assistant opens full screen for continuing chapters or advancing turns on phones and tablets.
 
 ## Long-Form Writing

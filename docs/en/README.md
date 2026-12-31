@@ -51,8 +51,8 @@ For looking up fields, checker rules, terminology, and CLI arguments.
 | [Event Reference](reference/events.md) | Events, branches, conditions, mutations, Character Perspectives, event arcs, opening options, and opening plans |
 | [Protocol Reference](reference/protocol.md) | Session skeleton, effective event states, commands, timeline sealing, exclusion checks, and sampling |
 | [Routing Reference](reference/routing.md) | Context layout, output fields, audits, runtime parameters, and wrapper tags |
-| [Writing Directory Reference](reference/novel.md) | `小说/` layout, natural sorting, YAML frontmatter, comment stripping, and `ygg novel` subcommand contract |
-| [Guidelines & Roleplay Reference](reference/guidelines-and-play.md) | `规范/` preset pool, three-level inheritance, SillyTavern preset sanitization, save layout, and action-choice stripping |
+| [Writing Directory Reference](reference/novel.md) | `novel/` layout, natural sorting, YAML frontmatter, comment stripping, and `ygg novel` subcommand contract |
+| [Guidelines & Roleplay Reference](reference/guidelines-and-play.md) | `guidelines/` preset pool, three-level inheritance, SillyTavern preset sanitization, save layout, and action-choice stripping |
 | [Check Rules](reference/checker-rules.md) | Checker rule names, CLI error codes, protocol codes, and adapter error codes |
 | [CLI Reference](reference/cli.md) | `ygg` subcommands ([`ygg play`](reference/cli.md#play), [`ygg novel`](reference/cli.md#novel), [`ygg norms`](reference/cli.md#norms), [`ygg map`](reference/cli.md#map), [`ygg mcp`](reference/cli.md#mcp)), pack/unpack, and scoped edit checklists |
 | [Glossary](glossary.md) | Shared terminology and unified wording across specifications, docs, and UI |

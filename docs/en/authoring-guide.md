@@ -33,7 +33,7 @@ If you work strictly in a terminal or external Agent, initialize a project outsi
 ygg init ../my-world-project --era-prefix 中平 --year-digits 3 --months 12 --days-per-month 30
 ```
 
-`init` creates the standard directory layout and four starter declarations (`纪年.yaml`, `事件分类.yaml`, `本局变量.yaml`, and a minimal `条目库.yaml`), which immediately pass `ygg check --static-only`. Consider initializing a Git repository in the project directory so every layer's changes are easy to inspect and revert.
+`init` creates the standard directory layout and four starter declarations (`calendar.yaml`, `event-types.yaml`, `session-vars.yaml`, and a minimal `libraries.yaml`), which immediately pass `ygg check --static-only`. Consider initializing a Git repository in the project directory so every layer's changes are easy to inspect and revert.
 
 ## Choosing a Starting Point
 
@@ -41,13 +41,13 @@ Before starting, pick the entry path matching your source material. All three pa
 
 ### Adapting a Source Work
 
-Once your proofread volume or chapter plain-text files (`.txt` or `.md`) are ready, place them into the project's `来源资料/` directory (and keep the originals frozen) using any of these methods:
+Once your proofread volume or chapter plain-text files (`.txt` or `.md`) are ready, place them into the project's `reference/` directory (and keep the originals frozen) using any of these methods:
 
 1. In the desktop client's **Files** panel toolbar, click **Import Source Material** to copy local chapter files directly into the project; view them under the **Source Material** group in the **Files** panel.
-2. Click **Open Containing Folder** from the top project menu, the welcome-screen project `⋯` menu, or the **Files** panel toolbar, then copy your files into the `来源资料/` subdirectory.
-3. If the desktop AI assistant is connected via **Local CLI**, you can give it the local folder path of your source files and ask it to copy them into `来源资料/` (the built-in **API Endpoint** assistant is confined to the project sandbox and cannot read paths outside the project directory; use method 1 or 2 instead).
+2. Click **Open Containing Folder** from the top project menu, the welcome-screen project `⋯` menu, or the **Files** panel toolbar, then copy your files into the `reference/` subdirectory.
+3. If the desktop AI assistant is connected via **Local CLI**, you can give it the local folder path of your source files and ask it to copy them into `reference/` (the built-in **API Endpoint** assistant is confined to the project sandbox and cannot read paths outside the project directory; use method 1 or 2 instead).
 
-Then invoke `ygg-read` ([`ygg-read`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-read/SKILL.md)) in the AI assistant (both **API Endpoint** and **Local CLI** have read-only access to `来源资料/`) or an external Agent to extract volume coordinates, a live glossary, and the five global ledgers.
+Then invoke `ygg-read` ([`ygg-read`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-read/SKILL.md)) in the AI assistant (both **API Endpoint** and **Local CLI** have read-only access to `reference/`) or an external Agent to extract volume coordinates, a live glossary, and the five global ledgers.
 
 ### Original World
 
@@ -55,7 +55,7 @@ No source text is required. Invoke `ygg-guide` ([`ygg-guide`](https://github.com
 
 ### Migrating an Existing Card (Optional SillyTavern Extension)
 
-If you already have a SillyTavern Character Card (V1, V2, or V3 PNG/JSON) or standalone Lorebook JSON, invoke `ygg-migrate` ([`ygg-migrate`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-migrate/SKILL.md)). It ships the zero-dependency unpacking script `unpack-card.mjs`, which breaks down the source card, identifies EJS, MVU, and regex features, and outputs a mapping reconciliation table plus the five global ledgers without modifying `世界书/`.
+If you already have a SillyTavern Character Card (V1, V2, or V3 PNG/JSON) or standalone Lorebook JSON, invoke `ygg-migrate` ([`ygg-migrate`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-migrate/SKILL.md)). It ships the zero-dependency unpacking script `unpack-card.mjs`, which breaks down the source card, identifies EJS, MVU, and regex features, and outputs a mapping reconciliation table plus the five global ledgers without modifying `worldbook/`.
 
 ## Collaboration Mode
 
@@ -79,13 +79,13 @@ A Worldbook is built sequentially from Layer 0 to Layer 5 on the principle of **
 ### Layer 0: Global Ledgers
 
 - **Skill**: `ygg-read` (adaptation or original) or `ygg-migrate` (card migration).
-- **Output**: Five global ledgers under `作者资料/通读/` (world systems, full character roster and stage plan, full chronology, branch and opening proposals, and open decisions). Nothing is written to `世界书/` in this layer.
+- **Output**: Five global ledgers under `author/reading/` (world systems, full character roster and stage plan, full chronology, branch and opening proposals, and open decisions). Nothing is written to `worldbook/` in this layer.
 - **Author gate**: Verify no characters are missing or duplicated, stage split points make sense, and system dimensions cover the entire story; resolve every open ambiguity.
 
 ### Layer 1: Foundation
 
 - **Skill**: `ygg-foundation` ([`ygg-foundation`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-foundation/SKILL.md)).
-- **Output**: Declarations under `世界书/设定/`, plus `世界概况/` (World Overview) and `扮演准则/` (Roleplay Guidelines). Declare kinds and value domains exactly once under `设定/`; do not repeat them in prose.
+- **Output**: Declarations under `worldbook/settings/`, plus `overview/` (World Overview) and `roleplay-rules/` (Roleplay Guidelines). Declare kinds and value domains exactly once under `settings/`; do not repeat them in prose.
 - **Author gate**: Confirm calendar, rank sequences, ability dimensions, plot flag defaults, and style guidelines; confirm `ygg check <worldbook-dir> --static-only` reports zero errors.
 
 ### Layer 2: Shared Entries
@@ -97,7 +97,7 @@ A Worldbook is built sequentially from Layer 0 to Layer 5 on the principle of **
 ### Layer 3: Story Skeleton
 
 - **Skill**: `ygg-skeleton` ([`ygg-skeleton`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-skeleton/SKILL.md)).
-- **Output**: Complete `角色组.yaml` roster, minimal valid profile shells, full Event Tree, event arcs, `if` branches, `开局选项.yaml`, opening plans, and event-level provenance records. Keep prose brief placeholder text here to validate structure first.
+- **Output**: Complete `group.yaml` roster, minimal valid profile shells, full Event Tree, event arcs, `if` branches, `opening-options.yaml`, opening plans, and event-level provenance records. Keep prose brief placeholder text here to validate structure first.
 - **Exit checks**:
 
 ```sh
@@ -113,7 +113,7 @@ For older Yggdrasill projects, first run `ygg migrate <worldbook-dir> --dry-run`
 Before filling in Layer 4 prose, inspect the full Event Tree using `ygg tree` and `ygg if` (or the client's **Event Tree** and **What-If Simulation** views):
 
 ```sh
-ygg tree <worldbook-dir> --out <project-dir>/作者资料/生成/事件树.md
+ygg tree <worldbook-dir> --out <project-dir>/author/generated/event-tree.md
 ygg if <worldbook-dir> --plan <planID>
 ```
 
@@ -126,13 +126,13 @@ Check three things before proceeding to prose:
 ### Layer 4: Character Profiles
 
 - **Skill**: `ygg-profile` ([`ygg-profile`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-profile/SKILL.md)).
-- **Output**: For multi-stage characters, write facts shared across all stages into `角色/{groupID}/基本信息.txt`, and record only stage deltas in per-stage `基本信息.txt` (omit the file entirely when there is no delta). Keep `角色印象.txt` (Character Voice & Persona) for every stage, and check the merged basic info against the 500-character advisory budget.
+- **Output**: For multi-stage characters, write facts shared across all stages into `characters/{groupID}/basic-info.txt`, and record only stage deltas in per-stage `basic-info.txt` (omit the file entirely when there is no delta). Keep `persona.txt` (Character Voice & Persona) for every stage, and check the merged basic info against the 500-character advisory budget.
 - **Author gate**: Spot-check two red lines: no era bleeding (earlier profiles must not mention later people or events) and no state leaking (do not hardcode current office, relationships, gear, injuries, or location into persona prose). See [Writing Rules](writing-style-rules.md#profiles) and [`writing-redlines.md`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/shared/writing-redlines.md).
 
 ### Layer 4: Event Prose
 
 - **Skill**: `ygg-scenes` ([`ygg-scenes`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-scenes/SKILL.md)).
-- **Output**: Check the source text using Layer 0 coordinates and fill in `事件.txt` plus each participant's `角色/{groupID}.txt` (Character Perspective). Copy verbatim original lines into the speaker's own `候选台词` (candidate lines) and record provenance under `作者资料/出处/`.
+- **Output**: Check the source text using Layer 0 coordinates and fill in `event.txt` plus each participant's `characters/{groupID}.txt` (Character Perspective). Copy verbatim original lines into the speaker's own `候选台词` (candidate lines) and record provenance under `author/sources/`.
 - **Author gate**: Verify original lines are not misattributed (lines spoken *to* a character must not enter their candidate lines) and confirm edited Narrative Conditions keep the same scope. Under `按分支` (per-branch overrides), `角色概要` and `角色定位` override outer values during confirmed experiences and pending events, while `角色知情` and `主观记忆` append to outer lists; all four are excluded during the candidate stage. Run two read-only checks for coverage and formatting:
 
 ```sh
@@ -166,19 +166,19 @@ If you only write and roleplay in the client or CLI, you can stop at the previou
 #### Theme Customization
 
 - **Skill**: `ygg-theme` ([`ygg-theme`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-theme/SKILL.md)).
-- **Output**: Add `<project-dir>/外观/` (single-theme `主题.yaml` with optional `样式.css`, or multi-theme subdirectories) to customize panels, per-turn status bars, and prose typography using declarative style variables and scoped CSS (see `examples/三国演义/外观/`).
-- **Safety check**: Run `scripts/theme-tool.mjs validate` inside `ygg-theme` to verify red lines (no JS, no external URLs, no bare global selectors), and run `preview` to generate an offline single-file HTML preview for checking light/dark themes and narrow screens. `外观/` sits outside `世界书/`, so adding or editing themes never changes existing saves' Worldbook hash.
+- **Output**: Add `<project-dir>/appearance/` (single-theme `theme.yaml` with optional `theme.css`, or multi-theme subdirectories) to customize panels, per-turn status bars, and prose typography using declarative style variables and scoped CSS (see `examples/三国演义/外观/`).
+- **Safety check**: Run `scripts/theme-tool.mjs validate` inside `ygg-theme` to verify red lines (no JS, no external URLs, no bare global selectors), and run `preview` to generate an offline single-file HTML preview for checking light/dark themes and narrow screens. `appearance/` sits outside `worldbook/`, so adding or editing themes never changes existing saves' Worldbook hash.
 
 #### Layer 5: Character Card Packing
 
 - **Skill**: `ygg-pack` ([`ygg-pack`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-pack/SKILL.md)).
-- **Output**: Finalize `卡面.yaml` in the project root with a version-stable `卡ID` (card ID), `卡版本` (card version), `名称` (name), `描述` (description), prose-only `开场白` (First Message), default `开局` (opening setup), and `开场命令` (opening commands). Then pack:
+- **Output**: Finalize `card.yaml` in the project root with a version-stable `卡ID` (card ID), `卡版本` (card version), `名称` (name), `描述` (description), prose-only `开场白` (First Message), default `开局` (opening setup), and `开场命令` (opening commands). Then pack:
 
 ```sh
 ygg pack <project-dir>
 ```
 
-Output lands in `adapter/dist/<name>.json`. Confirm four items in the pack log: all opening commands executed cleanly, `卡ID` and `卡版本` in the manifest are correct, no `/作者资料/` paths leaked into the bundle, and theme validation and embedding succeeded.
+Output lands in `adapter/dist/<name>.json`. Confirm four items in the pack log: all opening commands executed cleanly, `卡ID` and `卡版本` in the manifest are correct, no `/author/` paths leaked into the bundle, and theme validation and embedding succeeded.
 
 ## Large Card Audit (Optional)
 
@@ -202,13 +202,13 @@ For single-turn manual patching, interrupted empty-tail protection, and delete-b
 
 When making targeted edits to an existing Worldbook, invoke **`ygg-edit`** ([`ygg-edit`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-edit/SKILL.md)). Edits are classified into three tiers by the **fields** touched (mixed edits use the highest tier):
 
-- **Schema tier**: Editing declarations under `设定/`. First apply the edit to a temporary copy and run `ygg check --static-only --json` to gather the impact list, confirm a migration plan, and only then edit real files.
+- **Schema tier**: Editing declarations under `settings/`. First apply the edit to a temporary copy and run `ygg check --static-only --json` to gather the impact list, confirm a migration plan, and only then edit real files.
 - **Structural tier**: Editing event windows, prerequisites, branches, mutations, event arcs, openings, character groups, profile activation conditions, or entry IDs. Run `ygg trace` first to find every reference, update them all, then run full `check`, `if`, `preview`, and `format --check`.
 - **Text tier**: Editing profile prose, event summaries, Narrative Conditions, Character Perspectives, entry bodies, World Overview, or Roleplay Guidelines. Confirm the applicability scope of Narrative Conditions is unchanged before editing, then run `check` and `format --check`.
 
-See the [Scoped Edit Checklist](reference/cli.md#scoped-edit-checklist) for full steps. To denoise, disambiguate, evaluate compatibility, and commit an external SillyTavern chat log (`.jsonl`) back into `世界书/`, invoke **`ygg-canonize`** ([`ygg-canonize`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-canonize/SKILL.md)).
+See the [Scoped Edit Checklist](reference/cli.md#scoped-edit-checklist) for full steps. To denoise, disambiguate, evaluate compatibility, and commit an external SillyTavern chat log (`.jsonl`) back into `worldbook/`, invoke **`ygg-canonize`** ([`ygg-canonize`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-canonize/SKILL.md)).
 
-If you only have a packed Yggdrasill card (JSON or a PNG exported from SillyTavern) without the source project directory, run `ygg unpack <card-file> -o <output-dir>` to statically recover an editable, repackable local project directory (containing `世界书/`, `卡面.yaml`, and optional `yggdrasill.yaml`, `外观/`, and `封面.png`).
+If you only have a packed Yggdrasill card (JSON or a PNG exported from SillyTavern) without the source project directory, run `ygg unpack <card-file> -o <output-dir>` to statically recover an editable, repackable local project directory (containing `worldbook/`, `card.yaml`, and optional `yggdrasill.yaml`, `appearance/`, and `封面.png`).
 
 ## Version Upgrades
 
