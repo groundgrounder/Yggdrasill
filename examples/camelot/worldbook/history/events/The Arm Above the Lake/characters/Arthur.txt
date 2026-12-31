@@ -1,0 +1,16 @@
+event_id: The Arm Above the Lake
+character_group_id: Arthur
+character_summary: Arthur sees a marvel and asks for it.
+character_role:
+  - Seeker
+trigger_dialogue:
+  - situation: He sees the arm and the sword
+    lines:
+      - Damosel, what sword is that, that yonder the arm holdeth above the water? I would it were mine, for I have no sword.
+    purpose: Ask for the sword.
+    emotion: Wondering.
+  - situation: The Lady names her price
+    lines:
+      - By my faith, I will give you what gift ye will ask.
+    purpose: Promise.
+    emotion: Earnest.

@@ -1,0 +1,34 @@
+event_id: Arthur Chooses Guinevere
+summary: Pressed by his barons to marry, Arthur tells Merlin he loves Guinevere of Cameliard; Merlin warns that she is not the wisest choice but agrees to bring her.
+main_type: Personal
+tags:
+  - Courtship
+  - Counsel
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD501-03-01
+  latest: AD501-03-31
+location:
+  - Camelot
+confirmation_policy: conditional
+core_participants:
+  - Arthur
+  - Merlin
+prerequisites:
+  event_confirmed:
+    event_id: Arthur Sees Guinevere
+secret_info:
+  - Merlin has foreseen that a great knight not yet at court will love the Queen.
+default_branch: Merlin Bows to the King's Heart
+branches:
+  - branch_id: Merlin Bows to the King's Heart
+    branch_conditions: Arthur will have no other.
+    branch_outcomes: Merlin rides to Cameliard to ask for her hand.
+    changes:
+      - path: character.Arthur.知识
+        op: add
+        value: He has chosen Guinevere of Cameliard to be his queen.
+  - branch_id: Arthur Heeds Merlin's Warning
+    branch_conditions: Arthur trusts the prophet over his heart.
+    branch_outcomes: He puts off the marriage, and no suit goes to Cameliard.

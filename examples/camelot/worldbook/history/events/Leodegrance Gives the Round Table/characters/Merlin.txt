@@ -1,0 +1,11 @@
+event_id: Leodegrance Gives the Round Table
+character_group_id: Merlin
+character_summary: Merlin brings home both a queen and a table.
+character_role:
+  - Envoy
+trigger_dialogue:
+  - situation: Before King Leodegrance
+    lines:
+      - My lord King Arthur asks for your daughter Guinevere, to make her his queen.
+    purpose: Make the suit.
+    emotion: Formal.

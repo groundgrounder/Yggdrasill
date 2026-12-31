@@ -1,0 +1,11 @@
+event_id: Merlin Casts Pellinore Asleep
+character_group_id: Merlin
+character_summary: Merlin saves the King and the knight both.
+character_role:
+  - Enchanter
+trigger_dialogue:
+  - situation: Arthur fears Pellinore is dead
+    lines:
+      - He is not dead. He sleeps, and will wake within three hours. He will do you good service yet.
+    purpose: Calm the King.
+    emotion: Dry.

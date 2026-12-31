@@ -1,0 +1,11 @@
+event_id: The Archbishop Blesses the Seats
+character_group_id: Merlin
+character_summary: Merlin chooses the first knights of the Table.
+character_role:
+  - Founder
+trigger_dialogue:
+  - situation: The knights take their seats
+    lines:
+      - Rise now and do homage to King Arthur. Your names will be found upon your seats.
+    purpose: Begin the fellowship.
+    emotion: Formal.

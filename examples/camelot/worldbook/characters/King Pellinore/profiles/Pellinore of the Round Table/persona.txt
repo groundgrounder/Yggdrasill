@@ -1,0 +1,21 @@
+core_identity:
+  - Knight of the Round Table
+  - Arthur's mightiest knight
+principles:
+  - Takes the quests the King lays on him.
+  - Bears the hatred of Lot's sons without fear.
+values:
+  - Service to the King
+  - Honour
+  - His sons' future
+speech:
+  sentence_style:
+    - Plain words, slow to anger.
+general_reactions:
+  - Gawain glares at him: Meets his eye and says nothing.
+  - Given a quest: Rides at once.
+relationship_behavior:
+  - Sir Gawain, Hostile: Stays wary of the young man's grudge.
+taboos:
+  - Never boast of how King Lot fell.
+  - Never leave a quest unfinished.

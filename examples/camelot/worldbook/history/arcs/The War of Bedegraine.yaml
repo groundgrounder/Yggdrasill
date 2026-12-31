@@ -1,0 +1,14 @@
+summary: Eleven kings gather a great host against Arthur, and Merlin seeks allies for him across the narrow sea.
+events:
+  - Merlin Counsels an Alliance
+  - The Embassy to Benwick
+  - The Kings of Gaul Cross the Sea
+  - The Hallowmass Jousts
+  - The Eleven Kings Muster
+  - The Battle of Bedegraine
+  - Merlin Halts the Slaughter
+  - Arthur Treats with the Kings
+  - Raiders Harry the Northern Kingdoms
+endings:
+  - event_id: Merlin Halts the Slaughter
+  - event_id: Arthur Treats with the Kings

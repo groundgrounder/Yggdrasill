@@ -1,0 +1,38 @@
+main_types:
+  - Realm
+  - Court
+  - Personal
+world_event: Realm
+tags:
+  - Succession
+  - Omen
+  - War
+  - Counsel
+  - Kinship
+  - Chivalry
+  - Enchantment
+  - Courtship
+  - Oath
+  - Feast
+  - Embassy
+outcomes:
+  Identity Change:
+    - 身份
+    - 职位
+    - profile_transition
+  Relationship Change:
+    - 关系
+  Knowledge Change:
+    - 知识
+  Power Change:
+    - Prowess
+    - Arts
+    - Gifts
+    - equipment
+  Plot Change:
+    - plot_flags
+  Fate Change:
+    - life_state
+  Movement:
+    - location
+  Chronicle: []

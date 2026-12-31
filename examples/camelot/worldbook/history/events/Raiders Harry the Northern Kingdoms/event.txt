@@ -1,0 +1,29 @@
+event_id: Raiders Harry the Northern Kingdoms
+summary: While the beaten kings lick their wounds, raiders from over the sea burn their towns, and the rebellion falls apart as each king rides home.
+main_type: Realm
+tags:
+  - War
+outcomes:
+  - Chronicle
+scope: The northern and western kingdoms of the rebel kings.
+trigger_time:
+  earliest: AD499-12-01
+  latest: AD500-02-28
+location:
+  - Gore
+  - Orkney
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: The Eleven Kings Muster
+    - plot_flag:
+        flag: The Kings' Rebellion
+        op: eq
+        value: Broken
+default_branch: The Kings Ride Home
+branches:
+  - branch_id: The Kings Ride Home
+    branch_conditions: The kings cannot fight Arthur and defend their own lands at once.
+    branch_outcomes: Logres has peace on its northern border for a time.

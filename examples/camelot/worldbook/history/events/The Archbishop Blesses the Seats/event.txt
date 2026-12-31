@@ -1,0 +1,33 @@
+event_id: The Archbishop Blesses the Seats
+summary: Merlin finds eight and twenty knights worthy of the Table, and the Archbishop blesses their seats; afterward each seat bears its knight's name in letters of gold.
+main_type: Court
+tags:
+  - Oath
+  - Omen
+outcomes:
+  - Knowledge Change
+  - Plot Change
+trigger_time:
+  earliest: AD501-05-19
+  latest: AD501-05-20
+location:
+  - Hall of the Round Table
+confirmation_policy: auto
+core_participants:
+  - The Archbishop of Canterbury
+  - Merlin
+prerequisites:
+  event_confirmed:
+    event_id: Guinevere Comes to Camelot
+default_branch: Names Appear in Gold
+branches:
+  - branch_id: Names Appear in Gold
+    branch_conditions: The knights rise from their seats to pay homage.
+    branch_outcomes: Every chosen seat shows a name, and two stand empty.
+    changes:
+      - path: world.plot_flags.The Round Table
+        op: set
+        value: Seats Hallowed
+      - path: character.Merlin.知识
+        op: add
+        value: The seats are hallowed, and the names have appeared.

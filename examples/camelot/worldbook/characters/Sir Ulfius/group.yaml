@@ -1,0 +1,17 @@
+pack: The Sword in the Stone
+category: Knights of the Court
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: London
+profiles:
+  - profile_id: Ulfius, Uther's Old Knight
+    default: true
+    initial_abilities:
+      Prowess: Able
+      Arts:
+        Horsemanship: Adept
+  - profile_id: Ulfius the Chamberlain
+    parent_profile: Ulfius, Uther's Old Knight
+    condition:
+      event_confirmed:
+        event_id: The King's First Appointments

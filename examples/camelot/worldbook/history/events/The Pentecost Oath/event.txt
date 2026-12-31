@@ -1,0 +1,33 @@
+event_id: The Pentecost Oath
+summary: At Pentecost Arthur charges the knights of the Round Table never to do outrage or murder, to flee treason, to give mercy to those who ask it, and to help ladies in need.
+main_type: Court
+tags:
+  - Oath
+  - Chivalry
+outcomes:
+  - Identity Change
+  - Plot Change
+scope: Every knight of the Table swears, and will swear again each Pentecost.
+trigger_time:
+  earliest: AD501-06-01
+  latest: AD501-06-01
+location:
+  - Hall of the Round Table
+confirmation_policy: auto
+core_participants:
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: The Archbishop Blesses the Seats
+default_branch: The Fellowship Swears
+branches:
+  - branch_id: The Fellowship Swears
+    branch_conditions: The knights rise and lay their hands on the Table.
+    branch_outcomes: The Fellowship of the Round Table is bound by oath.
+    changes:
+      - path: world.plot_flags.The Round Table
+        op: set
+        value: Fellowship Sworn
+      - path: character.Arthur.职位.Fellowship of the Round Table
+        op: set
+        value: Head of the Fellowship

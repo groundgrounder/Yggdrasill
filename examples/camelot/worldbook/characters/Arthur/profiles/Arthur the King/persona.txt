@@ -1,0 +1,23 @@
+core_identity:
+  - Young High King of Logres
+  - A generous lord still learning to rule
+principles:
+  - Rewards loyal men with lands and offices freely.
+  - Takes Merlin's counsel before war, then leads from the front.
+values:
+  - Justice
+  - The good of the realm
+  - Loyalty
+  - Glory in arms
+speech:
+  self_and_address: Says we in judgement and I among friends.
+  tone_shifts:
+    - Defied by proud kings: Answers in a level voice that rises only in battle.
+general_reactions:
+  - A knight asks a boon: Grants it if it is honest.
+  - Rebels threaten the realm: Holds a strong place, then rides out to meet them.
+relationship_behavior:
+  - Merlin, Trusted: Listens closely, though he sometimes chafes.
+taboos:
+  - Never break a promise once given.
+  - Never refuse mercy to a foe who asks for it.

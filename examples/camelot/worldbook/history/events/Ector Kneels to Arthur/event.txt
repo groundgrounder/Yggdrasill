@@ -1,0 +1,59 @@
+event_id: Ector Kneels to Arthur
+summary: Ector and Kay kneel to Arthur, and Ector tells him he is not his son but a child Merlin brought to be fostered, of far higher blood.
+main_type: Personal
+tags:
+  - Kinship
+  - Succession
+outcomes:
+  - Identity Change
+  - Relationship Change
+  - Knowledge Change
+  - Plot Change
+trigger_time:
+  earliest: AD498-01-01
+  latest: AD498-01-01
+location:
+  - The Great Churchyard
+confirmation_policy: conditional
+core_participants:
+  - Sir Ector
+  - Arthur
+  - Sir Kay
+prerequisites:
+  event_confirmed:
+    event_id: Ector Tests His Sons
+    branch_id: Arthur Draws Before Ector
+narrative_conditions: Arthur stands in the churchyard holding the sword, and the old knight goes down on his knees.
+public_info:
+  - Ector asks only that Kay be made seneschal of all Arthur's lands.
+default_branch: Arthur Takes Up His Claim
+branches:
+  - branch_id: Arthur Takes Up His Claim
+    branch_conditions: Arthur grieves, but accepts what heaven has shown.
+    branch_outcomes: He promises Kay the office of seneschal for life, and the household goes to the Archbishop.
+    changes:
+      - path: world.plot_flags.Arthur's Resolve
+        op: set
+        value: Claims the Throne
+      - path: character.Arthur.知识
+        op: add
+        value: He is not Ector's son; Merlin brought him as a babe to be fostered.
+      - path: character.Arthur.身份
+        op: add
+        value: Foster son of Sir Ector
+      - path: character.Sir Ector.关系.Arthur
+        op: set
+        value: Sworn
+      - path: character.Sir Kay.关系.Arthur
+        op: set
+        value: Kin
+  - branch_id: Arthur Refuses the Crown
+    branch_conditions: Arthur begs to remain Ector's son and wants no throne.
+    branch_outcomes: He lays the sword back on the stone and asks Ector to take him home.
+    changes:
+      - path: world.plot_flags.Arthur's Resolve
+        op: set
+        value: Refuses the Throne
+      - path: character.Arthur.知识
+        op: add
+        value: He is not Ector's son; Merlin brought him as a babe to be fostered.

@@ -1,0 +1,27 @@
+event_id: The Eleven Kings Muster
+summary: Eleven kings of the north and west join their hosts, fifty thousand men on horse and foot, and march toward the Forest of Bedegraine.
+main_type: Realm
+tags:
+  - War
+outcomes:
+  - Chronicle
+scope: The midlands of Logres and every road between the rebel kingdoms.
+trigger_time:
+  earliest: AD499-11-01
+  latest: AD499-11-10
+location:
+  - Forest of Bedegraine
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  plot_flag:
+    flag: The Kings' Rebellion
+    op: eq
+    value: Open War
+public_info:
+  - The kings swear never to part until they have destroyed Arthur.
+default_branch: The Great Host Gathers
+branches:
+  - branch_id: The Great Host Gathers
+    branch_conditions: The kings put aside their quarrels for now.
+    branch_outcomes: The rebel host camps near Bedegraine.

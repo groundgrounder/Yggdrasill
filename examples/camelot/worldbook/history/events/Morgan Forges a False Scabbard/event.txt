@@ -1,0 +1,29 @@
+event_id: Morgan Forges a False Scabbard
+summary: In secret at Gore, Morgan has a scabbard made by enchantment so like the true one that no one could tell them apart.
+main_type: Personal
+tags:
+  - Enchantment
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD501-09-01
+  latest: AD501-12-31
+location:
+  - Gore
+confirmation_policy: conditional
+core_participants:
+  - Morgan le Fay
+prerequisites:
+  event_confirmed:
+    event_id: The Scabbard Given to Morgan
+secret_info:
+  - Morgan means to keep the true scabbard for her own purposes.
+default_branch: The Counterfeit Is Made
+branches:
+  - branch_id: The Counterfeit Is Made
+    branch_conditions: Morgan works her craft alone at night.
+    branch_outcomes: The false scabbard lies ready, and the true one is hidden.
+    changes:
+      - path: character.Morgan le Fay.知识
+        op: add
+        value: She holds the true scabbard and a perfect counterfeit of it.

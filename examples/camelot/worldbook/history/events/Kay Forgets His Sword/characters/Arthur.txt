@@ -1,0 +1,12 @@
+event_id: Kay Forgets His Sword
+character_group_id: Arthur
+character_summary: Arthur obeys his foster brother without a word of complaint.
+character_role:
+  - Squire
+  - Messenger
+trigger_dialogue:
+  - situation: Kay orders him back
+    lines:
+      - I will be there and back before the heralds cry the first course.
+    purpose: Reassure Kay.
+    emotion: Cheerful and willing.

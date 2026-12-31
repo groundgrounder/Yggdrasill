@@ -1,0 +1,6 @@
+id: Canterbury
+类型: City
+概况: The seat of the Archbishop, a city of pilgrims and bells on the road to the narrow sea.
+coords:
+  - 50 mile
+  - -16 mile

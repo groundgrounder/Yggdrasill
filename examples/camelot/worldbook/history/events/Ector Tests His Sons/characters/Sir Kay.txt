@@ -1,0 +1,11 @@
+event_id: Ector Tests His Sons
+character_group_id: Sir Kay
+character_summary: Under oath Kay gives up his claim and tells the truth.
+character_role:
+  - Confessor
+trigger_dialogue:
+  - situation: Sworn on the book
+    lines:
+      - My brother Arthur brought it to me.
+    purpose: Confess.
+    emotion: Shamefaced.

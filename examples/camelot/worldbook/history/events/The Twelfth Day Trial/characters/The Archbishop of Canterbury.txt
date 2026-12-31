@@ -1,0 +1,11 @@
+event_id: The Twelfth Day Trial
+character_group_id: The Archbishop of Canterbury
+character_summary: The Archbishop sees the sign fulfilled and the lords rebelling against it.
+character_role:
+  - Witness for heaven
+trigger_dialogue:
+  - situation: The barons protest
+    lines:
+      - You have all seen it. Will you quarrel with God?
+    purpose: Rebuke the barons.
+    emotion: Stern.

@@ -1,0 +1,37 @@
+pack: The Sword in the Stone
+category: House of Pendragon
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Sir Ector's Lodging
+profiles:
+  - profile_id: Arthur the Squire
+    default: true
+    initial_abilities:
+      Prowess: Able
+      Arts:
+        Swordplay: Novice
+        Horsemanship: Adept
+        Lance: Novice
+  - profile_id: Arthur the Uncrowned
+    parent_profile: Arthur the Squire
+    condition:
+      event_confirmed:
+        event_id: Ector Kneels to Arthur
+        branch_id: Arthur Takes Up His Claim
+  - profile_id: Arthur the King
+    parent_profile: Arthur the Uncrowned
+    condition:
+      event_confirmed:
+        event_id: The Coronation of Arthur
+    initial_abilities:
+      Prowess: Valiant
+      Arts:
+        Swordplay: Adept
+        Lance: Adept
+  - profile_id: Arthur of Excalibur
+    parent_profile: Arthur the King
+    condition:
+      event_confirmed:
+        event_id: Arthur Takes Excalibur
+    initial_abilities:
+      Prowess: Peerless

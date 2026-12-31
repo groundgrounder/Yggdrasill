@@ -1,0 +1,11 @@
+event_id: Pellinore Takes His Seat
+character_group_id: Merlin
+character_summary: Merlin seats the strongest knight where he belongs.
+character_role:
+  - Seater
+trigger_dialogue:
+  - situation: Seating Pellinore
+    lines:
+      - Here, my lord Pellinore, beside the seat that waits. You have earned it more than any man here.
+    purpose: Seat him.
+    emotion: Formal.

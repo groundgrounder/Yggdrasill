@@ -1,0 +1,8 @@
+titles:
+  - King of Logres
+  - Bearer of Excalibur
+abilities:
+  skill_notes:
+    - skill_id: Torchlight Blade
+      expression:
+        - Draws the blade only when the fight is in earnest.

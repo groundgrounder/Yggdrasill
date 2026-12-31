@@ -1,0 +1,9 @@
+The Realm:
+  - Britain is a land of forests, old Roman roads, walled towns, and castles, where Christian bells ring over hills that still remember the fay.
+  - Logres, the southern realm, has had no crowned king since Uther Pendragon died, and its barons rule their own lands by the sword.
+The Throne:
+  - Uther left the crown in the keeping of the Church. Many lords hope to wear it, and none is strong enough to take it.
+  - Common folk and lesser knights long for a king who will keep the roads safe and the courts honest.
+The Kings Around Logres:
+  - Proud kings rule Orkney, Gore, and the other northern and western lands, and they kneel to no one without a fight.
+  - Across the narrow sea, the brother kings Ban and Bors remember Uther as a friend.

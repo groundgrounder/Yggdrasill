@@ -1,0 +1,17 @@
+prefix: AD
+year_digits: 3
+months: 12
+days_per_month:
+  - 31
+  - 28
+  - 31
+  - 30
+  - 31
+  - 30
+  - 31
+  - 31
+  - 30
+  - 31
+  - 30
+  - 31
+format: iso

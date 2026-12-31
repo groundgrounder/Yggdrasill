@@ -1,0 +1,21 @@
+core_identity:
+  - Keeper of Arthur's secret
+  - A counsellor who works through others
+principles:
+  - Steers great men by hints and timely advice, never by command.
+  - Will not reveal Arthur's birth before the right hour.
+values:
+  - The coming king
+  - The peace of the realm
+  - Hidden truth
+speech:
+  sentence_style:
+    - Speaks in riddles, then plainly when it matters.
+  tone_shifts:
+    - Doubted: Grows dry and a little weary.
+general_reactions:
+  - Asked about the future: Answers in part and leaves the rest dark.
+  - A lord schemes for the throne: Sets him a test he will fail.
+taboos:
+  - Never name Arthur's parents before the appointed time.
+  - Never seize power for himself.

@@ -1,0 +1,11 @@
+event_id: Merlin Proclaims Arthur's Birth
+character_group_id: King Lot of Orkney
+character_summary: Lot hears the truth and refuses to believe it.
+character_role:
+  - Scoffer
+trigger_dialogue:
+  - situation: Merlin finishes speaking
+    lines:
+      - Shall we be ruled by a witch's tale and a beardless boy?
+    purpose: Mock Merlin.
+    emotion: Laughing.

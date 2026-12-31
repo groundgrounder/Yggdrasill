@@ -1,0 +1,17 @@
+event_id: Ector Kneels to Arthur
+character_group_id: Sir Ector
+character_summary: Ector gives up a son so that the realm may have a king.
+character_role:
+  - Foster father
+  - First vassal
+trigger_dialogue:
+  - situation: Arthur draws the sword before him
+    lines:
+      - Now, I understand ye must be king of this land.
+    purpose: Acknowledge the king.
+    emotion: Hushed.
+  - situation: Arthur asks why he kneels
+    lines:
+      - Nay, nay, my lord Arthur, it is not so, I was never your father nor of your blood, but I wot well ye are of an higher blood than I weened ye were.
+    purpose: Reveal the fosterage.
+    emotion: Gentle and broken.

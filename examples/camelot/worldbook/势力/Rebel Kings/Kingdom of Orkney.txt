@@ -1,0 +1,5 @@
+id: Kingdom of Orkney
+类型: Rebel Kings
+构成: King Lot, his queen Morgause, and their sons, the eldest of whom is Gawain.
+行事特点:
+  - Never forgets a wrong done to the blood of Orkney.

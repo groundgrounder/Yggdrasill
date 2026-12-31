@@ -1,0 +1,30 @@
+event_id: Kay Forgets His Sword
+summary: Riding to the New Year jousts, Sir Kay finds he has left his sword at the lodging and sends young Arthur back to fetch it.
+main_type: Personal
+tags:
+  - Chivalry
+  - Kinship
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD498-01-01
+  latest: AD498-01-01
+location:
+  - The Tourney Field
+confirmation_policy: conditional
+core_participants:
+  - Sir Kay
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: The Barons Fail the Stone
+narrative_conditions: Sir Ector and his sons are on their way to the jousts outside the city wall.
+default_branch: Kay Sends Arthur Back
+branches:
+  - branch_id: Kay Sends Arthur Back
+    branch_conditions: Kay will not ride into the lists without a sword.
+    branch_outcomes: Arthur turns his horse and rides back alone toward the lodging.
+    changes:
+      - path: character.Arthur.知识
+        op: add
+        value: Kay's sword was left at the lodging, and Kay must have one before the jousts.

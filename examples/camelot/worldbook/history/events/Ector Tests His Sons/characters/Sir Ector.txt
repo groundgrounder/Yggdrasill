@@ -1,0 +1,12 @@
+event_id: Ector Tests His Sons
+character_group_id: Sir Ector
+character_summary: Ector demands the truth on holy oath, then sees the marvel for himself.
+character_role:
+  - Judge
+  - Witness
+trigger_dialogue:
+  - situation: He questions Kay in the church
+    lines:
+      - Swear on this book how you came by that sword.
+    purpose: Get the truth.
+    emotion: Stern.

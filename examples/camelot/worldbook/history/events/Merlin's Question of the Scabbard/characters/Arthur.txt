@@ -1,0 +1,11 @@
+event_id: Merlin's Question of the Scabbard
+character_group_id: Arthur
+character_summary: Arthur must choose between the blade and the gift beneath it.
+character_role:
+  - Pupil
+trigger_dialogue:
+  - situation: Merlin asks his question
+    lines:
+      - Me liketh better the sword.
+    purpose: Answer honestly.
+    emotion: Eager.

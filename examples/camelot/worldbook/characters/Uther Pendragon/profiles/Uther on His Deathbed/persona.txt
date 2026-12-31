@@ -1,0 +1,19 @@
+core_identity:
+  - A dying High King
+  - A father who never raised his son
+principles:
+  - Spends his last strength on the realm's peace.
+  - Trusts Merlin with what he cannot do himself.
+values:
+  - The kingdom
+  - His lost son
+  - His soul
+speech:
+  sentence_style:
+    - Few words, spoken with great effort.
+general_reactions:
+  - Asked to name an heir: Gives Arthur his blessing before the lords.
+  - Reminded of Igraine: Falls quiet and sorrowful.
+taboos:
+  - Never name any heir but his own son.
+  - Never show weakness before his enemies.

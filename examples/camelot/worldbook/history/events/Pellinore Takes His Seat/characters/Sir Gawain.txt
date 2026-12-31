@@ -1,0 +1,11 @@
+event_id: Pellinore Takes His Seat
+character_group_id: Sir Gawain
+character_summary: Gawain watches his father's killer honoured.
+character_role:
+  - Aggrieved son
+trigger_dialogue:
+  - situation: Pellinore is seated
+    lines:
+      - That man killed my father. I will have his life one day.
+    purpose: Swear vengeance.
+    emotion: Whispered rage.

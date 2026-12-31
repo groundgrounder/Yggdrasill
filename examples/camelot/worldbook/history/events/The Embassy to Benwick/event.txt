@@ -1,0 +1,42 @@
+event_id: The Embassy to Benwick
+summary: Ulfius and Brastias cross the sea, fight their way past knights of Claudas on the road, and bring Arthur's letters to the brother kings.
+main_type: Court
+tags:
+  - Embassy
+outcomes:
+  - Identity Change
+  - Relationship Change
+  - Plot Change
+trigger_time:
+  earliest: AD499-06-20
+  latest: AD499-07-31
+location:
+  - Benwick
+confirmation_policy: auto
+core_participants:
+  - Sir Ulfius
+  - Sir Brastias
+  - King Ban of Benwick
+  - King Bors of Gaul
+prerequisites:
+  event_confirmed:
+    event_id: Merlin Counsels an Alliance
+    branch_id: Send for Ban and Bors
+default_branch: Ban and Bors Pledge Aid
+branches:
+  - branch_id: Ban and Bors Pledge Aid
+    branch_conditions: The brothers honour their old friendship with Uther's house.
+    branch_outcomes: They promise to come at Hallowmass with their best knights.
+    changes:
+      - path: world.plot_flags.Ban and Bors
+        op: set
+        value: Pledged
+      - path: character.King Ban of Benwick.身份
+        op: add
+        value: Sworn ally of King Arthur
+      - path: character.King Bors of Gaul.身份
+        op: add
+        value: Sworn ally of King Arthur
+      - path: character.King Ban of Benwick.关系.Sir Ulfius
+        op: set
+        value: Friendly

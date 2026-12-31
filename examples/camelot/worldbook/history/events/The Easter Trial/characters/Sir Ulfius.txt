@@ -1,0 +1,13 @@
+event_id: The Easter Trial
+character_group_id: Sir Ulfius
+character_summary: Uther's old knight stands guard over Uther's son.
+character_role:
+  - Guardian
+knowledge:
+  - He knows Arthur is truly Uther's child.
+trigger_dialogue:
+  - situation: Taking up his watch
+    lines:
+      - I served your father, lad. I will not let them murder his son.
+    purpose: Swear protection.
+    emotion: Gruff.

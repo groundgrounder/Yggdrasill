@@ -1,0 +1,9 @@
+name: Griflet
+gender: Male
+species: Briton
+origin: A squire of Arthur's court, young and eager, near the King's own age.
+appearance:
+  build: Slight and wiry.
+abilities:
+  traits: []
+  skill_notes: []

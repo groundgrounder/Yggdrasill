@@ -1,0 +1,11 @@
+event_id: Ulfius Accuses Igraine
+character_group_id: Sir Ulfius
+character_summary: Ulfius says aloud what the court has whispered.
+character_role:
+  - Accuser
+trigger_dialogue:
+  - situation: Before the court
+    lines:
+      - Madam, you are the falsest lady in this land. Had you spoken of your son, all this war would never have been.
+    purpose: Force the truth.
+    emotion: Harsh.

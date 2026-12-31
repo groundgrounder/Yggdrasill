@@ -1,0 +1,8 @@
+id: Castle of Cameliard
+类型: Castle
+概况: The white-walled seat of King Leodegrance, with a garden under the walls where his daughter walks.
+风物:
+  - Its great hall holds a round table, Uther's old gift, that seats a hundred and fifty knights.
+coords:
+  - 3 mile
+  - -2 mile

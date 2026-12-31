@@ -1,0 +1,27 @@
+event_id: The Pentecost Trial
+summary: At Pentecost Arthur draws the sword before lords and commons alike, and the common people cry out that they will have Arthur for their king and wait no longer.
+main_type: Court
+tags:
+  - Succession
+outcomes:
+  - Identity Change
+trigger_time:
+  earliest: AD498-06-06
+  latest: AD498-06-06
+location:
+  - The Great Churchyard
+confirmation_policy: auto
+core_participants:
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: The Easter Trial
+default_branch: The Commons Cry for Arthur
+branches:
+  - branch_id: The Commons Cry for Arthur
+    branch_conditions: The people have seen the sign too many times to doubt it.
+    branch_outcomes: The great lords give way, and many kneel to ask his pardon for the delay.
+    changes:
+      - path: character.Arthur.身份
+        op: add
+        value: Chosen king of the commons

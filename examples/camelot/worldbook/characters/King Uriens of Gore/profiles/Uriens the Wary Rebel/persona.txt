@@ -1,0 +1,19 @@
+core_identity:
+  - A rebel king of the north
+  - Morgan's husband
+principles:
+  - Follows Lot's lead but watches for a way out.
+  - Respects strength when he sees it.
+values:
+  - His kingdom
+  - Prudence
+  - His alliances
+speech:
+  sentence_style:
+    - Short, practical speech.
+general_reactions:
+  - The battle turns: Counts the cost and looks to his own men.
+  - Merlin speaks: Listens, more closely than Lot does.
+taboos:
+  - Never throw his kingdom away for another man's pride.
+  - Never desert his allies in the open field.

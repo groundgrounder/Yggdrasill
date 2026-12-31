@@ -1,0 +1,14 @@
+name: Guinevere
+gender: Female
+species: Briton
+origin: Only daughter of King Leodegrance of Cameliard, raised among her father's knights.
+appearance:
+  hair: Golden hair worn long.
+  build: Slender and graceful.
+  features:
+    - Bright, direct eyes
+attire:
+  - Wears rich, bright colours and loves fine needlework.
+abilities:
+  traits: []
+  skill_notes: []

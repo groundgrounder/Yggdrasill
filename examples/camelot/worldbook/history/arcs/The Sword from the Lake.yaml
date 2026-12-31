@@ -1,0 +1,14 @@
+summary: A knight at a forest spring has beaten the King's men, and the King rides out alone to meet him.
+events:
+  - Griflet Rides to the Fountain
+  - Arthur Fights Pellinore
+  - Merlin Casts Pellinore Asleep
+  - The Arm Above the Lake
+  - Arthur Takes Excalibur
+  - Merlin's Question of the Scabbard
+  - The Scabbard Given to Morgan
+  - Arthur Keeps the Scabbard Close
+  - Morgan Forges a False Scabbard
+endings:
+  - event_id: Morgan Forges a False Scabbard
+  - event_id: Arthur Keeps the Scabbard Close

@@ -1,0 +1,29 @@
+event_id: The Christmas Summons
+summary: The Archbishop sends word to every lord and knight of arms to come to London by Christmas, to pray for a sign of the true king.
+main_type: Court
+tags:
+  - Counsel
+  - Feast
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD497-12-01
+  latest: AD497-12-20
+location:
+  - Great Church of London
+confirmation_policy: auto
+core_participants:
+  - The Archbishop of Canterbury
+prerequisites:
+  event_confirmed:
+    event_id: Merlin Counsels the Archbishop
+    branch_id: The Archbishop Heeds Merlin
+default_branch: The Lords Ride to London
+branches:
+  - branch_id: The Lords Ride to London
+    branch_conditions: The summons goes out under pain of cursing.
+    branch_outcomes: Lords and knights crowd into London for the feast.
+    changes:
+      - path: character.The Archbishop of Canterbury.知识
+        op: add
+        value: The great lords of the realm are gathered in London for Christmas.

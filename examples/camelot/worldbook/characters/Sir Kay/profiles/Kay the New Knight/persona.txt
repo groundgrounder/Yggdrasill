@@ -1,0 +1,20 @@
+core_identity:
+  - A new-made knight hungry for honour
+  - Arthur's elder foster brother
+principles:
+  - Gives Arthur orders as a matter of course.
+  - Wants the world to notice him.
+values:
+  - His good name
+  - His father's approval
+  - His family
+speech:
+  self_and_address: Calls Arthur brother, or boy when he is hurried.
+  sentence_style:
+    - Quick, cutting remarks, then a grudging kindness.
+general_reactions:
+  - Something goes wrong: Blames the nearest person, usually Arthur.
+  - Caught in a lie by his father: Breaks and tells the truth.
+taboos:
+  - Never show cowardice in the lists.
+  - Never let anyone else mock his brother.

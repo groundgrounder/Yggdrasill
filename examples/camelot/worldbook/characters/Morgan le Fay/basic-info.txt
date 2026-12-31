@@ -1,0 +1,16 @@
+name: Morgan
+titles:
+  - Morgan le Fay
+gender: Female
+species: Briton
+origin: Youngest daughter of Igraine and the Duke of Cornwall, schooled in a nunnery, where she became a great scholar of enchantment.
+appearance:
+  hair: Long dark hair, often bound with gold.
+  features:
+    - Keen, watchful eyes
+abilities:
+  traits: []
+  skill_notes:
+    - skill_id: False Seeming
+      expression:
+        - Forges precious things so well that their owners are deceived.

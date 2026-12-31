@@ -1,0 +1,24 @@
+event_id: The Realm Without a King
+summary: For more than a year Logres has no king; every lord with men behind him hopes to take the crown, and the roads grow dangerous.
+main_type: Realm
+tags:
+  - Succession
+  - War
+outcomes:
+  - Chronicle
+scope: The whole of Logres, from the towns to the forest castles.
+trigger_time:
+  earliest: AD496-04-01
+  latest: AD497-10-31
+location:
+  - Logres
+confirmation_policy: auto
+core_participants: []
+public_info:
+  - Barons raid each other's lands.
+  - Merchants travel only in armed company.
+default_branch: The Barons Contend
+branches:
+  - branch_id: The Barons Contend
+    branch_conditions: No one is strong enough to rule the rest.
+    branch_outcomes: The realm stands in great danger while the barons quarrel.

@@ -1,0 +1,11 @@
+name: The Lady of the Lake
+gender: Female
+species: Fay
+origin: Mistress of a palace beneath the water, one of the old powers of Britain.
+appearance:
+  build: Tall and pale, robed in white samite.
+  features:
+    - Walks on the lake shore without wetting her hem
+abilities:
+  traits: []
+  skill_notes: []

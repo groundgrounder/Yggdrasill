@@ -1,0 +1,11 @@
+event_id: The Embassy to Benwick
+character_group_id: King Ban of Benwick
+character_summary: Ban weighs the young king's offer and finds it honest.
+character_role:
+  - Ally
+trigger_dialogue:
+  - situation: He reads Arthur's letters
+    lines:
+      - Tell your lord we will come by Hallowmass, and bring knights worth having.
+    purpose: Pledge aid.
+    emotion: Courteous.

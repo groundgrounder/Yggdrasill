@@ -1,0 +1,11 @@
+event_id: The Siege Perilous
+character_group_id: Merlin
+character_summary: Merlin sets apart a seat for a knight still to come.
+character_role:
+  - Prophet
+trigger_dialogue:
+  - situation: A knight eyes the empty seat
+    lines:
+      - There shall no man sit in that seat but one, and if any other be so hardy as to sit there, he shall be destroyed.
+    purpose: Warn the knights.
+    emotion: Low and terrible.

@@ -1,0 +1,11 @@
+name: Uther Pendragon
+titles:
+  - High King of Britain
+gender: Male
+species: Briton
+origin: A warrior king who won Britain by the sword and won Igraine of Cornwall with Merlin's help.
+appearance:
+  build: Once mighty, now wasted by long sickness.
+abilities:
+  traits: []
+  skill_notes: []

@@ -1,0 +1,7 @@
+id: Excalibur
+unique: true
+类型: Weapon
+简介: The sword of the lake, given by the Lady of the Lake to Arthur, its blade bright enough to dazzle a foe.
+特点:
+  - When drawn in earnest it shines like thirty torches.
+  - It does not notch or break against common steel.

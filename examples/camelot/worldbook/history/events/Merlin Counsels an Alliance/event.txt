@@ -1,0 +1,32 @@
+event_id: Merlin Counsels an Alliance
+summary: Merlin warns that the kings will return with a great host and advises Arthur to seek the help of King Ban and King Bors across the sea, who are at war with King Claudas.
+main_type: Court
+tags:
+  - Counsel
+  - Embassy
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD499-06-12
+  latest: AD499-06-20
+location:
+  - London
+confirmation_policy: auto
+core_participants:
+  - Merlin
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: The Sally from Caerleon
+default_branch: Send for Ban and Bors
+branches:
+  - branch_id: Send for Ban and Bors
+    branch_conditions: Arthur and his barons accept the counsel.
+    branch_outcomes: Arthur promises the brothers help against Claudas and sends messengers.
+    changes:
+      - path: character.Arthur.知识
+        op: add
+        value: Ban and Bors are at war with King Claudas and would value an ally.
+  - branch_id: Arthur Stands Alone
+    branch_conditions: Arthur wants to win his realm without foreign swords.
+    branch_outcomes: No messengers go over the sea.

@@ -1,0 +1,11 @@
+name: Uriens
+titles:
+  - King of Gore
+gender: Male
+species: Briton
+origin: Husband of Morgan le Fay, a hard-headed northern king who joins the rebellion out of caution as much as pride.
+appearance:
+  build: Grey, solid, and slow to move.
+abilities:
+  traits: []
+  skill_notes: []

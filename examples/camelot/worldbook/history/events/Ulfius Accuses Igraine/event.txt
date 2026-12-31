@@ -1,0 +1,28 @@
+event_id: Ulfius Accuses Igraine
+summary: At the feast Ulfius stands up and calls Igraine false, for keeping silent about her son while the realm bled in war.
+main_type: Court
+tags:
+  - Kinship
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD500-05-21
+  latest: AD500-05-21
+location:
+  - Caerleon
+confirmation_policy: auto
+core_participants:
+  - Sir Ulfius
+  - Queen Igraine
+prerequisites:
+  event_confirmed:
+    event_id: Igraine Is Summoned to Court
+default_branch: Igraine Answers with Dignity
+branches:
+  - branch_id: Igraine Answers with Dignity
+    branch_conditions: Igraine will not be shamed.
+    branch_outcomes: She says the child was taken from her at birth by Uther's command, and she never learned his name.
+    changes:
+      - path: character.Sir Ulfius.知识
+        op: add
+        value: Igraine never knew what became of her son.

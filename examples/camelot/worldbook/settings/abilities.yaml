@@ -1,0 +1,42 @@
+dimensions:
+  Prowess:
+    type: single_rank
+    rank: Prowess
+    overall_power: true
+  Arts:
+    type: rank_map
+    rank: Mastery
+    keys:
+      Knightly Arts:
+        - Swordplay
+        - Horsemanship
+        - Lance
+      Hidden Arts:
+        - Enchantment
+        - Prophecy
+        - Healing
+  Gifts:
+    type: set
+    member:
+      library: skills
+      where:
+        类型: Boon
+skill_rules:
+  - when:
+      类型: Knightly Art
+    rule: rank_threshold
+    dimension: Arts
+    key_field: 技艺
+    rank_field: 门槛
+    key_group: Knightly Arts
+  - when:
+      类型: Sorcery
+    rule: rank_threshold
+    dimension: Arts
+    key_field: 技艺
+    rank_field: 门槛
+    key_group: Hidden Arts
+  - when:
+      类型: Boon
+    rule: set_member
+    dimension: Gifts

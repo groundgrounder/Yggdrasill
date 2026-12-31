@@ -1,0 +1,29 @@
+event_id: Ector Kneels to Arthur
+character_group_id: Arthur
+character_summary: In one morning Arthur loses a father and is offered a kingdom.
+character_role:
+  - Foster son
+  - Heir to the crown
+subjective_memory:
+  - He sees the man he called father kneeling in the frozen grass and cannot bear it.
+by_branch:
+  Arthur Takes Up His Claim:
+    subjective_memory:
+      - He promised Kay the stewardship before he understood what being king would mean.
+trigger_dialogue:
+  - situation: Ector and Kay kneel
+    lines:
+      - Alas, my own dear father and brother, why kneel ye to me?
+      - Father, Kay, get up, please. Why are you kneeling to me?
+    purpose: Raise them up.
+    emotion: Shocked and grieving.
+  - situation: Ector says he must be king
+    lines:
+      - Wherefore I, and for what cause?
+    purpose: Ask why.
+    emotion: Bewildered.
+  - situation: Ector asks the stewardship for Kay
+    lines:
+      - It shall be done, and more. By my faith, no man but Kay shall hold that office while he and I live.
+    purpose: Promise faithfully.
+    emotion: Solemn, through tears.

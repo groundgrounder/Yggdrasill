@@ -1,0 +1,120 @@
+/* The Rise of Camelot: "Illuminated Camelot" theme. Parchment gold, royal cobalt, heraldic crimson, muted emerald. No external resources; every rule is scoped. */
+
+[data-ygg-theme="camelot-illuminated"] .ygg-panel-head {
+  border-bottom: 3px double var(--ygg-border-strong);
+  padding-bottom: 10px;
+}
+
+[data-ygg-theme="camelot-illuminated"] .ygg-panel-brand h3 {
+  letter-spacing: 0.08em;
+  font-variant: small-caps;
+}
+
+[data-ygg-theme="camelot-illuminated"] .ygg-head-pill {
+  border-color: color-mix(in srgb, #3a5bab 44%, #c9a24a 42%);
+  background: color-mix(in srgb, #3a5bab 10%, transparent);
+  color: color-mix(in srgb, #3a5bab 50%, var(--ygg-text));
+  letter-spacing: 0.04em;
+}
+
+[data-ygg-theme="camelot-illuminated"] .ygg-hero {
+  border-color: var(--ygg-border-strong);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, #c9a24a 24%, transparent),
+    0 2px 10px color-mix(in srgb, #000 10%, transparent);
+}
+
+[data-ygg-theme="camelot-illuminated"] .ygg-stat-card {
+  border-top: 2px solid color-mix(in srgb, #b8323a 60%, #c9a24a 40%);
+}
+
+[data-ygg-theme="camelot-illuminated"] .ygg-chip {
+  border-color: color-mix(in srgb, #3f7d5c 46%, #c9a24a 34%);
+  background: color-mix(in srgb, #3f7d5c 10%, transparent);
+}
+
+[data-ygg-theme="camelot-illuminated"] .ygg-tab-btn {
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+}
+
+[data-ygg-theme="camelot-illuminated"] .ygg-timeline::before {
+  background: linear-gradient(180deg, #3a5bab, #c9a24a 50%, #b8323a);
+}
+
+/* Per-turn status bar: cobalt seal labels on a gilded card */
+[data-ygg-theme="camelot-illuminated"].ygg-floor,
+[data-ygg-theme="camelot-illuminated"] .ygg-floor {
+  border-color: color-mix(in srgb, #c9a24a 50%, var(--ygg-text) 14%);
+  border-left: 4px double var(--ygg-accent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #c9a24a 20%, transparent);
+}
+
+[data-ygg-theme="camelot-illuminated"] .ygg-floor .ygg-label {
+  border-radius: 2px;
+  border-color: color-mix(in srgb, #3a5bab 58%, transparent);
+  background: color-mix(in srgb, #3a5bab 14%, transparent);
+  color: color-mix(in srgb, #3a5bab 60%, var(--ygg-text));
+  letter-spacing: 0.08em;
+  font-variant: small-caps;
+}
+
+[data-ygg-theme="camelot-illuminated"] .ygg-floor .ygg-scene-pill {
+  border-color: color-mix(in srgb, #c9a24a 52%, transparent);
+  background: color-mix(in srgb, #c9a24a 10%, transparent);
+}
+
+/* Prose: manuscript margins, rubricated quotations, and gilt dividers */
+.ygg-prose-host[data-ygg-theme="camelot-illuminated"] {
+  --ygg-bq-border-left: 3px double #b8323a;
+  --ygg-bq-border-top: 1px solid color-mix(in srgb, #c9a24a 30%, transparent);
+  --ygg-bq-border-bottom: 1px solid color-mix(in srgb, #c9a24a 30%, transparent);
+  --ygg-bq-bg: color-mix(in srgb, #c9a24a 9%, transparent);
+  --ygg-bq-padding: 0.6em 1em;
+  --ygg-bq-radius: 0;
+  --ygg-bq-font-style: italic;
+  --ygg-bq-color: color-mix(in srgb, var(--ygg-text) 88%, #c9a24a 12%);
+  --ygg-hr-height: 2px;
+  --ygg-hr-bg: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, #c9a24a 65%, transparent) 18%,
+    #3a5bab 46%,
+    #b8323a 54%,
+    color-mix(in srgb, #c9a24a 65%, transparent) 82%,
+    transparent
+  );
+}
+
+.ygg-prose-host[data-ygg-theme="camelot-illuminated"] p:first-of-type::first-letter {
+  font-size: 1.9em;
+  line-height: 1;
+  font-weight: 700;
+  color: color-mix(in srgb, #b8323a 70%, var(--ygg-text));
+  padding-right: 0.05em;
+}
+
+.ygg-prose-host[data-ygg-theme="camelot-illuminated"] blockquote {
+  border-left: var(--ygg-bq-border-left);
+  border-top: var(--ygg-bq-border-top);
+  border-bottom: var(--ygg-bq-border-bottom);
+  background: var(--ygg-bq-bg);
+  padding: var(--ygg-bq-padding);
+  border-radius: var(--ygg-bq-radius);
+  font-style: var(--ygg-bq-font-style);
+  color: var(--ygg-bq-color);
+}
+
+.ygg-prose-host[data-ygg-theme="camelot-illuminated"] hr {
+  border: none;
+  height: var(--ygg-hr-height);
+  background: var(--ygg-hr-bg);
+}
+
+.ygg-prose-host[data-ygg-theme="camelot-illuminated"] em {
+  color: color-mix(in srgb, #3f7d5c 45%, var(--ygg-text));
+}
+
+.ygg-prose-host[data-ygg-theme="camelot-illuminated"][data-ygg-dialogue="true"] .ygg-dialogue {
+  border-bottom: 1px dotted color-mix(in srgb, #b8323a 40%, transparent);
+}

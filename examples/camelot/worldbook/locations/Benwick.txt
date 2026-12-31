@@ -1,0 +1,9 @@
+id: Benwick
+类型: Kingdom
+概况: A rich realm of vineyards and walled towns across the narrow sea, shared by the royal brothers Ban and Bors.
+coords:
+  - 60 mile
+  - -190 mile
+channels:
+  - target: Canterbury
+    terrain: Sea Crossing

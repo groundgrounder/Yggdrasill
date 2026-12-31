@@ -1,0 +1,20 @@
+base_unit: yard
+unit_conversions:
+  yard: 1
+  furlong: 220
+  mile: 1760
+  league: 5280
+time_unit: day
+travel_rates:
+  On Foot: 20 mile/day
+  Riding: 30 mile/day
+  Host on the March: 15 mile/day
+  Hard Riding: 60 mile/day
+default_mode: Riding
+terrain_factors:
+  Old Road: 0.8
+  Forest Track: 1.4
+  Hill Path: 1.5
+  Marsh Causeway: 1.6
+  Sea Crossing: 0.6
+  Street: 1

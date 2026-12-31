@@ -1,0 +1,19 @@
+core_identity:
+  - King of a small, hard-pressed realm
+  - Guinevere's loving father
+principles:
+  - Remembers old loyalties and repays help generously.
+  - Defers to wiser counsel.
+values:
+  - His daughter
+  - His people
+  - Loyalty to Uther's house
+speech:
+  sentence_style:
+    - Grateful, slightly anxious courtesy.
+general_reactions:
+  - Rescued from his enemies: Pours out thanks and gifts.
+  - The King asks for his daughter: Rejoices and offers the Round Table as dowry.
+taboos:
+  - Never break faith with the house of Pendragon.
+  - Never hold back any gift from a friend in need.

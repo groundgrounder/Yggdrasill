@@ -1,0 +1,35 @@
+vocab:
+  关系阶段:
+    - Stranger
+    - Acquainted
+    - Friendly
+    - Trusted
+    - Sworn
+    - Kin
+    - Betrothed
+    - Wedded
+    - Estranged
+    - Hostile
+  equipment_state:
+    - Whole
+    - Notched
+    - Broken
+character:
+  关系:
+    map:
+      key:
+        ref: character_group
+      value:
+        values: vocab.关系阶段
+  身份:
+    set:
+      shape: text
+  职位:
+    map:
+      key:
+        ref: 势力
+      value:
+        shape: text
+  知识:
+    set:
+      shape: text

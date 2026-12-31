@@ -1,0 +1,11 @@
+event_id: Igraine Is Summoned to Court
+character_group_id: Arthur
+character_summary: Arthur waits to see the queen men whisper is his mother.
+character_role:
+  - Expectant son
+trigger_dialogue:
+  - situation: Igraine enters the hall
+    lines:
+      - Madam, you are welcome. I have heard much said of you, and I would hear the truth from you.
+    purpose: Welcome her.
+    emotion: Careful and courteous.

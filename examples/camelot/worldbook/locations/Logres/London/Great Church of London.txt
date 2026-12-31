@@ -1,0 +1,12 @@
+id: Great Church of London
+类型: Church
+概况: The tallest church in London, its bells rung for every crowning and every hallowed feast.
+风物:
+  - Its west doors open straight onto the churchyard.
+  - The Archbishop sings the high masses here at Christmas and Pentecost.
+coords:
+  - -200 yard
+  - 150 yard
+channels:
+  - target: The Great Churchyard
+    terrain: Street

@@ -1,0 +1,40 @@
+event_id: Lot Falls to Pellinore
+summary: Lot rises again and meets Arthur's host near Castle Terrabil, where Pellinore strikes him down.
+main_type: Court
+tags:
+  - War
+outcomes:
+  - Relationship Change
+  - Knowledge Change
+  - Fate Change
+trigger_time:
+  earliest: AD500-10-01
+  latest: AD500-10-15
+location:
+  - Castle Terrabil
+confirmation_policy: conditional
+core_participants:
+  - King Lot of Orkney
+  - King Pellinore
+prerequisites:
+  event_confirmed:
+    event_id: The Battle of Bedegraine
+default_branch: Lot Is Slain
+branches:
+  - branch_id: Lot Is Slain
+    branch_conditions: Pellinore meets Lot in the press.
+    branch_outcomes: King Lot dies, and his sons swear vengeance on Pellinore.
+    changes:
+      - path: character.King Lot of Orkney.life_state
+        op: set
+        value: deceased
+      - path: character.King Pellinore.知识
+        op: add
+        value: He killed King Lot, and Lot's sons will never forgive it.
+  - branch_id: Lot Escapes the Field
+    branch_conditions: Lot's men drag him out of the fight.
+    branch_outcomes: Lot flees north, beaten but alive.
+    changes:
+      - path: character.King Lot of Orkney.关系.King Pellinore
+        op: set
+        value: Hostile

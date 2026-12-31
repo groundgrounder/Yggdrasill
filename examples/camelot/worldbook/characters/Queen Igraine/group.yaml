@@ -1,0 +1,18 @@
+aliases:
+  - Igraine
+pack: The Kings' War
+category: House of Pendragon
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Tintagel
+profiles:
+  - profile_id: Igraine the Widowed Queen
+    default: true
+    initial_abilities:
+      Prowess: Untried
+  - profile_id: Igraine the Queen Mother
+    parent_profile: Igraine the Widowed Queen
+    condition:
+      event_confirmed:
+        event_id: Igraine Owns Her Son
+        branch_id: Mother and Son Embrace

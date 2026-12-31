@@ -1,0 +1,7 @@
+basemap:
+  file: Britain.svg
+  bounds:
+    - -360 mile
+    - -300 mile
+    - 260 mile
+    - 620 mile

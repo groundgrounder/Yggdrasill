@@ -1,0 +1,12 @@
+event_id: The Embassy to Benwick
+character_group_id: Sir Brastias
+character_summary: Brastias clears the road with his sword.
+character_role:
+  - Envoy
+  - Escort
+trigger_dialogue:
+  - situation: Knights of Claudas bar the road
+    lines:
+      - We carry letters from King Arthur. Stand aside, or be ridden down.
+    purpose: Clear the road.
+    emotion: Curt.

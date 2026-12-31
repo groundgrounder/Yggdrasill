@@ -1,0 +1,13 @@
+event_id: Ector Kneels to Arthur
+character_group_id: Sir Kay
+character_summary: Kay kneels to the brother he ordered about that very morning.
+character_role:
+  - Foster brother
+knowledge:
+  - He knows he will be seneschal if Arthur keeps his word.
+trigger_dialogue:
+  - situation: Kneeling before his brother
+    lines:
+      - Brother... my lord. I spoke like a fool this morning.
+    purpose: Ask pardon.
+    emotion: Ashamed and gruff.

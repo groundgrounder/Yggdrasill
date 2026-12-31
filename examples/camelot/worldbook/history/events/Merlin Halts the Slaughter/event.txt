@@ -1,0 +1,30 @@
+event_id: Merlin Halts the Slaughter
+summary: "Merlin rides onto the field on a great black horse and tells Arthur to stop: God is angry at the killing, and the beaten kings will soon have troubles enough at home."
+main_type: Court
+tags:
+  - Counsel
+  - War
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD499-11-17
+  latest: AD499-11-18
+location:
+  - Forest of Bedegraine
+confirmation_policy: auto
+core_participants:
+  - Merlin
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: The Battle of Bedegraine
+    branch_id: The Ambush Turns the Day
+default_branch: Arthur Sheathes His Sword
+branches:
+  - branch_id: Arthur Sheathes His Sword
+    branch_conditions: Arthur heeds the prophet.
+    branch_outcomes: The killing ends, and Arthur shares the spoils with Ban and Bors.
+    changes:
+      - path: character.Arthur.知识
+        op: add
+        value: Merlin says the rebel kings will be harried by invaders and trouble him no more for three years.

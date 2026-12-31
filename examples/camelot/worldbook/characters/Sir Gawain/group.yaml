@@ -1,0 +1,21 @@
+aliases:
+  - Gawain
+pack: The Round Table
+category: Knights of the Court
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Orkney
+profiles:
+  - profile_id: Gawain, Son of Lot
+    default: true
+    initial_abilities:
+      Prowess: Able
+      Arts:
+        Swordplay: Adept
+  - profile_id: Gawain, Knight of Camelot
+    parent_profile: Gawain, Son of Lot
+    condition:
+      event_confirmed:
+        event_id: Gawain Is Made Knight
+    initial_abilities:
+      Prowess: Valiant

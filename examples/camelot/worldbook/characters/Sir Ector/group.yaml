@@ -1,0 +1,13 @@
+pack: The Sword in the Stone
+category: Ector's Household
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Sir Ector's Lodging
+profiles:
+  - profile_id: Sir Ector, Foster Father
+    default: true
+    initial_abilities:
+      Prowess: Able
+      Arts:
+        Horsemanship: Master
+        Lance: Adept

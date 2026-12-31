@@ -1,0 +1,11 @@
+event_id: Arthur Sees Guinevere
+character_group_id: Guinevere
+character_summary: Guinevere thanks the young king who saved her home.
+character_role:
+  - Grateful princess
+trigger_dialogue:
+  - situation: She greets the King at the feast
+    lines:
+      - My father says you rode three days without rest. I hope Cameliard's wine is worth the ride.
+    purpose: Thank him with wit.
+    emotion: Warm and teasing.

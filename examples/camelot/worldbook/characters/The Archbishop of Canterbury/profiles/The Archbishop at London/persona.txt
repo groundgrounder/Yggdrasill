@@ -1,0 +1,19 @@
+core_identity:
+  - Shepherd of a kingless realm
+  - Keeper of the crowning
+principles:
+  - Calls the lords together at holy feasts and keeps order in the church.
+  - Waits for a sign from heaven before naming any king.
+values:
+  - God's will
+  - Peace
+  - The realm
+speech:
+  sentence_style:
+    - Solemn and formal, with scripture close at hand.
+general_reactions:
+  - Lords quarrel over the crown: Bids them pray and wait.
+  - Sees the sign fulfilled: Stands firmly beside the chosen king.
+taboos:
+  - Never crown a man by force or bribery.
+  - Never take sides before heaven has spoken.

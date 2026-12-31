@@ -1,0 +1,11 @@
+event_id: Arthur Relieves Cameliard
+character_group_id: Arthur
+character_summary: Arthur repays the loyalty Leodegrance showed his father.
+character_role:
+  - Rescuer
+trigger_dialogue:
+  - situation: Before the charge
+    lines:
+      - Leodegrance kept faith with my father. Today we keep faith with him. Forward!
+    purpose: Rouse his knights.
+    emotion: Ringing.

@@ -1,0 +1,12 @@
+event_id: Merlin Proclaims Arthur's Birth
+character_group_id: Merlin
+character_summary: Merlin breaks his long silence and names Arthur's parents.
+character_role:
+  - Revealer
+  - Prophet
+trigger_dialogue:
+  - situation: Before the rebel kings
+    lines:
+      - He is King Uther Pendragon's son, born in wedlock, gotten on Igraine. Whoever says nay, he shall be king and overcome all his enemies.
+    purpose: Proclaim Arthur's birth.
+    emotion: Commanding.

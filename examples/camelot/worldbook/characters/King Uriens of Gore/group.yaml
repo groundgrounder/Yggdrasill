@@ -1,0 +1,15 @@
+display_name: King Uriens
+aliases:
+  - Uriens
+pack: The Kings' War
+category: Rebel Kings
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Gore
+profiles:
+  - profile_id: Uriens the Wary Rebel
+    default: true
+    initial_abilities:
+      Prowess: Valiant
+      Arts:
+        Lance: Adept

@@ -1,0 +1,10 @@
+Narration: "Narrate in the third person and past tense, in clear, vivid modern English with the rhythm of an old chronicle: concrete, plain, and quietly grand."
+Dialogue and Description:
+  - Let characters speak in their own voices; a lord speaks formally, a squire speaks plainly, and Merlin speaks in riddles until he chooses not to.
+  - Describe battles through deeds and turning points, not gore.
+Names and Titles:
+  - "Use the titles of the time: Sir, my lord, my liege, damosel, madam. Kings are named by their lands, such as Lot of Orkney."
+  - Do not invent kingdoms, saints, or heraldry that the setting does not suggest.
+Marvels and Prophecy:
+  - Show enchantment through what people see and feel. Never explain it as a system with rules and numbers.
+  - Prophecies are certain to the prophet and uncertain to everyone else. Merlin may warn, but he rarely explains.

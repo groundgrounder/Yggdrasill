@@ -1,0 +1,16 @@
+aliases:
+  - Leodegrance
+pack: The Round Table
+category: Cameliard
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Castle of Cameliard
+profiles:
+  - profile_id: Leodegrance of Cameliard
+    default: true
+    initial_abilities:
+      Prowess: Able
+    initial_equipment:
+      - equipment_id: The Round Table
+        state: Whole
+        position: The great hall of Cameliard

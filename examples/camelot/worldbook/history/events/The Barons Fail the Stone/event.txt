@@ -1,0 +1,27 @@
+event_id: The Barons Fail the Stone
+summary: One after another the proudest lords lay hands on the sword, and none can move it.
+main_type: Realm
+tags:
+  - Omen
+  - Chivalry
+outcomes:
+  - Chronicle
+scope: London and every lord gathered there.
+trigger_time:
+  earliest: AD497-12-25
+  latest: AD497-12-31
+location:
+  - The Great Churchyard
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  event_confirmed:
+    event_id: The Stone in the Churchyard
+public_info:
+  - Ten knights are set to guard the stone.
+  - A tournament is proclaimed for New Year's Day, so that every man may try the sword.
+default_branch: A Tournament Is Cried
+branches:
+  - branch_id: A Tournament Is Cried
+    branch_conditions: The sword will not stir for anyone.
+    branch_outcomes: The barons agree to hold jousts on New Year's Day and try again.

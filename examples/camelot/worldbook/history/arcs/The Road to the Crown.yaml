@@ -1,0 +1,9 @@
+summary: A boy of no known birth has drawn the sword, and the great lords keep finding reasons to delay his crowning.
+events:
+  - The Twelfth Day Trial
+  - The Easter Trial
+  - The Pentecost Trial
+  - The Coronation of Arthur
+  - The King's First Appointments
+endings:
+  - event_id: The King's First Appointments

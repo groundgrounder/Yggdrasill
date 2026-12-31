@@ -1,0 +1,11 @@
+event_id: Merlin Counsels an Alliance
+character_group_id: Arthur
+character_summary: Arthur must decide whether to ask for help.
+character_role:
+  - King in council
+trigger_dialogue:
+  - situation: Merlin advises sending over the sea
+    lines:
+      - Then send to Benwick. I would rather owe a debt than lose a kingdom.
+    purpose: Agree.
+    emotion: Decisive.

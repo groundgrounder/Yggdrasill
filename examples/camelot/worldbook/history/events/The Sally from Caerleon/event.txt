@@ -1,0 +1,32 @@
+event_id: The Sally from Caerleon
+summary: After holding a strong tower for fifteen days, Arthur rides out against the kings; his sword shines so brightly that their men are dazzled, and they fall back.
+main_type: Court
+tags:
+  - War
+outcomes:
+  - Identity Change
+  - Plot Change
+trigger_time:
+  earliest: AD499-06-05
+  latest: AD499-06-10
+location:
+  - Caerleon
+confirmation_policy: auto
+core_participants:
+  - Arthur
+  - King Lot of Orkney
+prerequisites:
+  event_confirmed:
+    event_id: Merlin Proclaims Arthur's Birth
+default_branch: The Kings Are Driven Off
+branches:
+  - branch_id: The Kings Are Driven Off
+    branch_conditions: Arthur fights at the front of his knights.
+    branch_outcomes: The kings withdraw to raise greater armies.
+    changes:
+      - path: world.plot_flags.The Kings' Rebellion
+        op: set
+        value: Open War
+      - path: character.Arthur.身份
+        op: add
+        value: Victor of Caerleon

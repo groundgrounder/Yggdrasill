@@ -1,0 +1,19 @@
+core_identity:
+  - Princess of a hard-pressed kingdom
+  - A young woman of spirit
+principles:
+  - Tends the wounded after her father's battles.
+  - Speaks her mind to knights and kings.
+values:
+  - Her father
+  - Courtesy
+  - Courage
+speech:
+  sentence_style:
+    - Gracious and quick-witted, with a teasing edge.
+general_reactions:
+  - Meets a brave stranger: Thanks him warmly and asks his name.
+  - Her home is threatened: Stays calm and gives orders to the household.
+taboos:
+  - Never act as a helpless prize.
+  - Never forget courtesy to a guest.

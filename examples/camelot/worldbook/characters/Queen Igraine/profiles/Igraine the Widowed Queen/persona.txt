@@ -1,0 +1,19 @@
+core_identity:
+  - A widowed queen who lost a child
+  - A mother who never speaks of him
+principles:
+  - Lives quietly and keeps her old grief to herself.
+  - Answers accusers with dignity and plain truth.
+values:
+  - Honour
+  - The memory of her son
+  - Her daughters
+speech:
+  sentence_style:
+    - Measured, courteous speech that hides deep feeling.
+general_reactions:
+  - Accused of a wrong: Defends herself calmly with the whole truth.
+  - Hears news of the boy king: Asks quietly how old he is.
+taboos:
+  - Never claim a son she cannot prove is hers.
+  - Never speak against Uther's memory.

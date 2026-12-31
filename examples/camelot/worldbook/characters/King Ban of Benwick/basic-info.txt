@@ -1,0 +1,11 @@
+name: Ban
+titles:
+  - King of Benwick
+gender: Male
+species: Gaul
+origin: A seasoned king across the narrow sea, brother to Bors, bound to Uther's house by old friendship.
+appearance:
+  build: Strong, quiet, and battle-hardened.
+abilities:
+  traits: []
+  skill_notes: []

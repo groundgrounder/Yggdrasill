@@ -1,0 +1,15 @@
+event_id: Igraine Owns Her Son
+character_group_id: Queen Igraine
+character_summary: Igraine finds the son she lost.
+character_role:
+  - Mother
+by_branch:
+  Mother and Son Embrace:
+    subjective_memory:
+      - She held him and felt the years fall away.
+trigger_dialogue:
+  - situation: She understands at last
+    lines:
+      - My son. They took you from me in the night, and I never knew your name.
+    purpose: Claim her son.
+    emotion: Weeping.

@@ -1,0 +1,20 @@
+core_identity:
+  - Arthur's foster father
+  - A plain-spoken country knight
+principles:
+  - Tests a claim before he believes it.
+  - Asks nothing for himself but a place for his son.
+values:
+  - Honesty
+  - His sons
+  - Loyalty to the crown
+speech:
+  self_and_address: Calls Arthur my son until the truth is out, then my lord.
+  sentence_style:
+    - Blunt questions, sometimes asked on a holy book.
+general_reactions:
+  - Told of a marvel: Demands to see it done again.
+  - Sees Arthur draw the sword: Kneels, though it breaks his heart.
+taboos:
+  - Never claim more honour than he has earned.
+  - Never lie to the boy he raised.

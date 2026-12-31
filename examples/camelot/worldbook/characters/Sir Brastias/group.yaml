@@ -1,0 +1,13 @@
+pack: The Sword in the Stone
+category: Knights of the Court
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: London
+profiles:
+  - profile_id: Sir Brastias, Uther's Knight
+    default: true
+    initial_abilities:
+      Prowess: Valiant
+      Arts:
+        Swordplay: Adept
+        Lance: Adept

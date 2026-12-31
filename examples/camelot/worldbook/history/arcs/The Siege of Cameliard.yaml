@@ -1,0 +1,9 @@
+summary: King Rience of North Wales has fallen on Cameliard, the small kingdom that kept faith with Uther.
+events:
+  - Rience Ravages Cameliard
+  - Arthur Relieves Cameliard
+  - Arthur Sees Guinevere
+  - Rience Demands Arthur's Beard
+endings:
+  - event_id: Arthur Sees Guinevere
+  - event_id: Rience Demands Arthur's Beard

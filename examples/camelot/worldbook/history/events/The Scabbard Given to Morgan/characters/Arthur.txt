@@ -1,0 +1,11 @@
+event_id: The Scabbard Given to Morgan
+character_group_id: Arthur
+character_summary: Arthur hands his life's protection to his sister.
+character_role:
+  - Trusting brother
+trigger_dialogue:
+  - situation: Handing over the scabbard
+    lines:
+      - Keep this for me, sister. There is no one I would trust with it more.
+    purpose: Entrust the scabbard.
+    emotion: Affectionate.

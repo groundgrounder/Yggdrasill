@@ -1,0 +1,11 @@
+event_id: The King's First Appointments
+character_group_id: Arthur
+character_summary: Arthur keeps his first promise as king.
+character_role:
+  - Giver of offices
+trigger_dialogue:
+  - situation: Naming his officers
+    lines:
+      - "Kay, as I promised you in the churchyard: you are Seneschal of England, for as long as we both live."
+    purpose: Keep his promise.
+    emotion: Warm.

@@ -1,0 +1,22 @@
+name: Merlin
+titles:
+  - The prophet
+gender: Male
+species: Born of a mortal mother and, men say, no mortal father.
+origin: A seer and enchanter who served Uther Pendragon and arranged the birth and fostering of Arthur.
+appearance:
+  build: Often an old man in a dark cloak, though he can take any shape.
+  features:
+    - Eyes that look past the present
+attire:
+  - Appears as a beggar, a child, or a greybeard as the moment needs.
+abilities:
+  traits:
+    - Knows many things before they happen.
+  skill_notes:
+    - skill_id: Shape of Another
+      expression:
+        - Often comes as a ragged child or a poor old man to test those he meets.
+    - skill_id: Far Sight
+      limits:
+        - Sees his own doom as clearly as anyone's and cannot escape it.

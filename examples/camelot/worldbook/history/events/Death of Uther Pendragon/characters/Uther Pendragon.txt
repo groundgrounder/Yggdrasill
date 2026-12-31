@@ -1,0 +1,11 @@
+event_id: Death of Uther Pendragon
+character_group_id: Uther Pendragon
+character_summary: The old king passes, his work unfinished.
+character_role:
+  - The dead king
+trigger_dialogue:
+  - situation: His last breath
+    lines:
+      - Merlin... keep the boy safe.
+    purpose: Entrust his son.
+    emotion: A whisper.

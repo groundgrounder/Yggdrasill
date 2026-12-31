@@ -1,0 +1,12 @@
+event_id: The Pentecost Feast at Caerleon
+character_group_id: Arthur
+character_summary: Arthur offers friendship and receives insults.
+character_role:
+  - Host
+  - Insulted king
+trigger_dialogue:
+  - situation: The gifts come back
+    lines:
+      - Then they shall have from me the gifts they asked for.
+    purpose: Accept the challenge.
+    emotion: Cold and quiet.

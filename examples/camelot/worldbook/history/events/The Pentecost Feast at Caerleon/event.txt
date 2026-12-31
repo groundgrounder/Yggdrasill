@@ -1,0 +1,51 @@
+event_id: The Pentecost Feast at Caerleon
+summary: Arthur holds his first great feast at Caerleon and sends rich gifts to the visiting kings; they send the gifts back and call him a beardless boy of low blood.
+main_type: Court
+tags:
+  - Feast
+  - War
+outcomes:
+  - Relationship Change
+  - Plot Change
+trigger_time:
+  earliest: AD499-05-22
+  latest: AD499-05-25
+location:
+  - Caerleon
+confirmation_policy: auto
+core_participants:
+  - Arthur
+  - King Lot of Orkney
+  - King Uriens of Gore
+prerequisites:
+  event_confirmed:
+    event_id: The Coronation of Arthur
+public_info:
+  - Lot, Uriens, and other kings come to the feast with large followings of armed men.
+secret_info:
+  - The kings have already agreed among themselves to refuse him.
+default_branch: The Kings Spurn the Gifts
+branches:
+  - branch_id: The Kings Spurn the Gifts
+    branch_conditions: Pride rules the kings.
+    branch_outcomes: They tell his messengers they will give him gifts of hard swords between neck and shoulders.
+    changes:
+      - path: world.plot_flags.The Kings' Rebellion
+        op: set
+        value: Open Defiance
+      - path: character.King Lot of Orkney.关系.Arthur
+        op: set
+        value: Hostile
+      - path: character.King Uriens of Gore.关系.Arthur
+        op: set
+        value: Hostile
+  - branch_id: The Kings Accept the Gifts
+    branch_conditions: The kings decide a rich young king is better than a war.
+    branch_outcomes: They take the gifts and watch him warily.
+    changes:
+      - path: character.King Lot of Orkney.关系.Arthur
+        op: set
+        value: Acquainted
+      - path: character.King Uriens of Gore.关系.Arthur
+        op: set
+        value: Acquainted

@@ -1,0 +1,31 @@
+event_id: Rience Demands Arthur's Beard
+summary: A messenger from Rience tells Arthur that his master has beaten eleven kings and trimmed a mantle with their beards, and demands Arthur's beard to finish it.
+main_type: Court
+tags:
+  - Embassy
+outcomes:
+  - Relationship Change
+trigger_time:
+  earliest: AD500-07-01
+  latest: AD500-07-10
+location:
+  - Caerleon
+confirmation_policy: auto
+core_participants:
+  - Arthur
+  - King Rience
+prerequisites:
+  event_confirmed:
+    event_id: Rience Ravages Cameliard
+default_branch: Arthur Sends a Scornful Answer
+branches:
+  - branch_id: Arthur Sends a Scornful Answer
+    branch_conditions: Arthur hears the message out.
+    branch_outcomes: He tells the messenger his beard is too young for trimming and that Rience will lose his head.
+    changes:
+      - path: character.Arthur.关系.King Rience
+        op: set
+        value: Hostile
+      - path: character.King Rience.关系.Arthur
+        op: set
+        value: Hostile

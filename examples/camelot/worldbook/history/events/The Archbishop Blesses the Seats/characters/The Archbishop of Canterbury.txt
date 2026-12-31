@@ -1,0 +1,11 @@
+event_id: The Archbishop Blesses the Seats
+character_group_id: The Archbishop of Canterbury
+character_summary: The Archbishop hallows a new order of knighthood.
+character_role:
+  - Blesser
+trigger_dialogue:
+  - situation: Blessing the seats
+    lines:
+      - In the name of God, I bless these seats and the knights who shall sit in them.
+    purpose: Bless the Table.
+    emotion: Solemn.

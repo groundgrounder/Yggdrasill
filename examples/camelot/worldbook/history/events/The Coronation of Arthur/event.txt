@@ -1,0 +1,43 @@
+event_id: The Coronation of Arthur
+summary: Arthur lays the sword on the altar, is made knight by the best man there, and is crowned; he swears to rule with true justice all his days.
+main_type: Court
+tags:
+  - Succession
+  - Feast
+outcomes:
+  - Identity Change
+  - Power Change
+  - Plot Change
+scope: All Logres now has a crowned king, though not all its lords accept him.
+trigger_time:
+  earliest: AD498-06-06
+  latest: AD498-06-20
+location:
+  - Great Church of London
+confirmation_policy: auto
+core_participants:
+  - Arthur
+  - The Archbishop of Canterbury
+prerequisites:
+  event_confirmed:
+    event_id: The Pentecost Trial
+default_branch: Arthur Is Crowned
+branches:
+  - branch_id: Arthur Is Crowned
+    branch_conditions: The Archbishop sets Uther's crown on his head.
+    branch_outcomes: Arthur hears the complaints of the realm and restores lands taken by force since Uther died.
+    changes:
+      - path: world.plot_flags.Throne of Logres
+        op: set
+        value: Crowned
+      - path: character.Arthur.equipment.Crown of Logres
+        op: add
+        value:
+          state: Whole
+          position: On his head at court
+      - path: character.Arthur.职位.House of Pendragon
+        op: set
+        value: High King of Logres
+      - path: character.Arthur.Prowess
+        op: 提升
+        value: Valiant

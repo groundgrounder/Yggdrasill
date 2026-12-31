@@ -1,0 +1,11 @@
+event_id: Ulfius Accuses Igraine
+character_group_id: Queen Igraine
+character_summary: Igraine answers an old knight's charge with an old sorrow.
+character_role:
+  - The accused
+trigger_dialogue:
+  - situation: Ulfius accuses her
+    lines:
+      - Merlin and Uther took my child from me the night he was born. I never knew his name or where he went.
+    purpose: Defend herself.
+    emotion: Grave and steady.

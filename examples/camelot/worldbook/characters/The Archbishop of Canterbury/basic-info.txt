@@ -1,0 +1,9 @@
+name: The Archbishop of Canterbury
+gender: Male
+species: Briton
+origin: Primate of all Britain, who has kept the realm's feasts and its peace while the throne stands empty.
+appearance:
+  build: Old, upright, and thin under heavy vestments.
+abilities:
+  traits: []
+  skill_notes: []

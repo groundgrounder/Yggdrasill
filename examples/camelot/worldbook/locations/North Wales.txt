@@ -1,0 +1,9 @@
+id: North Wales
+类型: Kingdom
+概况: A mountain kingdom of slate and mist, ruled by King Rience, who trims his mantle with the beards of beaten kings.
+coords:
+  - -165 mile
+  - 100 mile
+channels:
+  - target: Cameliard
+    terrain: Hill Path

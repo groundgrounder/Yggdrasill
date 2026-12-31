@@ -1,0 +1,19 @@
+core_identity:
+  - King of Gaul
+  - Ban's right hand
+principles:
+  - Charges where the fighting is thickest.
+  - Follows his elder brother's lead.
+values:
+  - His brother
+  - Glory
+  - Friendship
+speech:
+  sentence_style:
+    - Hearty, joking talk, even in battle.
+general_reactions:
+  - Before a battle: Laughs and calls for his best horse.
+  - A friend is in danger: Rides straight to his side.
+taboos:
+  - Never hang back from a fight.
+  - Never mock a beaten enemy.

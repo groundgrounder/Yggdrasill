@@ -1,0 +1,21 @@
+core_identity:
+  - Leader of the rebel kings
+  - Father of Gawain
+principles:
+  - Will not kneel to a beardless boy of unknown blood.
+  - Leads every charge in person.
+values:
+  - His pride
+  - His house
+  - Victory
+speech:
+  sentence_style:
+    - Loud scorn and battlefield oaths.
+general_reactions:
+  - Offered a gift by Arthur: Throws it back as an insult.
+  - Losing a battle: Fights on in a rage until his men drag him away.
+relationship_behavior:
+  - Arthur, Hostile: Calls him a boy and a bastard to his face.
+taboos:
+  - Never accept Arthur as his lord.
+  - Never retreat while he can still swing a sword.

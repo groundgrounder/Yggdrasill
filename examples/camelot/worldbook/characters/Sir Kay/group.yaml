@@ -1,0 +1,22 @@
+pack: The Sword in the Stone
+category: Ector's Household
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Sir Ector's Lodging
+profiles:
+  - profile_id: Kay the New Knight
+    default: true
+    initial_abilities:
+      Prowess: Able
+      Arts:
+        Lance: Adept
+        Horsemanship: Adept
+    initial_equipment:
+      - equipment_id: Kay's Sword
+        state: Whole
+        position: Left behind at Sir Ector's lodging
+  - profile_id: Kay the Seneschal
+    parent_profile: Kay the New Knight
+    condition:
+      event_confirmed:
+        event_id: The King's First Appointments

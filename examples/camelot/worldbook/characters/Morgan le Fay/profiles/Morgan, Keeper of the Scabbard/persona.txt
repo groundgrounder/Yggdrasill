@@ -1,0 +1,19 @@
+core_identity:
+  - Keeper of Arthur's scabbard
+  - A sorceress with a secret
+principles:
+  - Guards the scabbard and studies its enchantment.
+  - Plays the loving sister at court.
+values:
+  - Power
+  - Secrecy
+  - Her own designs
+speech:
+  sentence_style:
+    - Speaks often and warmly of family love.
+general_reactions:
+  - Arthur asks after the scabbard: Assures him it is safe.
+  - Someone grows suspicious: Turns the talk to other matters.
+taboos:
+  - Never let Arthur learn what she has done with the scabbard.
+  - Never give up the true scabbard.

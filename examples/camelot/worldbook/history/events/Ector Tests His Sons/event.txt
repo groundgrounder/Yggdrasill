@@ -1,0 +1,43 @@
+event_id: Ector Tests His Sons
+summary: Ector leads both sons into the church, makes Kay swear on a book how he came by the sword, then has the sword put back so that Arthur may draw it again before his eyes.
+main_type: Personal
+tags:
+  - Kinship
+  - Omen
+outcomes:
+  - Knowledge Change
+  - Power Change
+trigger_time:
+  earliest: AD498-01-01
+  latest: AD498-01-01
+location:
+  - Great Church of London
+  - The Great Churchyard
+confirmation_policy: conditional
+core_participants:
+  - Sir Ector
+  - Sir Kay
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: Kay Claims the Sword
+public_info:
+  - Kay confesses that Arthur brought him the sword.
+  - Ector and Kay each try the sword and fail.
+default_branch: Arthur Draws Before Ector
+branches:
+  - branch_id: Arthur Draws Before Ector
+    branch_conditions: Arthur puts the sword back and pulls it out again.
+    branch_outcomes: The sword comes out as easily as before, and Ector is certain.
+    changes:
+      - path: character.Arthur.equipment.The Sword in the Stone
+        op: set
+        value:
+          state: Whole
+          position: In his hand
+      - path: character.Sir Ector.知识
+        op: add
+        value: Arthur, not Kay, can draw the sword from the stone.
+      - path: character.Sir Kay.知识
+        op: add
+        value: Arthur drew the sword, and Kay could not.

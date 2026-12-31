@@ -1,0 +1,9 @@
+name: Ulfius
+gender: Male
+species: Briton
+origin: An old knight of Uther's who rode with him in every war and knows the secret of Arthur's birth.
+appearance:
+  build: Grey and thickset, with a veteran's stoop.
+abilities:
+  traits: []
+  skill_notes: []

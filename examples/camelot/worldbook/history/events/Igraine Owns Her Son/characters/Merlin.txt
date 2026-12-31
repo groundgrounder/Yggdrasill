@@ -1,0 +1,14 @@
+event_id: Igraine Owns Her Son
+character_group_id: Merlin
+character_summary: Merlin finally tells the whole story of the birth he arranged.
+character_role:
+  - Witness
+  - Teller of the truth
+knowledge:
+  - He knows Uther took Igraine in the shape of her husband, by his own enchantment.
+trigger_dialogue:
+  - situation: Before the whole court
+    lines:
+      - Hear the truth, all of you. This queen is the King's mother, and I carried him from her bed to Sir Ector's house.
+    purpose: Tell the whole story.
+    emotion: Solemn.

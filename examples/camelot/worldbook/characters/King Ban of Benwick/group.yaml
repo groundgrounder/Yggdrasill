@@ -1,0 +1,16 @@
+display_name: King Ban
+aliases:
+  - Ban
+pack: The Kings' War
+category: Allies Beyond the Sea
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Benwick
+profiles:
+  - profile_id: Ban, Ally from Over the Sea
+    default: true
+    initial_abilities:
+      Prowess: Valiant
+      Arts:
+        Swordplay: Adept
+        Horsemanship: Master

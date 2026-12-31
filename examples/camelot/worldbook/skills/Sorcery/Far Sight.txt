@@ -1,0 +1,9 @@
+id: Far Sight
+类型: Sorcery
+技艺: Prophecy
+门槛: Adept
+简介: Seeing what will happen, or what is happening far away, in dreams and sudden certainties.
+表现:
+  - Warns of ambushes and names the hour of victory.
+代价:
+  - Knowing a doom does not make it possible to turn it aside.

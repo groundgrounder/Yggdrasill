@@ -1,0 +1,11 @@
+event_id: Guinevere Comes to Camelot
+character_group_id: Arthur
+character_summary: Arthur receives his bride and a table for a fellowship.
+character_role:
+  - Bridegroom
+trigger_dialogue:
+  - situation: He sees the Table
+    lines:
+      - This fair lady is more welcome to me than any gift, but no gift could please me more than this Table.
+    purpose: Welcome them.
+    emotion: Glad.

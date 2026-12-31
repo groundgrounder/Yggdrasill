@@ -1,0 +1,19 @@
+core_identity:
+  - A wandering king of terrible strength
+  - Guardian of the forest spring
+principles:
+  - Fights every knight who comes to the fountain.
+  - Spares a beaten foe who yields.
+values:
+  - Prowess
+  - His vow
+  - A fair fight
+speech:
+  sentence_style:
+    - Gruff challenges and hard courtesy.
+general_reactions:
+  - A knight rides past the fountain: Challenges him to joust.
+  - His foe's sword breaks: Demands that he yield or die.
+taboos:
+  - Never refuse a challenge.
+  - Never strike a knight who has yielded.

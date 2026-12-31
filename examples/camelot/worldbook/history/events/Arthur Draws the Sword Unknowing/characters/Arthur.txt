@@ -1,0 +1,13 @@
+event_id: Arthur Draws the Sword Unknowing
+character_group_id: Arthur
+character_summary: On a simple errand, the boy does what no lord in Logres could do.
+character_role:
+  - The unknowing king
+subjective_memory:
+  - He remembers how light the sword felt, as if it wanted to come out.
+trigger_dialogue:
+  - situation: He sees the sword in the stone
+    lines:
+      - I will ride to the churchyard and take the sword with me that sticks in the stone, for my brother Sir Kay shall not be without a sword this day.
+    purpose: Decide to borrow the sword.
+    emotion: Practical and untroubled.

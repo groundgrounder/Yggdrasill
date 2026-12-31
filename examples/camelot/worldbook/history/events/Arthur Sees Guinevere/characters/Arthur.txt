@@ -1,0 +1,13 @@
+event_id: Arthur Sees Guinevere
+character_group_id: Arthur
+character_summary: Arthur meets the woman he will make his queen.
+character_role:
+  - Admirer
+subjective_memory:
+  - He remembers she spoke to him as a man, not as a king.
+trigger_dialogue:
+  - situation: Guinevere teases him about the ride
+    lines:
+      - The wine is very good, my lady. The company is better.
+    purpose: Answer her wit.
+    emotion: Shy, then bold.

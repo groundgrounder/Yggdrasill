@@ -1,0 +1,7 @@
+summary: Queen Igraine is summoned to the court of the King whom Merlin calls her son.
+events:
+  - Igraine Is Summoned to Court
+  - Ulfius Accuses Igraine
+  - Igraine Owns Her Son
+endings:
+  - event_id: Igraine Owns Her Son

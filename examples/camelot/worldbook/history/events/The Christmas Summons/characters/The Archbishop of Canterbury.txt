@@ -1,0 +1,11 @@
+event_id: The Christmas Summons
+character_group_id: The Archbishop of Canterbury
+character_summary: He gathers the realm into one church to wait on heaven.
+character_role:
+  - Summoner
+trigger_dialogue:
+  - situation: Sending out the summons
+    lines:
+      - Let every lord and knight come to London by Christmas, on pain of cursing, to pray for a sign.
+    purpose: Issue the summons.
+    emotion: Commanding.

@@ -1,0 +1,13 @@
+event_id: Merlin Counsels an Alliance
+character_group_id: Merlin
+character_summary: Merlin looks months ahead and sees a battle that cannot be won alone.
+character_role:
+  - War counsellor
+knowledge:
+  - He has foreseen the size of the host the eleven kings will raise.
+trigger_dialogue:
+  - situation: In council
+    lines:
+      - The kings will come again with eleven banners. Send over the sea to Ban and Bors, and promise them help against Claudas.
+    purpose: Give counsel.
+    emotion: Urgent.

@@ -1,0 +1,11 @@
+event_id: Merlin Casts Pellinore Asleep
+character_group_id: Arthur
+character_summary: Arthur owes his life to Merlin again.
+character_role:
+  - Rescued king
+trigger_dialogue:
+  - situation: Pellinore falls
+    lines:
+      - Merlin, what have you done? Have you killed the best knight I ever met?
+    purpose: Protest.
+    emotion: Shocked.

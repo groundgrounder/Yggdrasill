@@ -1,0 +1,14 @@
+event_id: Merlin Counsels the Archbishop
+character_group_id: The Archbishop of Canterbury
+character_summary: The Archbishop weighs a sorcerer's promise against the ruin of the realm.
+character_role:
+  - The listener
+  - Shepherd of the realm
+knowledge:
+  - He knows the barons will come if he threatens them with cursing.
+trigger_dialogue:
+  - situation: Merlin finishes speaking
+    lines:
+      - If this is God's work, I will call them. If it is yours alone, Merlin, may God forgive us both.
+    purpose: Agree with misgiving.
+    emotion: Wary.

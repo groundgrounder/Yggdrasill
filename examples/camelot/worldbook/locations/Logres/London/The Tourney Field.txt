@@ -1,0 +1,6 @@
+id: The Tourney Field
+类型: Field
+概况: A trampled meadow outside the northern wall, fenced with lists and bright with pavilions on feast days.
+coords:
+  - -1100 yard
+  - 1000 yard

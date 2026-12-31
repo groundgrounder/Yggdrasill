@@ -1,0 +1,19 @@
+pack: The Sword in the Stone
+category: Counsel and Craft
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: London
+profiles:
+  - profile_id: Merlin the Hidden Counsellor
+    default: true
+    initial_abilities:
+      Prowess: Untried
+      Arts:
+        Enchantment: Master
+        Prophecy: Master
+        Healing: Adept
+  - profile_id: Merlin the King's Prophet
+    parent_profile: Merlin the Hidden Counsellor
+    condition:
+      event_confirmed:
+        event_id: The Coronation of Arthur

@@ -1,0 +1,10 @@
+name: Kay
+gender: Male
+species: Briton
+origin: Elder son of Sir Ector, knighted at the last Hallowmass and eager to win a name at the New Year jousts.
+appearance:
+  build: Lean and restless, with a sharp face and a sharper tongue.
+abilities:
+  traits:
+    - A capable jouster and a tireless manager of other men's business.
+  skill_notes: []

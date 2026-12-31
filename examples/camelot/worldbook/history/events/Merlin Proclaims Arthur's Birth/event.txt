@@ -1,0 +1,34 @@
+event_id: Merlin Proclaims Arthur's Birth
+summary: Merlin goes before the rebel kings and tells them Arthur is the son of Uther Pendragon and Igraine, born in wedlock, and that he shall be king of all Britain.
+main_type: Court
+tags:
+  - Kinship
+  - Counsel
+outcomes:
+  - Knowledge Change
+  - Plot Change
+trigger_time:
+  earliest: AD499-05-23
+  latest: AD499-05-26
+location:
+  - Caerleon
+confirmation_policy: auto
+core_participants:
+  - Merlin
+  - King Lot of Orkney
+prerequisites:
+  event_confirmed:
+    event_id: The Pentecost Feast at Caerleon
+    branch_id: The Kings Spurn the Gifts
+default_branch: Lot Scorns the Tale
+branches:
+  - branch_id: Lot Scorns the Tale
+    branch_conditions: Some kings believe Merlin; Lot laughs at him.
+    branch_outcomes: Lot calls Merlin a witch and swears the boy shall not rule him.
+    changes:
+      - path: world.plot_flags.Arthur's Birth
+        op: set
+        value: Proclaimed by Merlin
+      - path: character.King Lot of Orkney.知识
+        op: add
+        value: Merlin claims Arthur is the son of Uther and Igraine.

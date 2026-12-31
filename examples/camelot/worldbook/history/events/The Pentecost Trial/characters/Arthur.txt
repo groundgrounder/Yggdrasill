@@ -1,0 +1,11 @@
+event_id: The Pentecost Trial
+character_group_id: Arthur
+character_summary: The common folk sweep aside the barons' delay.
+character_role:
+  - The people's choice
+trigger_dialogue:
+  - situation: The commons cry his name
+    lines:
+      - Then I will be your king, and I will be a just one.
+    purpose: Accept the people.
+    emotion: Clear and steady.

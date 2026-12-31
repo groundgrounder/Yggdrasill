@@ -1,0 +1,25 @@
+event_id: The Stone in the Churchyard
+summary: After the first mass on Christmas morning, a great square stone appears in the churchyard, with a steel anvil on it and a naked sword stuck through the anvil.
+main_type: Realm
+tags:
+  - Omen
+  - Succession
+outcomes:
+  - Chronicle
+trigger_time:
+  earliest: AD497-12-25
+  latest: AD497-12-25
+location:
+  - The Great Churchyard
+confirmation_policy: auto
+core_participants: []
+prerequisites:
+  event_confirmed:
+    event_id: The Realm Without a King
+public_info:
+  - Letters of gold on the stone say that whoever pulls the sword from the stone and anvil is rightwise king born of all England.
+default_branch: The Sword Stands Fast
+branches:
+  - branch_id: The Sword Stands Fast
+    branch_conditions: The people see the marvel.
+    branch_outcomes: The stone becomes the talk of London, and the lords wait for high mass to end.

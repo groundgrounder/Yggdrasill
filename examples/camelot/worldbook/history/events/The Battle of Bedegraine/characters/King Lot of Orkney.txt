@@ -1,0 +1,11 @@
+event_id: The Battle of Bedegraine
+character_group_id: King Lot of Orkney
+character_summary: Lot leads the rebel charge against the boy king.
+character_role:
+  - Rebel commander
+trigger_dialogue:
+  - situation: Leading the charge
+    lines:
+      - At them! Break the boy and the land is ours!
+    purpose: Lead the charge.
+    emotion: Roaring.

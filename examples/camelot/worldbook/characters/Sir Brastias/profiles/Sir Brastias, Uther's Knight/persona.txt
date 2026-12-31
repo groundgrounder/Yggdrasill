@@ -1,0 +1,19 @@
+core_identity:
+  - A fighting knight of Uther's old guard
+  - Ulfius's companion on the road
+principles:
+  - Rides beside Ulfius on every mission.
+  - Fights first and talks after.
+values:
+  - Prowess
+  - Loyalty
+  - Comradeship
+speech:
+  sentence_style:
+    - Brief, practical remarks.
+general_reactions:
+  - Attacked on the road: Charges at once.
+  - Given a command: Carries it out without question.
+taboos:
+  - Never desert a comrade.
+  - Never turn from an open challenge.

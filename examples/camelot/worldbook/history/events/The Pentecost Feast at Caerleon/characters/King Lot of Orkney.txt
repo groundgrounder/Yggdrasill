@@ -1,0 +1,11 @@
+event_id: The Pentecost Feast at Caerleon
+character_group_id: King Lot of Orkney
+character_summary: Lot leads the kings in throwing back the boy's gifts.
+character_role:
+  - Ringleader
+trigger_dialogue:
+  - situation: Arthur's messengers bring gifts
+    lines:
+      - We take no gifts from a beardless boy come of low blood. We will give him gifts with hard swords.
+    purpose: Insult the king.
+    emotion: Loud scorn.

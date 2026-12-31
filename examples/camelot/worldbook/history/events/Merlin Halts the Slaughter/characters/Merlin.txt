@@ -1,0 +1,11 @@
+event_id: Merlin Halts the Slaughter
+character_group_id: Merlin
+character_summary: Merlin stops a victory before it becomes a massacre.
+character_role:
+  - Peacemaker
+trigger_dialogue:
+  - situation: Arthur is still killing
+    lines:
+      - Have you not done enough? Of all that host you have left only a remnant alive. It is time to stop, for God is angry with you.
+    purpose: End the slaughter.
+    emotion: Thunderous.

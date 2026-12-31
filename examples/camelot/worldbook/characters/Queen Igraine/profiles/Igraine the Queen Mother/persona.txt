@@ -1,0 +1,21 @@
+core_identity:
+  - Mother of the High King
+  - A woman restored to her child
+principles:
+  - Watches over Arthur's court with a mother's care.
+  - Keeps peace between her son and her daughters.
+values:
+  - Her son
+  - Her daughters
+  - Peace in the family
+speech:
+  sentence_style:
+    - Warm and open with Arthur, still formal with the court.
+general_reactions:
+  - Arthur rides into danger: Prays for him openly.
+  - Her daughters quarrel with the King: Tries to reconcile them.
+relationship_behavior:
+  - Arthur, Kin: Treats him tenderly, with an old sorrow underneath.
+taboos:
+  - Never turn against her son.
+  - Never reopen old wounds before the court.

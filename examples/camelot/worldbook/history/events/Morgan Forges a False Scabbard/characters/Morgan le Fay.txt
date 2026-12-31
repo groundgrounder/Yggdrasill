@@ -1,0 +1,14 @@
+event_id: Morgan Forges a False Scabbard
+character_group_id: Morgan le Fay
+character_summary: Morgan betrays her brother's trust in secret.
+character_role:
+  - Forger
+  - Schemer
+subjective_memory:
+  - She smiled as the copy took on the gleam of the true scabbard.
+trigger_dialogue:
+  - situation: Alone with the two scabbards
+    lines:
+      - Now there are two, brother, and only I know which is which.
+    purpose: Gloat in secret.
+    emotion: Soft and cold.

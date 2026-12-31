@@ -1,0 +1,11 @@
+id: Sir Ector's Lodging
+类型: Lodging
+概况: A rented house near the river where Sir Ector and his sons stay for the winter gathering.
+风物:
+  - On tourney days the household locks the doors and goes out to watch.
+coords:
+  - 600 yard
+  - -300 yard
+channels:
+  - target: The Tourney Field
+    terrain: Street

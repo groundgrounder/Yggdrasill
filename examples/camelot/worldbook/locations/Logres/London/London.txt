@@ -1,0 +1,22 @@
+id: London
+类型: City
+概况: The greatest city of Logres, walled above the Thames, where the barons gather whenever the realm must choose.
+coords:
+  - 0 mile
+  - 0 mile
+channels:
+  - target: Saint Albans
+    terrain: Old Road
+  - target: Canterbury
+    terrain: Old Road
+  - target: Camelot
+    terrain: Old Road
+  - target: Forest of Bedegraine
+    terrain: Old Road
+basemap:
+  file: London.svg
+  bounds:
+    - -1500 yard
+    - -950 yard
+    - 1100 yard
+    - 1300 yard

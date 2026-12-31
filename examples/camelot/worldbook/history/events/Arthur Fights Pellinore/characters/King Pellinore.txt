@@ -1,0 +1,11 @@
+event_id: Arthur Fights Pellinore
+character_group_id: King Pellinore
+character_summary: Pellinore fights an unknown young knight who will not yield.
+character_role:
+  - Champion
+trigger_dialogue:
+  - situation: Arthur's sword breaks
+    lines:
+      - Yield, or you are dead.
+    purpose: Demand surrender.
+    emotion: Hard.

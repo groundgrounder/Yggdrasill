@@ -1,0 +1,12 @@
+event_id: The White Hart at the Wedding Feast
+character_group_id: Merlin
+character_summary: Merlin turns a marvel into the first quests of the Table.
+character_role:
+  - Herald of adventure
+entry_conditions: He stands when the hart bursts through the hall door.
+trigger_dialogue:
+  - situation: The hart has run through the hall
+    lines:
+      - My lord, you may not leave these adventures so lightly. Send knights after them.
+    purpose: Lay the quests.
+    emotion: Urgent.

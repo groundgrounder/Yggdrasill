@@ -1,0 +1,17 @@
+display_name: King Lot
+aliases:
+  - Lot
+pack: The Kings' War
+category: Rebel Kings
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Orkney
+profiles:
+  - profile_id: Lot the Rebel King
+    default: true
+    initial_abilities:
+      Prowess: Valiant
+      Arts:
+        Swordplay: Adept
+        Horsemanship: Adept
+        Lance: Adept

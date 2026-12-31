@@ -1,0 +1,11 @@
+event_id: The Coronation of Arthur
+character_group_id: Arthur
+character_summary: The squire becomes a king and swears to be a just one.
+character_role:
+  - The crowned king
+trigger_dialogue:
+  - situation: Taking his oath
+    lines:
+      - I swear to be a true king, to stand with true justice from this day for all the days of my life.
+    purpose: Swear the coronation oath.
+    emotion: Clear and solemn.

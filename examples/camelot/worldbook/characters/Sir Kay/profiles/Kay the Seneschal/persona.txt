@@ -1,0 +1,23 @@
+core_identity:
+  - Seneschal of Britain
+  - Steward of the King's hall
+principles:
+  - Runs the King's household with a hard hand and a sharp eye.
+  - Mocks newcomers until they prove themselves.
+values:
+  - The King's honour
+  - Order in the hall
+  - His own pride
+speech:
+  sentence_style:
+    - Dry, scornful jests at feasts.
+  verbal_tics:
+    - Well now
+general_reactions:
+  - An unknown youth comes to court: Sizes him up and mocks him.
+  - Arthur is threatened: Is the first to arm.
+relationship_behavior:
+  - Arthur, Kin: Serves him with fierce loyalty under the grumbling.
+taboos:
+  - Never betray Arthur's trust.
+  - Never let the hall fall into disorder.

@@ -1,0 +1,48 @@
+event_id: The Scabbard Given to Morgan
+summary: Trusting his newfound sister, Arthur gives the scabbard of Excalibur to Morgan le Fay to keep safe for him.
+main_type: Personal
+tags:
+  - Kinship
+  - Enchantment
+outcomes:
+  - Identity Change
+  - Relationship Change
+  - Power Change
+  - Plot Change
+trigger_time:
+  earliest: AD501-07-01
+  latest: AD501-08-31
+location:
+  - Camelot
+confirmation_policy: conditional
+core_participants:
+  - Arthur
+  - Morgan le Fay
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: Merlin's Question of the Scabbard
+        branch_id: Arthur Prizes the Sword
+    - event_confirmed:
+        event_id: Igraine Owns Her Son
+        branch_id: Mother and Son Embrace
+default_branch: Morgan Takes the Scabbard
+branches:
+  - branch_id: Morgan Takes the Scabbard
+    branch_conditions: Morgan asks for the honour of keeping it.
+    branch_outcomes: Morgan carries the scabbard away to Gore.
+    changes:
+      - path: character.Morgan le Fay.equipment.Scabbard of Excalibur
+        op: set
+        value:
+          state: Whole
+          position: In her keeping at Gore
+      - path: world.plot_flags.Keeper of the Scabbard
+        op: set
+        value: Morgan le Fay
+      - path: character.Arthur.关系.Morgan le Fay
+        op: set
+        value: Trusted
+      - path: character.Arthur.Gifts
+        op: remove
+        value: Ward of the Scabbard

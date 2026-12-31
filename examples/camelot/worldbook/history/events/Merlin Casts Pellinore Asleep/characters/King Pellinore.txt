@@ -1,0 +1,11 @@
+event_id: Merlin Casts Pellinore Asleep
+character_group_id: King Pellinore
+character_summary: Pellinore falls asleep in the middle of victory.
+character_role:
+  - Enchanted knight
+trigger_dialogue:
+  - situation: As sleep takes him
+    lines:
+      - What... sorcery is this...
+    purpose: Resist the spell.
+    emotion: Fading.

@@ -1,0 +1,32 @@
+event_id: Griflet Rides to the Fountain
+summary: Griflet begs Arthur for knighthood so that he may fight the knight at the fountain; Arthur knights him, and Pellinore leaves him wounded on the ground.
+main_type: Personal
+tags:
+  - Chivalry
+outcomes:
+  - Identity Change
+  - Relationship Change
+trigger_time:
+  earliest: AD500-06-01
+  latest: AD500-06-03
+location:
+  - Pellinore's Fountain
+confirmation_policy: conditional
+core_participants:
+  - Sir Griflet
+  - King Pellinore
+prerequisites:
+  event_confirmed:
+    event_id: The Coronation of Arthur
+default_branch: Griflet Is Unhorsed
+branches:
+  - branch_id: Griflet Is Unhorsed
+    branch_conditions: Pellinore's spear is too much for a new knight.
+    branch_outcomes: Griflet is carried back to court badly hurt, and Arthur resolves to ride out himself.
+    changes:
+      - path: character.Sir Griflet.身份
+        op: add
+        value: Knight of the King's own making
+      - path: character.King Pellinore.关系.Sir Griflet
+        op: set
+        value: Acquainted

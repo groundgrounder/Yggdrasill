@@ -1,0 +1,33 @@
+event_id: Pellinore Takes His Seat
+summary: Merlin seats King Pellinore beside the Siege Perilous, and young Gawain, whose father Pellinore slew, burns with anger at the honour.
+main_type: Court
+tags:
+  - Chivalry
+outcomes:
+  - Identity Change
+  - Relationship Change
+trigger_time:
+  earliest: AD501-05-20
+  latest: AD501-05-21
+location:
+  - Hall of the Round Table
+confirmation_policy: conditional
+core_participants:
+  - King Pellinore
+  - Sir Gawain
+  - Merlin
+prerequisites:
+  event_confirmed:
+    event_id: The Archbishop Blesses the Seats
+default_branch: Gawain Swallows His Wrath
+branches:
+  - branch_id: Gawain Swallows His Wrath
+    branch_conditions: Gawain's brother holds him back.
+    branch_outcomes: Gawain waits for a better time, and the feast goes on.
+    changes:
+      - path: character.King Pellinore.职位.Fellowship of the Round Table
+        op: set
+        value: Knight of the Round Table
+      - path: character.Sir Gawain.关系.King Pellinore
+        op: set
+        value: Hostile

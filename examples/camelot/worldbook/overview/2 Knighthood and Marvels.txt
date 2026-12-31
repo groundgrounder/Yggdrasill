@@ -1,0 +1,8 @@
+Knighthood:
+  - Knights are made by other knights, often on a feast day, and a new knight is expected to seek adventure and win worship.
+  - Jousts and tournaments are held at the great feasts of Christmas, Easter, Pentecost, and Hallowmass.
+Marvels:
+  - "Wonders happen in this land: swords in stones, arms rising from lakes, hounds and harts running through feasting halls. People accept them with awe rather than disbelief."
+  - Merlin the prophet sees what is coming, and the Lady of the Lake keeps a palace beneath the water. Enchantment is rare, powerful, and always has a price.
+Feasts and Faith:
+  - The great church feasts mark the year, and the Archbishop of Canterbury keeps order among the barons while there is no king.

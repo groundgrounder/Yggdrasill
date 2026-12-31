@@ -1,0 +1,11 @@
+event_id: The Easter Trial
+character_group_id: Arthur
+character_summary: Arthur draws again and learns that some men would kill him for it.
+character_role:
+  - Claimant under guard
+trigger_dialogue:
+  - situation: Barons mutter against him
+    lines:
+      - Set it back in the stone as often as you like. I will draw it every time.
+    purpose: Answer the doubters.
+    emotion: Calm and stubborn.

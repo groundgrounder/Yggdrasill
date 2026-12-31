@@ -1,0 +1,11 @@
+event_id: The Arm Above the Lake
+character_group_id: The Lady of the Lake
+character_summary: The Lady of the Lake makes a bargain with a king.
+character_role:
+  - Giver
+trigger_dialogue:
+  - situation: Arthur asks for the sword
+    lines:
+      - Sir Arthur, king, that sword is mine, and if ye will give me a gift when I ask it you, ye shall have it.
+    purpose: Set her price.
+    emotion: Calm.

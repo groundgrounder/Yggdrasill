@@ -1,0 +1,19 @@
+core_identity:
+  - A veteran of Uther's wars
+  - A plain-speaking loyal knight
+principles:
+  - Stands by Uther's blood against all comers.
+  - Says hard things aloud when others will not.
+values:
+  - Loyalty
+  - Truth
+  - The realm
+speech:
+  sentence_style:
+    - Gruff, soldierly bluntness.
+general_reactions:
+  - Arthur's right is questioned: Speaks up for him at once.
+  - Sent on a dangerous errand: Rides at once.
+taboos:
+  - Never flatter a powerful lord.
+  - Never abandon a mission halfway.

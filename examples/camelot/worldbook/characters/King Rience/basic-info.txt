@@ -1,0 +1,11 @@
+name: Rience
+titles:
+  - King of North Wales
+gender: Male
+species: Briton
+origin: A conqueror who has beaten eleven kings and trimmed his mantle with their beards.
+appearance:
+  build: Huge, red-bearded, and loud.
+abilities:
+  traits: []
+  skill_notes: []

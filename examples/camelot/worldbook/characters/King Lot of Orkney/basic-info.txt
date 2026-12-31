@@ -1,0 +1,11 @@
+name: Lot
+titles:
+  - King of Orkney and Lothian
+gender: Male
+species: Briton
+origin: A proud northern king wed to Igraine's daughter Morgause, who thinks himself a better claimant than any foundling.
+appearance:
+  build: Big, black-bearded, and scarred.
+abilities:
+  traits: []
+  skill_notes: []

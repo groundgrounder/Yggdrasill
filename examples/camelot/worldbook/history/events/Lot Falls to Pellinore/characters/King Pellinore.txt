@@ -1,0 +1,11 @@
+event_id: Lot Falls to Pellinore
+character_group_id: King Pellinore
+character_summary: Pellinore fights for Arthur and kills a king.
+character_role:
+  - Arthur's champion
+trigger_dialogue:
+  - situation: Standing over Lot
+    lines:
+      - He was a brave king. Tell his sons he died with a sword in his hand.
+    purpose: Honour the dead.
+    emotion: Heavy.

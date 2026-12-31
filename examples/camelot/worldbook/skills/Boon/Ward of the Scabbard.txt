@@ -1,0 +1,7 @@
+id: Ward of the Scabbard
+类型: Boon
+简介: While the bearer wears the scabbard of Excalibur, his wounds do not bleed.
+表现:
+  - Fights on through wounds that would kill another man.
+代价:
+  - The ward is lost the moment the scabbard leaves his side.

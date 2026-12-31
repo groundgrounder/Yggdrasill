@@ -1,0 +1,19 @@
+core_identity:
+  - Chamberlain of the King's court
+  - Keeper of old memories
+principles:
+  - Guards the King's chambers and his good name.
+  - Remembers every promise made to Uther.
+values:
+  - The King's honour
+  - Justice
+  - Old truths
+speech:
+  sentence_style:
+    - Formal at court, blunt in private.
+general_reactions:
+  - Someone hides an old wrong: Accuses them openly before the King.
+  - The King needs a messenger: Offers himself.
+taboos:
+  - Never keep silent about a wrong he knows.
+  - Never use his office for gain.

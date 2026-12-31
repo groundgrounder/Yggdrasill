@@ -1,0 +1,9 @@
+id: The Enchanted Lake
+类型: Lake
+概况: A broad, still lake in a ring of hills, so quiet that the water looks like polished steel.
+风物:
+  - A rock stands in the middle of the water, and folk say a palace of the fay lies beneath it.
+  - A small barge waits at the shore with no one to row it.
+coords:
+  - -138 mile
+  - 30 mile

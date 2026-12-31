@@ -1,0 +1,12 @@
+event_id: The Wedding at Saint Stephen's
+character_group_id: Guinevere
+character_summary: Guinevere becomes Queen.
+character_role:
+  - Bride
+  - Queen
+trigger_dialogue:
+  - situation: Saying her vows
+    lines:
+      - And I take you, Arthur, my lord and king, and I will stand beside you all my days.
+    purpose: Wed him.
+    emotion: Clear and glad.

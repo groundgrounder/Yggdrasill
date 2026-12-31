@@ -1,0 +1,11 @@
+name: Leodegrance
+titles:
+  - King of Cameliard
+gender: Male
+species: Briton
+origin: A loyal friend of Uther, who received the Round Table from him and has kept it ever since.
+appearance:
+  build: Gentle, stooped, and anxious.
+abilities:
+  traits: []
+  skill_notes: []

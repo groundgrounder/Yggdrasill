@@ -1,0 +1,11 @@
+event_id: Ector Tests His Sons
+character_group_id: Arthur
+character_summary: Arthur draws the sword again with no effort, not understanding why his father has gone pale.
+character_role:
+  - The proven king
+trigger_dialogue:
+  - situation: Ector asks how he came by the sword
+    lines:
+      - I found the lodging shut, and I would not have my brother go without a sword. So I took the one in the churchyard.
+    purpose: Explain simply.
+    emotion: Puzzled and honest.

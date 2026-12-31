@@ -1,0 +1,11 @@
+event_id: Leodegrance Gives the Round Table
+character_group_id: Guinevere
+character_summary: Guinevere learns she is to be Queen of Logres.
+character_role:
+  - Bride
+trigger_dialogue:
+  - situation: Her father tells her the news
+    lines:
+      - Then I shall go to Camelot, and the Table shall go with me.
+    purpose: Accept.
+    emotion: Composed, with a flush of joy.

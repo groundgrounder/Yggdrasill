@@ -1,0 +1,17 @@
+pack: The Round Table
+category: Cameliard
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Castle of Cameliard
+profiles:
+  - profile_id: Guinevere of Cameliard
+    default: true
+    initial_abilities:
+      Prowess: Untried
+      Arts:
+        Healing: Novice
+  - profile_id: Guinevere, Queen of Logres
+    parent_profile: Guinevere of Cameliard
+    condition:
+      event_confirmed:
+        event_id: The Wedding at Saint Stephen's

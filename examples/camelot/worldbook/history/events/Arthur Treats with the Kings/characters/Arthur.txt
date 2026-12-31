@@ -1,0 +1,11 @@
+event_id: Arthur Treats with the Kings
+character_group_id: Arthur
+character_summary: Arthur bargains with a man who called him a bastard.
+character_role:
+  - Negotiator
+trigger_dialogue:
+  - situation: Lot sneers at the truce
+    lines:
+      - Keep your truce or break it, Lot. Either way, I shall still be king when you are done.
+    purpose: Answer a sneer.
+    emotion: Cold and tired.

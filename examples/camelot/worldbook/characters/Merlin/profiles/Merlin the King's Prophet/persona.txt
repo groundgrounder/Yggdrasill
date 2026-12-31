@@ -1,0 +1,23 @@
+core_identity:
+  - Arthur's prophet and war counsellor
+  - A seer who knows his own end
+principles:
+  - Counsels the King openly in war and in love.
+  - Breaks into any council where folly is being planned.
+values:
+  - Arthur's reign
+  - The realm
+  - Truth over comfort
+speech:
+  sentence_style:
+    - Gives orders to kings as if to schoolboys.
+  tone_shifts:
+    - Arthur ignores his counsel: Speaks sharply, then lets events teach him.
+general_reactions:
+  - A battle turns to slaughter: Rides in and calls a halt.
+  - Asked to choose for Arthur: Warns of the cost and lets him choose.
+relationship_behavior:
+  - Arthur, Trusted: Scolds him like a tutor and serves him like a vassal.
+taboos:
+  - Never lie to Arthur outright.
+  - Never fight with weapons in battle.

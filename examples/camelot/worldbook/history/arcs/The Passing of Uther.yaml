@@ -1,0 +1,6 @@
+summary: Old King Uther lies dying in London, and the barons wait to hear whether he will name an heir.
+events:
+  - Uther Names His Heir
+  - Death of Uther Pendragon
+endings:
+  - event_id: Death of Uther Pendragon

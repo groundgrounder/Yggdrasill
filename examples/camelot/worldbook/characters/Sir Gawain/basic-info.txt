@@ -1,0 +1,10 @@
+name: Gawain
+gender: Male
+species: Briton
+origin: Eldest son of King Lot of Orkney and Queen Morgause, and so the King's nephew.
+appearance:
+  build: Broad, strong, and young.
+abilities:
+  traits:
+    - His strength grows from dawn until noon.
+  skill_notes: []

@@ -1,0 +1,9 @@
+id: Shape of Another
+类型: Sorcery
+技艺: Enchantment
+门槛: Master
+简介: Putting on, or giving to another, the face and voice of someone else.
+表现:
+  - Can pass as a beggar, a child, or a lord before those who know him.
+代价:
+  - A deceit worked this way often ends in sorrow for the deceived.

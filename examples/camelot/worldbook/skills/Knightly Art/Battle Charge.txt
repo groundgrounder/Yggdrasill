@@ -1,0 +1,9 @@
+id: Battle Charge
+类型: Knightly Art
+技艺: Horsemanship
+门槛: Adept
+简介: Leading a body of horsemen in a single crashing charge.
+表现:
+  - Breaks a wavering line and turns retreat into rout.
+代价:
+  - Horses spent in the charge cannot be used again that day.

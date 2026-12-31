@@ -1,0 +1,24 @@
+aliases:
+  - Morgan
+pack: The Kings' War
+category: The Fay
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Gore
+profiles:
+  - profile_id: Morgan, Queen of Gore
+    default: true
+    initial_abilities:
+      Prowess: Untried
+      Arts:
+        Enchantment: Adept
+        Healing: Adept
+  - profile_id: Morgan, Keeper of the Scabbard
+    parent_profile: Morgan, Queen of Gore
+    condition:
+      event_confirmed:
+        event_id: The Scabbard Given to Morgan
+    initial_abilities:
+      Prowess: Untried
+      Arts:
+        Enchantment: Master

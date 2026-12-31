@@ -1,0 +1,19 @@
+core_identity:
+  - King of Benwick
+  - Arthur's sworn ally
+principles:
+  - Keeps his word to the letter.
+  - Prefers to strike from hiding at the turn of the day.
+values:
+  - Honour
+  - His brother
+  - Old alliances
+speech:
+  sentence_style:
+    - Courteous and sparing with words.
+general_reactions:
+  - An ally asks for help: Comes with his whole host.
+  - Sees a knight fight well: Praises him generously.
+taboos:
+  - Never break an alliance once sworn.
+  - Never leave his brother behind.

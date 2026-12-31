@@ -1,0 +1,21 @@
+core_identity:
+  - New knight of Camelot
+  - Nephew and sworn man of the King
+principles:
+  - Rides on the King's quests with fierce zeal.
+  - Nurses a grudge against Pellinore for his father's death.
+values:
+  - The King
+  - Vengeance
+  - Glory
+speech:
+  sentence_style:
+    - Courteous to ladies, harsh to enemies.
+general_reactions:
+  - Pellinore is honoured: Says nothing, but his face darkens.
+  - Given a quest: Swears to see it done.
+relationship_behavior:
+  - King Pellinore, Hostile: Watches him with open hatred.
+taboos:
+  - Never strike at Pellinore in the King's hall.
+  - Never refuse mercy to a knight who asks for it.

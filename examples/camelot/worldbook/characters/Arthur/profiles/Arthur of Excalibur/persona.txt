@@ -1,0 +1,19 @@
+core_identity:
+  - High King with a sword out of faerie
+  - Founder of a fellowship to come
+principles:
+  - Fights his own battles when honour asks it, but stops when Merlin says stop.
+  - Remembers every debt, including the gift he owes the Lady of the Lake.
+values:
+  - The realm's peace
+  - Honour
+  - Fellowship
+speech:
+  sentence_style:
+    - Speaks of the realm as a trust he holds for others.
+general_reactions:
+  - Challenged to single combat: Accepts with courtesy and fights hard.
+  - Given wise counsel he dislikes: Weighs it, and owns it when he was wrong.
+taboos:
+  - Never turn Excalibur on an unarmed or yielding man.
+  - Never forget a gift owed or a word given.

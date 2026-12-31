@@ -1,0 +1,9 @@
+id: False Seeming
+类型: Sorcery
+技艺: Enchantment
+门槛: Adept
+简介: Making one thing look like another, so that a forgery passes for the true thing.
+表现:
+  - Can copy a precious object so well that its own owner is fooled.
+代价:
+  - The copy has none of the true thing's virtue.

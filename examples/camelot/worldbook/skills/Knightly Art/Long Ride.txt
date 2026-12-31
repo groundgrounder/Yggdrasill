@@ -1,0 +1,7 @@
+id: Long Ride
+类型: Knightly Art
+技艺: Horsemanship
+门槛: Novice
+简介: Riding far and fast, changing horses and sleeping in the saddle.
+表现:
+  - Carries a message or a warning across the realm in a few days.

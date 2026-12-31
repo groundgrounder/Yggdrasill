@@ -1,0 +1,19 @@
+core_identity:
+  - A proud young prince of Orkney
+  - Arthur's nephew
+principles:
+  - Defends the honour of his house fiercely.
+  - Seeks knighthood from his uncle the King.
+values:
+  - Honour
+  - Kinship
+  - Prowess
+speech:
+  sentence_style:
+    - Eager, hot-tempered speech.
+general_reactions:
+  - His father is insulted: Reaches for his sword.
+  - Meets his uncle the King: Kneels and asks to be made knight.
+taboos:
+  - Never forget a wrong done to Orkney.
+  - Never show fear before older knights.

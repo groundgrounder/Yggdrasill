@@ -1,0 +1,87 @@
+locations:
+  organization: hierarchy
+  fields:
+    类型:
+      required: true
+      values:
+        - Realm
+        - Kingdom
+        - City
+        - Town
+        - Castle
+        - Church
+        - Churchyard
+        - Lodging
+        - Field
+        - Hall
+        - Forest
+        - Lake
+        - Wilderness
+    概况:
+      required: true
+      shape: text
+    风物:
+      shape: text_list
+equipment:
+  organization: category
+  levels:
+    - 类型
+  fields:
+    类型:
+      required: true
+      values:
+        - Weapon
+        - Relic
+        - Regalia
+        - Furnishing
+    简介:
+      required: true
+      shape: text
+    特点:
+      shape: text_list
+势力:
+  organization: category
+  levels:
+    - 类型
+  fields:
+    类型:
+      required: true
+      values:
+        - Crown
+        - Rebel Kings
+        - Rival Realm
+        - Ally
+        - Fay
+        - Church
+    构成:
+      shape: text
+    行事特点:
+      shape: text_list
+skills:
+  organization: category
+  levels:
+    - 类型
+  fields:
+    类型:
+      required: true
+      values:
+        - Knightly Art
+        - Sorcery
+        - Boon
+    技艺:
+      values: abilities.Arts
+      applies_to:
+        - Knightly Art
+        - Sorcery
+    门槛:
+      values: ranks.Mastery
+      applies_to:
+        - Knightly Art
+        - Sorcery
+    简介:
+      required: true
+      shape: text
+    表现:
+      shape: text_list
+    代价:
+      shape: text_list

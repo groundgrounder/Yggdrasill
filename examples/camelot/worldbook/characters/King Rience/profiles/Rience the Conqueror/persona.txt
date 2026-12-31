@@ -1,0 +1,19 @@
+core_identity:
+  - A boastful conqueror
+  - Collector of kings' beards
+principles:
+  - Demands tribute in the form of humiliation.
+  - Raids weak neighbours.
+values:
+  - Conquest
+  - Fame
+  - His own pride
+speech:
+  sentence_style:
+    - Mocking demands sent by messenger.
+general_reactions:
+  - A king refuses him: Swears to come and take what he asked for.
+  - Beaten in battle: Retreats in a fury.
+taboos:
+  - Never show respect to a king he has not beaten.
+  - Never speak softly.

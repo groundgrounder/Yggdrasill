@@ -1,0 +1,36 @@
+event_id: The King's First Appointments
+summary: Keeping his promise, Arthur makes Kay seneschal of England, Ulfius his chamberlain, and Brastias warden of the north beyond the Trent.
+main_type: Court
+tags:
+  - Succession
+outcomes:
+  - Identity Change
+trigger_time:
+  earliest: AD498-06-07
+  latest: AD498-06-30
+location:
+  - London
+confirmation_policy: auto
+core_participants:
+  - Arthur
+  - Sir Kay
+  - Sir Ulfius
+  - Sir Brastias
+prerequisites:
+  event_confirmed:
+    event_id: The Coronation of Arthur
+default_branch: Offices Are Given
+branches:
+  - branch_id: Offices Are Given
+    branch_conditions: The new king rewards those who stood by him.
+    branch_outcomes: The old knights of Uther and Ector's son hold the great offices of the realm.
+    changes:
+      - path: character.Sir Kay.职位.House of Pendragon
+        op: set
+        value: Seneschal of England
+      - path: character.Sir Ulfius.职位.House of Pendragon
+        op: set
+        value: Chamberlain
+      - path: character.Sir Brastias.职位.House of Pendragon
+        op: set
+        value: Warden of the North beyond Trent

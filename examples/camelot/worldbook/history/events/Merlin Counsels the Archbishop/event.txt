@@ -1,0 +1,41 @@
+event_id: Merlin Counsels the Archbishop
+summary: Merlin comes to the Archbishop and urges him to summon every lord of the realm to London at Christmas, promising that heaven will show who should be king.
+main_type: Court
+tags:
+  - Counsel
+outcomes:
+  - Relationship Change
+  - Knowledge Change
+trigger_time:
+  earliest: AD497-11-01
+  latest: AD497-11-30
+location:
+  - Canterbury
+confirmation_policy: auto
+core_participants:
+  - Merlin
+  - The Archbishop of Canterbury
+prerequisites:
+  event_confirmed:
+    event_id: The Realm Without a King
+secret_info:
+  - Merlin already knows what the sign will be.
+default_branch: The Archbishop Heeds Merlin
+branches:
+  - branch_id: The Archbishop Heeds Merlin
+    branch_conditions: The Archbishop trusts the prophet.
+    branch_outcomes: He agrees to call the lords to London under pain of cursing.
+    changes:
+      - path: character.The Archbishop of Canterbury.关系.Merlin
+        op: set
+        value: Trusted
+      - path: character.The Archbishop of Canterbury.知识
+        op: add
+        value: Merlin has promised a miracle at Christmas that will show the true king.
+  - branch_id: The Archbishop Refuses
+    branch_conditions: The Archbishop suspects sorcery.
+    branch_outcomes: He sends Merlin away and keeps his own counsel.
+    changes:
+      - path: character.The Archbishop of Canterbury.关系.Merlin
+        op: set
+        value: Estranged

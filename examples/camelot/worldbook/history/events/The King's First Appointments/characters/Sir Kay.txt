@@ -1,0 +1,11 @@
+event_id: The King's First Appointments
+character_group_id: Sir Kay
+character_summary: Kay becomes seneschal, as his father asked.
+character_role:
+  - Seneschal
+trigger_dialogue:
+  - situation: Made seneschal
+    lines:
+      - Then your hall will be the best kept in Christendom, and woe to any cook who says otherwise.
+    purpose: Accept the office.
+    emotion: Dry, secretly moved.

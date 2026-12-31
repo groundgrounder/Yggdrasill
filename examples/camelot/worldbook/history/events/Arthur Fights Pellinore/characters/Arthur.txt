@@ -1,0 +1,15 @@
+event_id: Arthur Fights Pellinore
+character_group_id: Arthur
+character_summary: Arthur meets a stronger knight and learns he can lose.
+character_role:
+  - Challenger
+by_branch:
+  Arthur's Sword Breaks:
+    subjective_memory:
+      - He felt the old sword snap in his hand like a dry stick.
+trigger_dialogue:
+  - situation: He reaches the fountain
+    lines:
+      - Sir knight, you have hurt a knight of mine. Make ready, for I will joust with you.
+    purpose: Challenge Pellinore.
+    emotion: Courteous and hot.

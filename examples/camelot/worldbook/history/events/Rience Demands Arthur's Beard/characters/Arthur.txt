@@ -1,0 +1,12 @@
+event_id: Rience Demands Arthur's Beard
+character_group_id: Arthur
+character_summary: Arthur answers an insult with a better one.
+character_role:
+  - Insulted king
+trigger_dialogue:
+  - situation: The messenger finishes
+    lines:
+      - Well, thou hast said thy message, the which is the most villainous and lewdest message that ever man heard sent unto a king; also thou mayest see my beard is full young yet to make a purfle of it.
+      - Tell your master my beard is too young yet to trim a mantle. He will kneel to me, or lose his head.
+    purpose: Defy Rience.
+    emotion: Cold amusement.

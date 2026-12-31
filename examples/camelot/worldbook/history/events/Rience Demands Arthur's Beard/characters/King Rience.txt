@@ -1,0 +1,13 @@
+event_id: Rience Demands Arthur's Beard
+character_group_id: King Rience
+character_summary: Rience sends his insult from afar, sure of his strength.
+character_role:
+  - Sender of the insult
+knowledge:
+  - He has one place left on his mantle.
+trigger_dialogue:
+  - situation: Sending his messenger
+    lines:
+      - Tell the boy king I want his beard for my mantle. If he will not send it, I will come and take it with his head.
+    purpose: Send the insult.
+    emotion: Booming.

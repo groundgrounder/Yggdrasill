@@ -1,0 +1,44 @@
+event_id: Kay Claims the Sword
+summary: Kay knows the sword at once, rides to his father, and claims that he himself must be king.
+main_type: Personal
+tags:
+  - Kinship
+  - Succession
+outcomes:
+  - Knowledge Change
+  - Power Change
+trigger_time:
+  earliest: AD498-01-01
+  latest: AD498-01-01
+location:
+  - The Tourney Field
+confirmation_policy: conditional
+core_participants:
+  - Sir Kay
+  - Arthur
+  - Sir Ector
+prerequisites:
+  event_confirmed:
+    event_id: Arthur Draws the Sword Unknowing
+    branch_id: Arthur Draws the Sword
+default_branch: Kay Claims the Crown
+branches:
+  - branch_id: Kay Claims the Crown
+    branch_conditions: Ambition gets the better of him for a moment.
+    branch_outcomes: Kay shows Ector the sword and says it proves he is king.
+    changes:
+      - path: character.Sir Kay.equipment.The Sword in the Stone
+        op: set
+        value:
+          state: Whole
+          position: In his hand
+      - path: character.Sir Ector.知识
+        op: add
+        value: Kay holds the sword of the stone and claims it as his own.
+  - branch_id: Kay Tells the Truth at Once
+    branch_conditions: Kay cannot bring himself to lie to his father.
+    branch_outcomes: Kay tells Ector that Arthur brought him the sword.
+    changes:
+      - path: character.Sir Ector.知识
+        op: add
+        value: Arthur brought Kay the sword from the stone.

@@ -1,0 +1,28 @@
+event_id: Death of Uther Pendragon
+summary: Uther Pendragon dies in London and is buried as a king, and the realm is left without a crowned head.
+main_type: Court
+tags:
+  - Succession
+outcomes:
+  - Fate Change
+scope: Every baron with an army begins to think of the crown.
+trigger_time:
+  earliest: AD496-03-14
+  latest: AD496-03-20
+location:
+  - London
+confirmation_policy: auto
+core_participants:
+  - Uther Pendragon
+prerequisites:
+  event_confirmed:
+    event_id: Uther Names His Heir
+default_branch: Uther Is Buried
+branches:
+  - branch_id: Uther Is Buried
+    branch_conditions: The King yields up the ghost.
+    branch_outcomes: The Queen and the barons mourn him, and his crown goes to the keeping of the Church.
+    changes:
+      - path: character.Uther Pendragon.life_state
+        op: set
+        value: deceased

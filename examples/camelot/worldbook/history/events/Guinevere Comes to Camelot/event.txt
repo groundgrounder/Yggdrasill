@@ -1,0 +1,39 @@
+event_id: Guinevere Comes to Camelot
+summary: Guinevere arrives at Camelot with the Round Table and its hundred knights, and Arthur greets her with great joy.
+main_type: Court
+tags:
+  - Courtship
+  - Feast
+outcomes:
+  - Power Change
+  - Plot Change
+  - Movement
+trigger_time:
+  earliest: AD501-05-10
+  latest: AD501-05-18
+location:
+  - Camelot
+confirmation_policy: auto
+core_participants:
+  - Guinevere
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: Leodegrance Gives the Round Table
+default_branch: The King Greets His Bride
+branches:
+  - branch_id: The King Greets His Bride
+    branch_conditions: The procession reaches the gates.
+    branch_outcomes: The Table is set up in the great hall, and the wedding is set for the coming feast.
+    changes:
+      - path: character.Arthur.equipment.The Round Table
+        op: add
+        value:
+          state: Whole
+          position: The great hall at Camelot
+      - path: world.plot_flags.The Round Table
+        op: set
+        value: In Camelot Hall
+      - path: character.Guinevere.location
+        op: set
+        value: Camelot

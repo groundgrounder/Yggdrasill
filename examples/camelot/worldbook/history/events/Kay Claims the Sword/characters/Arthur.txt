@@ -1,0 +1,11 @@
+event_id: Kay Claims the Sword
+character_group_id: Arthur
+character_summary: Arthur stands by, puzzled at the fuss over a borrowed sword.
+character_role:
+  - The bystander
+trigger_dialogue:
+  - situation: Kay claims to be king
+    lines:
+      - I only brought it for the jousts, father. Is it so great a thing?
+    purpose: Ask innocently.
+    emotion: Bewildered.

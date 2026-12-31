@@ -1,0 +1,11 @@
+event_id: Pellinore Takes His Seat
+character_group_id: King Pellinore
+character_summary: Pellinore takes the place of honour.
+character_role:
+  - Honoured knight
+trigger_dialogue:
+  - situation: Merlin shows him his seat
+    lines:
+      - I fought this King once. Now I will fight for him.
+    purpose: Accept the honour.
+    emotion: Plain.

@@ -1,0 +1,47 @@
+event_id: The Battle of Bedegraine
+summary: Arthur meets the eleven kings at Bedegraine in a long and bloody battle that runs from dawn to dark.
+main_type: Court
+tags:
+  - War
+outcomes:
+  - Relationship Change
+  - Knowledge Change
+  - Plot Change
+trigger_time:
+  earliest: AD499-11-15
+  latest: AD499-11-17
+location:
+  - Forest of Bedegraine
+confirmation_policy: auto
+core_participants:
+  - Arthur
+  - King Lot of Orkney
+  - King Uriens of Gore
+prerequisites:
+  event_confirmed:
+    event_id: The Eleven Kings Muster
+narrative_conditions: Arthur's host faces the eleven kings across the valley at the forest's edge.
+secret_info:
+  - Ban and Bors, if they have come, wait hidden in the forest with ten thousand men.
+default_branch: The Ambush Turns the Day
+branches:
+  - branch_id: The Ambush Turns the Day
+    prerequisites:
+      event_confirmed:
+        event_id: The Kings of Gaul Cross the Sea
+    branch_conditions: Ban and Bors burst from the forest at Merlin's signal.
+    branch_outcomes: The rebel kings are thrown back with terrible losses.
+    changes:
+      - path: world.plot_flags.The Kings' Rebellion
+        op: set
+        value: Broken
+      - path: character.King Lot of Orkney.关系.Arthur
+        op: set
+        value: Hostile
+  - branch_id: A Bloody Stalemate
+    branch_conditions: Arthur fights without allies.
+    branch_outcomes: Both hosts are torn apart and neither will yield.
+    changes:
+      - path: character.Arthur.知识
+        op: add
+        value: He cannot destroy the eleven kings with his own host alone.

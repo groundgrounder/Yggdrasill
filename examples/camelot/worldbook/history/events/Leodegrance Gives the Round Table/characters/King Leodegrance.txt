@@ -1,0 +1,11 @@
+event_id: Leodegrance Gives the Round Table
+character_group_id: King Leodegrance
+character_summary: Leodegrance gives his daughter and his greatest treasure.
+character_role:
+  - Giver of the dowry
+trigger_dialogue:
+  - situation: Merlin asks for Guinevere
+    lines:
+      - "Lands I would give him if he needed them, but he has enough. I will send him a gift he will love better: the Round Table."
+    purpose: Offer the dowry.
+    emotion: Joyful.

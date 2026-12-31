@@ -1,0 +1,19 @@
+event_id: Merlin's Question of the Scabbard
+character_group_id: Merlin
+character_summary: Merlin tests the King with a riddle that holds a prophecy.
+character_role:
+  - Tutor
+  - Prophet
+knowledge:
+  - He foresees that the scabbard will one day be stolen.
+trigger_dialogue:
+  - situation: Riding from the lake
+    lines:
+      - Whether liketh you better, the sword or the scabbard?
+    purpose: Test the King.
+    emotion: Mild.
+  - situation: Arthur prefers the sword
+    lines:
+      - Ye are more unwise, for the scabbard is worth ten of the swords, for whiles ye have the scabbard upon you, ye shall never lose no blood, be ye never so sore wounded; therefore keep well the scabbard always with you.
+    purpose: Warn him.
+    emotion: Grave.

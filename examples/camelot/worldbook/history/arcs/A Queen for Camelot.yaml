@@ -1,0 +1,9 @@
+summary: The barons press the King to marry, and his heart is already set on the daughter of Cameliard.
+events:
+  - Arthur Chooses Guinevere
+  - Leodegrance Gives the Round Table
+  - Guinevere Comes to Camelot
+  - The Wedding at Saint Stephen's
+  - Gawain Is Made Knight
+endings:
+  - event_id: Gawain Is Made Knight

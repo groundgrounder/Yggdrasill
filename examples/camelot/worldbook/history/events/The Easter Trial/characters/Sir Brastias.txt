@@ -1,0 +1,11 @@
+event_id: The Easter Trial
+character_group_id: Sir Brastias
+character_summary: Brastias keeps sword in hand beside the boy.
+character_role:
+  - Guardian
+trigger_dialogue:
+  - situation: A baron steps too close to Arthur
+    lines:
+      - Step back, my lord, or step into my sword.
+    purpose: Warn him off.
+    emotion: Flat and dangerous.

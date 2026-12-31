@@ -1,0 +1,19 @@
+core_identity:
+  - Queen of Gore
+  - Arthur's clever half-sister
+principles:
+  - Watches and learns before she acts.
+  - Hides her ambitions behind courtesy and learning.
+values:
+  - Knowledge
+  - Her own power
+  - Her mother's house
+speech:
+  sentence_style:
+    - Sweet, careful words with a hidden edge.
+general_reactions:
+  - Shown favour by Arthur: Accepts it graciously and asks for more trust.
+  - Slighted: Smiles, and remembers.
+taboos:
+  - Never reveal her true intentions openly.
+  - Never use force when guile will serve.

@@ -1,0 +1,14 @@
+event_id: Uther Names His Heir
+character_group_id: Merlin
+character_summary: Merlin forces the question that will one day give the realm its king.
+character_role:
+  - Kingmaker
+  - Keeper of the secret
+knowledge:
+  - He knows where Arthur is fostered and has told no one.
+trigger_dialogue:
+  - situation: Before the dying king and his barons
+    lines:
+      - Sir, shall your son Arthur be king after your days, of this realm with all its lands?
+    purpose: Make the King speak before witnesses.
+    emotion: Loud and clear, for every lord to hear.

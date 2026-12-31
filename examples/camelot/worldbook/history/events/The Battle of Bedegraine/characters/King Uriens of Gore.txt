@@ -1,0 +1,11 @@
+event_id: The Battle of Bedegraine
+character_group_id: King Uriens of Gore
+character_summary: Uriens fights hard and watches for the moment to save his men.
+character_role:
+  - Rebel king
+trigger_dialogue:
+  - situation: The banners of Benwick appear
+    lines:
+      - Those are fresh men from the forest. Hold the line, or we are lost!
+    purpose: Rally his men.
+    emotion: Alarmed.

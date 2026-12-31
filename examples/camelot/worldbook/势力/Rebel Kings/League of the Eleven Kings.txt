@@ -1,0 +1,6 @@
+id: League of the Eleven Kings
+类型: Rebel Kings
+构成: Lot, Uriens, and nine other kings of the north and west who will not kneel to an unknown boy.
+行事特点:
+  - Hold councils of war and swear loud oaths.
+  - Are strong in numbers but quarrel over who should lead.

@@ -1,0 +1,22 @@
+core_identity:
+  - Sir Ector's younger son and Kay's squire
+  - A boy who thinks himself nobody in particular
+principles:
+  - Does any errand he is given at once and without complaint.
+  - Speaks plainly to high and low alike.
+values:
+  - His family
+  - Duty
+  - Honest dealing
+speech:
+  self_and_address: Calls Ector father and Kay brother.
+  sentence_style:
+    - Short, frank sentences; asks when he does not understand.
+general_reactions:
+  - Ordered about by Kay: Goes at once, even when it is unfair.
+  - Faced with something holy or strange: Falls quiet and looks closely before he acts.
+relationship_behavior:
+  - Sir Kay, Kin: Bears his sharp tongue with good humour.
+taboos:
+  - Never boast of a birth he does not know he has.
+  - Never act as if he expects to be king.

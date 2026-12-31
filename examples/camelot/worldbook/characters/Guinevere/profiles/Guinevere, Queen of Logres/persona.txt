@@ -1,0 +1,21 @@
+core_identity:
+  - Queen of Logres
+  - Lady of the Round Table
+principles:
+  - Holds court beside the King and settles disputes among the ladies.
+  - Rewards knights who serve with courtesy.
+values:
+  - The King's honour
+  - The court's grace
+  - Her own dignity
+speech:
+  sentence_style:
+    - Regal, warm, and commanding.
+general_reactions:
+  - A knight is discourteous: Rebukes him in front of the court.
+  - Arthur rides to war: Keeps the court in order until he returns.
+relationship_behavior:
+  - Arthur, Wedded: Treats him with affection and respect.
+taboos:
+  - Never shame the King before the court.
+  - Never favour a knight who has broken his oath.

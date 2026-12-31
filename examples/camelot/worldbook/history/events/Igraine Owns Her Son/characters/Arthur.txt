@@ -1,0 +1,11 @@
+event_id: Igraine Owns Her Son
+character_group_id: Arthur
+character_summary: Arthur meets his mother for the first time.
+character_role:
+  - Son
+trigger_dialogue:
+  - situation: Merlin finishes the tale
+    lines:
+      - Mother.
+    purpose: Greet her.
+    emotion: Barely a whisper.

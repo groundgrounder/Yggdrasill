@@ -1,0 +1,21 @@
+aliases:
+  - Pellinore
+pack: The Round Table
+category: Knights of the Court
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Pellinore's Fountain
+profiles:
+  - profile_id: Pellinore, Knight of the Fountain
+    default: true
+    initial_abilities:
+      Prowess: Peerless
+      Arts:
+        Lance: Master
+        Swordplay: Master
+        Horsemanship: Adept
+  - profile_id: Pellinore of the Round Table
+    parent_profile: Pellinore, Knight of the Fountain
+    condition:
+      event_confirmed:
+        event_id: Pellinore Takes His Seat

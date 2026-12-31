@@ -1,0 +1,16 @@
+name: Arthur
+gender: Male
+species: Briton
+origin: Raised from infancy in Sir Ector's household, knowing no other father.
+appearance:
+  hair: Fair hair cropped short for the helm.
+  eyes: Clear grey.
+  build: Tall and long-limbed, still growing into a man's strength.
+  features:
+    - A quick, open smile
+attire:
+  - Wears plain russet and carries his foster brother's gear.
+abilities:
+  traits:
+    - Rides better than most knights twice his age.
+  skill_notes: []

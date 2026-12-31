@@ -1,0 +1,11 @@
+event_id: The Wedding at Saint Stephen's
+character_group_id: The Archbishop of Canterbury
+character_summary: The Archbishop joins the King and Queen.
+character_role:
+  - Celebrant
+trigger_dialogue:
+  - situation: Joining their hands
+    lines:
+      - Those whom God has joined, let no man put asunder.
+    purpose: Join them.
+    emotion: Solemn.

@@ -1,0 +1,11 @@
+event_id: The Embassy to Benwick
+character_group_id: King Bors of Gaul
+character_summary: Bors is eager for the adventure.
+character_role:
+  - Ally
+trigger_dialogue:
+  - situation: Hearing the letters
+    lines:
+      - A war in Britain and a young king to help? Brother, let us go!
+    purpose: Urge his brother.
+    emotion: Laughing.

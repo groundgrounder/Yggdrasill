@@ -1,0 +1,9 @@
+id: Couched Lance
+类型: Knightly Art
+技艺: Lance
+门槛: Novice
+简介: The lance held tight under the arm and driven home by the weight of the horse.
+表现:
+  - Can unseat a careless rider at the first pass.
+代价:
+  - A missed stroke leaves the rider open as the horses pass.

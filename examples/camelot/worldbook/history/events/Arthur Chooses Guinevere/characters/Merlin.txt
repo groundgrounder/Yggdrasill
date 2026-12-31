@@ -1,0 +1,11 @@
+event_id: Arthur Chooses Guinevere
+character_group_id: Merlin
+character_summary: Merlin warns once, then serves.
+character_role:
+  - Reluctant matchmaker
+trigger_dialogue:
+  - situation: Arthur names Guinevere
+    lines:
+      - When a man's heart is set, he will be hard to turn. I will bring her.
+    purpose: Accept the choice.
+    emotion: Resigned.

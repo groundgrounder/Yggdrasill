@@ -1,0 +1,12 @@
+event_id: Kay Claims the Sword
+character_group_id: Sir Kay
+character_summary: For a heartbeat Kay sees a crown within reach and grabs at it.
+character_role:
+  - The false claimant
+trigger_dialogue:
+  - situation: He shows his father the sword
+    lines:
+      - Sir, lo here is the sword of the stone, wherefore I must be king of this land.
+      - Father, look. This is the sword from the stone. I must be king.
+    purpose: Claim the crown.
+    emotion: Breathless and too loud.

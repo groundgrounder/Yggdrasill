@@ -1,0 +1,28 @@
+event_id: Arthur Keeps the Scabbard Close
+summary: Remembering Merlin's lesson, Arthur wears the scabbard always, even at feasts, and gives it to no one.
+main_type: Personal
+tags:
+  - Enchantment
+outcomes:
+  - Identity Change
+trigger_time:
+  earliest: AD501-07-01
+  latest: AD501-08-31
+location:
+  - Camelot
+confirmation_policy: conditional
+core_participants:
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: Merlin's Question of the Scabbard
+    branch_id: Arthur Prizes the Scabbard
+default_branch: The Scabbard Stays at His Side
+branches:
+  - branch_id: The Scabbard Stays at His Side
+    branch_conditions: Arthur trusts no one with it.
+    branch_outcomes: The scabbard never leaves him.
+    changes:
+      - path: character.Arthur.身份
+        op: add
+        value: Bears the scabbard always at his side

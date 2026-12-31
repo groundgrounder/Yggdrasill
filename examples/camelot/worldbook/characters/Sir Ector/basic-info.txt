@@ -1,0 +1,11 @@
+name: Ector
+gender: Male
+species: Briton
+origin: A knight of good name in the western forests, who took in an unchristened babe at Merlin's asking and raised him as his own.
+appearance:
+  build: Broad and grey-bearded, a horseman all his life.
+  features:
+    - Weathered hands
+abilities:
+  traits: []
+  skill_notes: []

@@ -1,0 +1,13 @@
+event_id: Arthur Takes Excalibur
+character_group_id: Arthur
+character_summary: Arthur takes the sword that will name his reign.
+character_role:
+  - Bearer of Excalibur
+subjective_memory:
+  - He remembers the arm holding the sword steady until his hand closed on it.
+trigger_dialogue:
+  - situation: He lifts the sword from the hand in the lake
+    lines:
+      - I will bear you well, and never in a wrongful cause.
+    purpose: Make a vow to the sword.
+    emotion: Hushed.

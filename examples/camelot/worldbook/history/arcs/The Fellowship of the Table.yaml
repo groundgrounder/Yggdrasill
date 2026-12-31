@@ -1,0 +1,9 @@
+summary: A great round table stands in the hall at Camelot, and Merlin seeks the knights worthy to sit at it.
+events:
+  - The Archbishop Blesses the Seats
+  - The Siege Perilous
+  - Pellinore Takes His Seat
+  - The White Hart at the Wedding Feast
+  - The Pentecost Oath
+endings:
+  - event_id: The Pentecost Oath

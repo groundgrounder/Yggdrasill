@@ -1,0 +1,11 @@
+event_id: The Scabbard Given to Morgan
+character_group_id: Morgan le Fay
+character_summary: Morgan receives the greatest treasure in Britain.
+character_role:
+  - Keeper
+trigger_dialogue:
+  - situation: Arthur offers her the scabbard
+    lines:
+      - I will guard it as I would guard your life, brother.
+    purpose: Win his trust.
+    emotion: Soft and warm.

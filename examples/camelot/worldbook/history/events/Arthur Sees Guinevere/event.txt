@@ -1,0 +1,31 @@
+event_id: Arthur Sees Guinevere
+summary: At the feast after the battle Arthur first sees Leodegrance's daughter Guinevere, and from that day he loves her.
+main_type: Personal
+tags:
+  - Courtship
+outcomes:
+  - Relationship Change
+trigger_time:
+  earliest: AD500-04-20
+  latest: AD500-04-25
+location:
+  - Castle of Cameliard
+confirmation_policy: conditional
+core_participants:
+  - Arthur
+  - Guinevere
+prerequisites:
+  event_confirmed:
+    event_id: Arthur Relieves Cameliard
+default_branch: Arthur Is Struck
+branches:
+  - branch_id: Arthur Is Struck
+    branch_conditions: Guinevere thanks the King for saving her father.
+    branch_outcomes: Arthur rides home with her face in his mind.
+    changes:
+      - path: character.Arthur.关系.Guinevere
+        op: set
+        value: Friendly
+      - path: character.Guinevere.关系.Arthur
+        op: set
+        value: Acquainted

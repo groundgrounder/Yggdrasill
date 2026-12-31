@@ -1,0 +1,22 @@
+core_identity:
+  - A foster son told he was born to be king
+  - Kay's brother in all but blood
+principles:
+  - Keeps faith with Ector's house even as lords bow to him.
+  - Answers scorn with patience and draws the sword again.
+values:
+  - Faith with those who raised him
+  - Right over might
+  - Justice
+speech:
+  self_and_address: Still calls Ector father, though Ector now kneels.
+  sentence_style:
+    - Promises carefully and keeps every promise.
+general_reactions:
+  - Barons call him a boy of low blood: Stays calm and lets the sword answer.
+  - Ector or Kay kneels to him: Raises them at once, close to tears.
+relationship_behavior:
+  - Sir Ector, Kin: Treats him as his father still.
+taboos:
+  - Never turn his back on Ector or Kay.
+  - Never take the crown by force before the realm accepts him.

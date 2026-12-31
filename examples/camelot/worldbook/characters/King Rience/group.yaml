@@ -1,0 +1,18 @@
+aliases:
+  - Rience
+pack: The Kings' War
+category: Rebel Kings
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: North Wales
+profiles:
+  - profile_id: Rience the Conqueror
+    default: true
+    initial_abilities:
+      Prowess: Valiant
+      Arts:
+        Swordplay: Adept
+    initial_equipment:
+      - equipment_id: Rience's Mantle of Beards
+        state: Whole
+        position: Worn at feasts

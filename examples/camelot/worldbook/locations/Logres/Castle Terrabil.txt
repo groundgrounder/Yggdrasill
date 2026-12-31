@@ -1,0 +1,6 @@
+id: Castle Terrabil
+类型: Castle
+概况: A grim stronghold in the Cornish hills, a natural rallying place for rebels in the west.
+coords:
+  - -182 mile
+  - -66 mile

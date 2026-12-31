@@ -1,0 +1,11 @@
+event_id: Guinevere Comes to Camelot
+character_group_id: Guinevere
+character_summary: Guinevere enters the city she will rule as queen.
+character_role:
+  - Arriving bride
+trigger_dialogue:
+  - situation: Arthur greets her at the gate
+    lines:
+      - My lord, I have brought you a hundred knights and a table. I hope you will find room for me as well.
+    purpose: Greet the King.
+    emotion: Bright and teasing.

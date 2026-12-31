@@ -1,0 +1,11 @@
+id: Camelot
+类型: City
+概况: A fair city on a green hill in the south, which Arthur makes the heart of his court.
+coords:
+  - -50 mile
+  - -31 mile
+channels:
+  - target: Caerleon
+    terrain: Old Road
+  - target: Tintagel
+    terrain: Old Road

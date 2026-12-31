@@ -1,0 +1,11 @@
+event_id: The King's First Appointments
+character_group_id: Sir Brastias
+character_summary: Brastias rides north to hold the border.
+character_role:
+  - Warden of the North
+trigger_dialogue:
+  - situation: Given the north
+    lines:
+      - I will hold the Trent, my lord, and nothing will cross it without your leave.
+    purpose: Accept command.
+    emotion: Brief.

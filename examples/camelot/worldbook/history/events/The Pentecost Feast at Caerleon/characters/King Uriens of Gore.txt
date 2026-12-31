@@ -1,0 +1,11 @@
+event_id: The Pentecost Feast at Caerleon
+character_group_id: King Uriens of Gore
+character_summary: Uriens stands with Lot, though he watches Arthur closely.
+character_role:
+  - Ally of the rebels
+trigger_dialogue:
+  - situation: Lot sends the gifts back
+    lines:
+      - You speak for yourself, Lot. Though I will not take his gifts either.
+    purpose: Stand with Lot, reluctantly.
+    emotion: Guarded.

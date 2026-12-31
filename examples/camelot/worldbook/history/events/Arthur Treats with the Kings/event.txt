@@ -1,0 +1,34 @@
+event_id: Arthur Treats with the Kings
+summary: With both hosts bled white, Arthur meets Lot under a flag of truce in the forest.
+main_type: Court
+tags:
+  - Counsel
+  - War
+outcomes:
+  - Relationship Change
+  - Plot Change
+trigger_time:
+  earliest: AD499-11-18
+  latest: AD499-11-30
+location:
+  - Forest of Bedegraine
+confirmation_policy: conditional
+core_participants:
+  - Arthur
+  - King Lot of Orkney
+prerequisites:
+  event_confirmed:
+    event_id: The Battle of Bedegraine
+    branch_id: A Bloody Stalemate
+default_branch: An Uneasy Truce
+branches:
+  - branch_id: An Uneasy Truce
+    branch_conditions: Neither side can bear another day of battle.
+    branch_outcomes: They part with a truce that no one expects to last.
+    changes:
+      - path: world.plot_flags.The Kings' Rebellion
+        op: set
+        value: Uneasy Truce
+      - path: character.King Lot of Orkney.关系.Arthur
+        op: set
+        value: Estranged

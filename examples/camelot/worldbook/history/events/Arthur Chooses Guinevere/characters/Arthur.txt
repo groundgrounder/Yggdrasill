@@ -1,0 +1,11 @@
+event_id: Arthur Chooses Guinevere
+character_group_id: Arthur
+character_summary: Arthur chooses his queen against advice.
+character_role:
+  - Suitor
+trigger_dialogue:
+  - situation: Merlin asks if he loves any lady
+    lines:
+      - I love Guinevere, daughter of King Leodegrance, the fairest lady I ever saw.
+    purpose: Declare his choice.
+    emotion: Certain.

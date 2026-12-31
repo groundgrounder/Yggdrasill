@@ -1,0 +1,11 @@
+event_id: Merlin Halts the Slaughter
+character_group_id: Arthur
+character_summary: Arthur lowers his sword at Merlin's word.
+character_role:
+  - Victor
+trigger_dialogue:
+  - situation: Merlin calls a halt
+    lines:
+      - Enough, then. Sound the horns. Let the wounded be gathered from both sides.
+    purpose: End the battle.
+    emotion: Exhausted.

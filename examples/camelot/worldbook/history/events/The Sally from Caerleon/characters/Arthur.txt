@@ -1,0 +1,11 @@
+event_id: The Sally from Caerleon
+character_group_id: Arthur
+character_summary: Arthur wins his first battle with his own hands.
+character_role:
+  - War leader
+trigger_dialogue:
+  - situation: Leading the sally
+    lines:
+      - Open the gates. We have waited long enough.
+    purpose: Order the sally.
+    emotion: Fierce.

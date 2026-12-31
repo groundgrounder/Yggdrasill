@@ -1,0 +1,38 @@
+event_id: Leodegrance Gives the Round Table
+summary: Leodegrance rejoices at the King's suit and sends with his daughter the Round Table that Uther gave him, with a hundred knights to sit at it.
+main_type: Court
+tags:
+  - Courtship
+  - Oath
+outcomes:
+  - Knowledge Change
+  - Power Change
+  - Plot Change
+trigger_time:
+  earliest: AD501-04-10
+  latest: AD501-04-30
+location:
+  - Castle of Cameliard
+confirmation_policy: auto
+core_participants:
+  - King Leodegrance
+  - Merlin
+  - Guinevere
+prerequisites:
+  event_confirmed:
+    event_id: Arthur Chooses Guinevere
+    branch_id: Merlin Bows to the King's Heart
+default_branch: The Table Goes as Dowry
+branches:
+  - branch_id: The Table Goes as Dowry
+    branch_conditions: Leodegrance wants to give the best thing he owns.
+    branch_outcomes: The Table and a hundred knights set out for Camelot with Guinevere.
+    changes:
+      - path: character.King Leodegrance.equipment.The Round Table
+        op: remove
+      - path: world.plot_flags.The Round Table
+        op: set
+        value: Promised as Dowry
+      - path: character.Guinevere.知识
+        op: add
+        value: She is to wed King Arthur, and the Round Table goes with her.

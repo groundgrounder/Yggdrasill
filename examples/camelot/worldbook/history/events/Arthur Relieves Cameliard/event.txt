@@ -1,0 +1,39 @@
+event_id: Arthur Relieves Cameliard
+summary: Arthur rides west to help Leodegrance, Uther's old friend, and breaks Rience's army under the walls of Cameliard.
+main_type: Court
+tags:
+  - War
+  - Chivalry
+outcomes:
+  - Relationship Change
+  - Plot Change
+trigger_time:
+  earliest: AD500-04-10
+  latest: AD500-04-20
+location:
+  - Castle of Cameliard
+confirmation_policy: auto
+core_participants:
+  - Arthur
+  - King Leodegrance
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: Rience Ravages Cameliard
+    - event_confirmed:
+        event_id: The Coronation of Arthur
+default_branch: Rience Is Routed
+branches:
+  - branch_id: Rience Is Routed
+    branch_conditions: Arthur strikes the besiegers before they can form.
+    branch_outcomes: Rience flees to North Wales, and Cameliard is saved.
+    changes:
+      - path: world.plot_flags.Cameliard
+        op: set
+        value: Relieved
+      - path: character.King Leodegrance.关系.Arthur
+        op: set
+        value: Trusted
+      - path: character.Arthur.关系.King Leodegrance
+        op: set
+        value: Friendly

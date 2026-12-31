@@ -1,0 +1,11 @@
+event_id: Gawain Is Made Knight
+character_group_id: Arthur
+character_summary: Arthur knights his sister's son.
+character_role:
+  - Knighting king
+trigger_dialogue:
+  - situation: Dubbing Gawain
+    lines:
+      - Rise, Sir Gawain. Be as true to me as you are bold, nephew.
+    purpose: Make him knight.
+    emotion: Proud and kind.

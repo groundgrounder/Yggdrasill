@@ -1,0 +1,20 @@
+pack: The Round Table
+category: The Fay
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: The Enchanted Lake
+profiles:
+  - profile_id: The Lady at the Lake
+    default: true
+    initial_abilities:
+      Prowess: Untried
+      Arts:
+        Enchantment: Master
+        Prophecy: Adept
+    initial_equipment:
+      - equipment_id: Excalibur
+        state: Whole
+        position: Held aloft by an arm beneath the lake
+      - equipment_id: Scabbard of Excalibur
+        state: Whole
+        position: With the sword beneath the lake

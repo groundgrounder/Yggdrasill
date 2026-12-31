@@ -1,0 +1,48 @@
+event_id: Igraine Owns Her Son
+summary: Merlin tells the court how Arthur was born and given to Ector, and Igraine recognises her son; mother and son embrace, and the King holds a feast of eight days.
+main_type: Personal
+tags:
+  - Kinship
+outcomes:
+  - Identity Change
+  - Relationship Change
+  - Knowledge Change
+  - Plot Change
+trigger_time:
+  earliest: AD500-05-21
+  latest: AD500-05-22
+location:
+  - Caerleon
+confirmation_policy: conditional
+core_participants:
+  - Queen Igraine
+  - Arthur
+  - Merlin
+prerequisites:
+  event_confirmed:
+    event_id: Ulfius Accuses Igraine
+default_branch: Mother and Son Embrace
+branches:
+  - branch_id: Mother and Son Embrace
+    branch_conditions: Merlin's tale matches all she knows.
+    branch_outcomes: Arthur takes his mother in his arms, and many in the hall weep.
+    changes:
+      - path: world.plot_flags.Arthur's Birth
+        op: set
+        value: Owned by Igraine
+      - path: character.Arthur.关系.Queen Igraine
+        op: set
+        value: Kin
+      - path: character.Queen Igraine.关系.Arthur
+        op: set
+        value: Kin
+      - path: character.Arthur.知识
+        op: add
+        value: Igraine is his mother and Morgan le Fay his half-sister.
+  - branch_id: Igraine Holds Her Silence
+    branch_conditions: Igraine dares not believe after so many years.
+    branch_outcomes: She bows to the King as a subject and leaves the court.
+    changes:
+      - path: character.Queen Igraine.关系.Arthur
+        op: set
+        value: Estranged

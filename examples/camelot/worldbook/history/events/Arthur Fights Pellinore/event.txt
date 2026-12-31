@@ -1,0 +1,41 @@
+event_id: Arthur Fights Pellinore
+summary: Arthur rides alone to the fountain and fights Pellinore with spears and then swords, until Arthur's sword breaks in two.
+main_type: Personal
+tags:
+  - Chivalry
+outcomes:
+  - Relationship Change
+  - Power Change
+trigger_time:
+  earliest: AD500-06-04
+  latest: AD500-06-05
+location:
+  - Pellinore's Fountain
+confirmation_policy: conditional
+core_participants:
+  - Arthur
+  - King Pellinore
+prerequisites:
+  event_confirmed:
+    event_id: Griflet Rides to the Fountain
+default_branch: Arthur's Sword Breaks
+branches:
+  - branch_id: Arthur's Sword Breaks
+    branch_conditions: Pellinore's blow falls on Arthur's blade.
+    branch_outcomes: Pellinore seizes Arthur and is about to kill him.
+    changes:
+      - path: character.Arthur.equipment.The Sword in the Stone
+        op: set
+        value:
+          state: Broken
+          position: In two pieces
+      - path: character.King Pellinore.关系.Arthur
+        op: set
+        value: Hostile
+  - branch_id: Arthur Holds His Ground
+    branch_conditions: Arthur's blade holds firm.
+    branch_outcomes: They fight to exhaustion and part with respect.
+    changes:
+      - path: character.King Pellinore.关系.Arthur
+        op: set
+        value: Acquainted

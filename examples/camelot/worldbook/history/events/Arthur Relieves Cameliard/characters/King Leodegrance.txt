@@ -1,0 +1,11 @@
+event_id: Arthur Relieves Cameliard
+character_group_id: King Leodegrance
+character_summary: Leodegrance sees the siege broken by a young king he barely knows.
+character_role:
+  - Rescued king
+trigger_dialogue:
+  - situation: The siege is broken
+    lines:
+      - You have saved my house, my lord. Ask anything of Cameliard and it is yours.
+    purpose: Give thanks.
+    emotion: Overflowing.

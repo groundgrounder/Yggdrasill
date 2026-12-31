@@ -1,0 +1,41 @@
+event_id: The Kings of Gaul Cross the Sea
+summary: Ban and Bors land with three hundred knights, and Arthur rides out to welcome them to London with great honour.
+main_type: Court
+tags:
+  - Embassy
+  - War
+outcomes:
+  - Relationship Change
+  - Plot Change
+trigger_time:
+  earliest: AD499-10-15
+  latest: AD499-10-31
+location:
+  - London
+confirmation_policy: auto
+core_participants:
+  - King Ban of Benwick
+  - King Bors of Gaul
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: The Embassy to Benwick
+    branch_id: Ban and Bors Pledge Aid
+default_branch: The Brothers Land
+branches:
+  - branch_id: The Brothers Land
+    branch_conditions: The sea is kind and the brothers keep their word.
+    branch_outcomes: Three kings feast together in London and plan the war.
+    changes:
+      - path: world.plot_flags.Ban and Bors
+        op: set
+        value: Landed
+      - path: character.Arthur.关系.King Ban of Benwick
+        op: set
+        value: Sworn
+      - path: character.Arthur.关系.King Bors of Gaul
+        op: set
+        value: Sworn
+      - path: character.King Ban of Benwick.关系.Arthur
+        op: set
+        value: Sworn

@@ -1,0 +1,11 @@
+event_id: The Arm Above the Lake
+character_group_id: Merlin
+character_summary: Merlin brings the King to the gift he arranged.
+character_role:
+  - Guide
+trigger_dialogue:
+  - situation: Arthur says he has no sword
+    lines:
+      - No matter. Near here is a sword that shall be yours, if I can manage it.
+    purpose: Lead him on.
+    emotion: Knowing.

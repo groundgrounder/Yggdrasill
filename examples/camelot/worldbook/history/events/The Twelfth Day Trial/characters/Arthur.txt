@@ -1,0 +1,11 @@
+event_id: The Twelfth Day Trial
+character_group_id: Arthur
+character_summary: Arthur draws before the barons for the first time and meets their scorn.
+character_role:
+  - Claimant
+trigger_dialogue:
+  - situation: The barons demand another trial
+    lines:
+      - Put it back, then, and let every man here try again. When you are done, I will draw it.
+    purpose: Accept the test.
+    emotion: Patient.

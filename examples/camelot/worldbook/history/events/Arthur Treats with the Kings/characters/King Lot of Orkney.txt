@@ -1,0 +1,11 @@
+event_id: Arthur Treats with the Kings
+character_group_id: King Lot of Orkney
+character_summary: Lot agrees to a truce he means to break.
+character_role:
+  - Negotiator
+trigger_dialogue:
+  - situation: Terms are offered
+    lines:
+      - A truce, then. Until the grass grows back.
+    purpose: Accept grudgingly.
+    emotion: Bitter.

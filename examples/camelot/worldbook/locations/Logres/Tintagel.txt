@@ -1,0 +1,9 @@
+id: Tintagel
+类型: Castle
+概况: A sea castle on a Cornish headland, joined to the land only by a narrow neck of rock.
+coords:
+  - -195 mile
+  - -59 mile
+channels:
+  - target: Castle Terrabil
+    terrain: Hill Path

@@ -1,0 +1,31 @@
+event_id: The White Hart at the Wedding Feast
+summary: As the wedding feast sits, a white hart runs through the hall chased by a white hound and black hounds, and a lady rides in crying for her stolen hound.
+main_type: Court
+tags:
+  - Omen
+  - Chivalry
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD501-05-20
+  latest: AD501-05-21
+location:
+  - Hall of the Round Table
+confirmation_policy: candidate_only
+core_participants:
+  - Merlin
+prerequisites:
+  all:
+    - event_confirmed:
+        event_id: The Wedding at Saint Stephen's
+    - event_confirmed:
+        event_id: The Archbishop Blesses the Seats
+default_branch: Three Quests Are Laid
+branches:
+  - branch_id: Three Quests Are Laid
+    branch_conditions: Merlin bids the King not pass over such an adventure.
+    branch_outcomes: Gawain rides after the hart, Tor after the hound, and Pellinore after the lady.
+    changes:
+      - path: character.Merlin.知识
+        op: add
+        value: The first quests of the Round Table have begun.

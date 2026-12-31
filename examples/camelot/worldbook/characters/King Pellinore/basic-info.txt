@@ -1,0 +1,14 @@
+name: Pellinore
+titles:
+  - The Knight of the Fountain
+gender: Male
+species: Briton
+origin: A king without a court, who has sworn to fight every knight who passes his forest spring.
+appearance:
+  build: Huge and hard as an oak, with grizzled hair.
+abilities:
+  traits: []
+  skill_notes:
+    - skill_id: Unhorsing Stroke
+      expression:
+        - Breaks a spear on the first pass and calls for another without pausing.

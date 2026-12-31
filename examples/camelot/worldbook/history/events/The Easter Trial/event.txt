@@ -1,0 +1,32 @@
+event_id: The Easter Trial
+summary: At Candlemas and again at Easter Arthur draws the sword while the lords still refuse him; fearing murder, the Archbishop sets trusted knights to guard him day and night.
+main_type: Court
+tags:
+  - Succession
+outcomes:
+  - Relationship Change
+trigger_time:
+  earliest: AD498-04-18
+  latest: AD498-04-18
+location:
+  - The Great Churchyard
+confirmation_policy: auto
+core_participants:
+  - Arthur
+  - Sir Ulfius
+  - Sir Brastias
+prerequisites:
+  event_confirmed:
+    event_id: The Twelfth Day Trial
+default_branch: A Guard Is Set About Arthur
+branches:
+  - branch_id: A Guard Is Set About Arthur
+    branch_conditions: Some barons are angry enough to do the boy harm.
+    branch_outcomes: Ulfius, Brastias, and other old knights of Uther keep watch over Arthur.
+    changes:
+      - path: character.Sir Ulfius.关系.Arthur
+        op: set
+        value: Sworn
+      - path: character.Sir Brastias.关系.Arthur
+        op: set
+        value: Sworn

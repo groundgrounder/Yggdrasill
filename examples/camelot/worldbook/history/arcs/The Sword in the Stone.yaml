@@ -1,0 +1,14 @@
+summary: With the throne empty, a sword stands fixed in a stone in a London churchyard, promising the crown to whoever can draw it.
+events:
+  - The Realm Without a King
+  - Merlin Counsels the Archbishop
+  - The Christmas Summons
+  - The Stone in the Churchyard
+  - The Barons Fail the Stone
+  - Kay Forgets His Sword
+  - Arthur Draws the Sword Unknowing
+  - Kay Claims the Sword
+  - Ector Tests His Sons
+  - Ector Kneels to Arthur
+endings:
+  - event_id: Ector Kneels to Arthur

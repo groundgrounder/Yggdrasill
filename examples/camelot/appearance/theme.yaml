@@ -1,0 +1,27 @@
+id: camelot-illuminated
+name: Illuminated Camelot
+description: An illuminated-manuscript theme of parchment gold, royal cobalt, heraldic crimson, and muted emerald, readable by candlelight in dark mode and on vellum in light mode.
+default: true
+base: classic
+tokens:
+  --ygg-accent: "#3a5bab"
+  --ygg-ok: "#3f7d5c"
+  --ygg-warn: "#c4952f"
+  --ygg-bad: "#a83a3a"
+  --ygg-info: "#4a6fb5"
+  --ygg-radius: 4px
+  --ygg-radius-sub: 3px
+  --ygg-radius-pill: 3px
+  --ygg-font-prose: Georgia, "Times New Roman", serif
+  --ygg-bg-surface: "color-mix(in srgb, var(--ygg-base) 82%, #c9a24a 7%)"
+  --ygg-bg-elevated: "color-mix(in srgb, var(--ygg-base) 74%, #c9a24a 11%)"
+  --ygg-bg-subtle: "color-mix(in srgb, #c9a24a 8%, transparent)"
+  --ygg-border: "color-mix(in srgb, #c9a24a 44%, var(--ygg-text) 14%)"
+  --ygg-border-strong: "color-mix(in srgb, #3a5bab 46%, #c9a24a 44%)"
+  --ygg-dialogue-color: "color-mix(in srgb, #b8323a 56%, var(--ygg-text))"
+  --ygg-dialogue-bg: "color-mix(in srgb, #b8323a 10%, transparent)"
+layout:
+  floor_variant: card
+  prose_enhance: true
+  dialogue_highlight: true
+  first_line_indent: false

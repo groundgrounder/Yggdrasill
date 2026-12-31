@@ -1,0 +1,13 @@
+event_id: Igraine Is Summoned to Court
+character_group_id: Queen Igraine
+character_summary: An old hope stirs as Igraine rides to court.
+character_role:
+  - Summoned queen
+subjective_memory:
+  - She remembers the baby taken from her bed at Tintagel.
+trigger_dialogue:
+  - situation: The King greets her
+    lines:
+      - My lord, I came as soon as I was called. I am an old woman; I have no secrets left but one.
+    purpose: Answer the summons.
+    emotion: Grave.

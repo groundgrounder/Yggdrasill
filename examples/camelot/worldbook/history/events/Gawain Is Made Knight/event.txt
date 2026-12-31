@@ -1,0 +1,36 @@
+event_id: Gawain Is Made Knight
+summary: On his wedding day Arthur grants the boon of his nephew Gawain, son of King Lot, and makes him knight.
+main_type: Court
+tags:
+  - Chivalry
+  - Kinship
+outcomes:
+  - Identity Change
+  - Relationship Change
+trigger_time:
+  earliest: AD501-05-20
+  latest: AD501-05-21
+location:
+  - Saint Stephen's Church
+confirmation_policy: auto
+core_participants:
+  - Sir Gawain
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: The Wedding at Saint Stephen's
+default_branch: Gawain Kneels to His Uncle
+branches:
+  - branch_id: Gawain Kneels to His Uncle
+    branch_conditions: Gawain asks knighthood as his boon.
+    branch_outcomes: Arthur dubs him knight with his own hand.
+    changes:
+      - path: character.Sir Gawain.关系.Arthur
+        op: set
+        value: Kin
+      - path: character.Arthur.关系.Sir Gawain
+        op: set
+        value: Kin
+      - path: character.Sir Gawain.身份
+        op: add
+        value: Knight of the King's own making

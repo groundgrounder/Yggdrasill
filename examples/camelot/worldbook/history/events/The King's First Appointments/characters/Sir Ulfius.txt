@@ -1,0 +1,11 @@
+event_id: The King's First Appointments
+character_group_id: Sir Ulfius
+character_summary: Ulfius takes charge of the King's chamber.
+character_role:
+  - Chamberlain
+trigger_dialogue:
+  - situation: Made chamberlain
+    lines:
+      - I kept your father's chamber, my lord. I will keep yours.
+    purpose: Accept the office.
+    emotion: Gruff.

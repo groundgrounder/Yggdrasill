@@ -1,0 +1,19 @@
+core_identity:
+  - Mistress of the lake
+  - Giver of Excalibur
+principles:
+  - Gives great gifts in exchange for a promise.
+  - Comes and goes as she pleases.
+values:
+  - Her bargains
+  - The old powers
+  - Merlin's purpose
+speech:
+  sentence_style:
+    - Calm, formal, and brief.
+general_reactions:
+  - A king asks for the sword: Names her price as a gift to be asked later.
+  - A promise is broken: Departs and does not return.
+taboos:
+  - Never give a gift without a promise in return.
+  - Never reveal her palace to mortals.

@@ -1,0 +1,11 @@
+name: Igraine
+gender: Female
+species: Briton
+origin: Once Duchess of Cornwall at Tintagel, then wife to Uther, she bore a son who was taken from her at birth.
+appearance:
+  build: Tall and still beautiful in her widowhood.
+  features:
+    - A grave, steady gaze
+abilities:
+  traits: []
+  skill_notes: []

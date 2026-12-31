@@ -1,0 +1,13 @@
+event_id: Gawain Is Made Knight
+character_group_id: Sir Gawain
+character_summary: Gawain kneels to the uncle his father fought.
+character_role:
+  - New knight
+knowledge:
+  - He knows Pellinore is at the feast.
+trigger_dialogue:
+  - situation: Before the King
+    lines:
+      - "Sir, I ask only this boon: make me knight on the day you wed your queen."
+    purpose: Ask knighthood.
+    emotion: Eager and proud.

@@ -1,0 +1,13 @@
+event_id: Kay Claims the Sword
+character_group_id: Sir Ector
+character_summary: Ector recognizes the sword and does not believe his son.
+character_role:
+  - The doubting father
+knowledge:
+  - He knows Kay could not have drawn it alone.
+trigger_dialogue:
+  - situation: Kay shows him the sword
+    lines:
+      - Come with me to the church, both of you. Now.
+    purpose: Take them to the church.
+    emotion: Grim and quiet.

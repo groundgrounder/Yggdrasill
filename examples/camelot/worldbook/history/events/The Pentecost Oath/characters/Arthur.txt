@@ -1,0 +1,12 @@
+event_id: The Pentecost Oath
+character_group_id: Arthur
+character_summary: Arthur binds his knights with an oath that will outlast them all.
+character_role:
+  - Lawgiver
+  - Head of the Fellowship
+trigger_dialogue:
+  - situation: The knights stand at the Table
+    lines:
+      - Never do outrage nor murder. Flee treason. Give mercy to him that asks mercy. Never take up a wrongful quarrel for love or for gain. Swear it, every one of you.
+    purpose: Bind the fellowship.
+    emotion: Solemn and ringing.

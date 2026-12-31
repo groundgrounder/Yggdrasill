@@ -1,0 +1,29 @@
+event_id: The Siege Perilous
+summary: Merlin names one empty seat the Siege Perilous, which no man may sit in but one, and whoever else dares will be destroyed.
+main_type: Court
+tags:
+  - Omen
+  - Oath
+outcomes:
+  - Chronicle
+trigger_time:
+  earliest: AD501-05-20
+  latest: AD501-05-20
+location:
+  - Hall of the Round Table
+confirmation_policy: auto
+core_participants:
+  - Merlin
+prerequisites:
+  event_confirmed:
+    event_id: The Archbishop Blesses the Seats
+secret_info:
+  - Merlin knows the knight who will fill it is not yet born.
+default_branch: The Seat Is Left Void
+branches:
+  - branch_id: The Seat Is Left Void
+    branch_conditions: The knights heed the warning.
+    branch_outcomes: The seat stays empty, and no one speaks of filling it.
+  - branch_id: A Proud Knight Dares the Seat
+    branch_conditions: A knight laughs at the warning and sits.
+    branch_outcomes: He is struck down, and the court is filled with dread.

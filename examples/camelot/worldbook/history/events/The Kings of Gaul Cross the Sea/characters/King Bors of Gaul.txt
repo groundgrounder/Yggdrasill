@@ -1,0 +1,11 @@
+event_id: The Kings of Gaul Cross the Sea
+character_group_id: King Bors of Gaul
+character_summary: Bors arrives laughing and ready to fight.
+character_role:
+  - Arriving ally
+trigger_dialogue:
+  - situation: On landing
+    lines:
+      - Now, where are these eleven kings? I have a new spear to break.
+    purpose: Make light of danger.
+    emotion: Hearty.

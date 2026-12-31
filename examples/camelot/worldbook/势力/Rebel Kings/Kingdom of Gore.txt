@@ -1,0 +1,5 @@
+id: Kingdom of Gore
+类型: Rebel Kings
+构成: King Uriens and his queen Morgan le Fay, half-sister to Arthur.
+行事特点:
+  - Joins the rebellion but keeps its own counsel.

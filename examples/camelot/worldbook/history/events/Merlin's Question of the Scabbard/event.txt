@@ -1,0 +1,45 @@
+event_id: Merlin's Question of the Scabbard
+summary: On the ride back Merlin asks Arthur which he likes better, the sword or the scabbard.
+main_type: Personal
+tags:
+  - Counsel
+  - Enchantment
+outcomes:
+  - Knowledge Change
+  - Plot Change
+trigger_time:
+  earliest: AD500-06-10
+  latest: AD500-06-12
+location:
+  - The Enchanted Lake
+confirmation_policy: conditional
+core_participants:
+  - Merlin
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: Arthur Takes Excalibur
+public_info:
+  - Merlin says the scabbard is worth ten of the sword, for while Arthur wears it he will lose no blood.
+default_branch: Arthur Prizes the Sword
+branches:
+  - branch_id: Arthur Prizes the Sword
+    branch_conditions: Arthur answers as a young fighter would.
+    branch_outcomes: Merlin calls him unwise and bids him keep the scabbard always by him.
+    changes:
+      - path: world.plot_flags.Merlin's Warning
+        op: set
+        value: Sword Prized
+      - path: character.Arthur.知识
+        op: add
+        value: Merlin warned that the scabbard is worth ten of the sword.
+  - branch_id: Arthur Prizes the Scabbard
+    branch_conditions: Arthur guesses the deeper gift.
+    branch_outcomes: Merlin is pleased and says the King may yet grow wise.
+    changes:
+      - path: world.plot_flags.Merlin's Warning
+        op: set
+        value: Scabbard Prized
+      - path: character.Arthur.知识
+        op: add
+        value: The scabbard, not the sword, keeps him alive.

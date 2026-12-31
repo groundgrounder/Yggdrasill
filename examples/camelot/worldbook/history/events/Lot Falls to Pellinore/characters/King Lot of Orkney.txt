@@ -1,0 +1,11 @@
+event_id: Lot Falls to Pellinore
+character_group_id: King Lot of Orkney
+character_summary: Lot makes his last stand against the boy king's men.
+character_role:
+  - Rebel king
+trigger_dialogue:
+  - situation: He sees Pellinore coming
+    lines:
+      - Come on, then, Arthur's dog! Orkney does not run.
+    purpose: Defy his killer.
+    emotion: Raging.

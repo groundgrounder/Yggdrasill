@@ -1,0 +1,11 @@
+name: Bors
+titles:
+  - King of Gaul
+gender: Male
+species: Gaul
+origin: Younger brother of King Ban, a fierce jouster who rules the land of Gaul.
+appearance:
+  build: Shorter than his brother and quicker to laugh.
+abilities:
+  traits: []
+  skill_notes: []

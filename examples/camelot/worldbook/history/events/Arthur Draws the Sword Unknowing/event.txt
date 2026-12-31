@@ -1,0 +1,41 @@
+event_id: Arthur Draws the Sword Unknowing
+summary: Finding the lodging locked and everyone gone to the jousts, Arthur rides past the churchyard, sees the unguarded sword, and decides his brother shall not go without one.
+main_type: Personal
+tags:
+  - Omen
+  - Succession
+outcomes:
+  - Power Change
+  - Plot Change
+trigger_time:
+  earliest: AD498-01-01
+  latest: AD498-01-01
+location:
+  - The Great Churchyard
+confirmation_policy: conditional
+core_participants:
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: Kay Forgets His Sword
+    branch_id: Kay Sends Arthur Back
+narrative_conditions: The guards have left the stone to watch the jousts, and the churchyard is empty.
+secret_info:
+  - Arthur has no idea what the letters on the stone mean for him.
+default_branch: Arthur Draws the Sword
+branches:
+  - branch_id: Arthur Draws the Sword
+    branch_conditions: He takes the hilts in one hand and pulls.
+    branch_outcomes: The sword slides out lightly, and he rides off with it to give it to Kay.
+    changes:
+      - path: character.Arthur.equipment.The Sword in the Stone
+        op: add
+        value:
+          state: Whole
+          position: In his hand
+      - path: world.plot_flags.Throne of Logres
+        op: set
+        value: Claimed by the Sword
+  - branch_id: Leaves the Stone Untouched
+    branch_conditions: He thinks the churchyard sword is not his to borrow.
+    branch_outcomes: He rides on to beg a sword from some other knight, and the stone stands as before.

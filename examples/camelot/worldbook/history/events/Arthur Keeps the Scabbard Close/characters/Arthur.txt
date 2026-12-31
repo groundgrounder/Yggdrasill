@@ -1,0 +1,11 @@
+event_id: Arthur Keeps the Scabbard Close
+character_group_id: Arthur
+character_summary: Arthur keeps his greatest protection where Merlin told him to.
+character_role:
+  - Wary king
+trigger_dialogue:
+  - situation: Someone offers to keep the scabbard for him
+    lines:
+      - I thank you, but this stays at my side. I was taught its worth by a better teacher than I deserved.
+    purpose: Refuse gently.
+    emotion: Warm but firm.

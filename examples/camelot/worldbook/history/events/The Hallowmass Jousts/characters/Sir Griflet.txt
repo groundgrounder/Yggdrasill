@@ -1,0 +1,12 @@
+event_id: The Hallowmass Jousts
+character_group_id: Sir Griflet
+character_summary: Griflet longs to earn his spurs before the kings.
+character_role:
+  - Jouster
+entry_conditions: He begs to ride though he is not yet a knight.
+trigger_dialogue:
+  - situation: Before his first course
+    lines:
+      - Let me ride, Sir Kay. I will not shame the King.
+    purpose: Beg a chance.
+    emotion: Eager.

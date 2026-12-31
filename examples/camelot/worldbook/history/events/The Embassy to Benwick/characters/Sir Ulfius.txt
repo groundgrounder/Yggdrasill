@@ -1,0 +1,11 @@
+event_id: The Embassy to Benwick
+character_group_id: Sir Ulfius
+character_summary: Ulfius carries the King's letters through enemy country.
+character_role:
+  - Envoy
+trigger_dialogue:
+  - situation: Before King Ban
+    lines:
+      - My lord King Arthur greets you and asks your help, and he will help you against King Claudas in return.
+    purpose: Deliver the message.
+    emotion: Formal.

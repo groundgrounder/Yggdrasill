@@ -1,0 +1,7 @@
+id: The Sword in the Stone
+unique: true
+类型: Weapon
+简介: A plain, beautiful sword that stood fixed through an anvil on a stone, which only the rightful king could draw.
+特点:
+  - It slides out for Arthur with no effort and will not move for anyone else.
+  - It is mortal steel and can break.

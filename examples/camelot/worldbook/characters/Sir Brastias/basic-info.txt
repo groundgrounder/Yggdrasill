@@ -1,0 +1,9 @@
+name: Brastias
+gender: Male
+species: Briton
+origin: A doughty knight who served the Duke of Cornwall and then Uther's household.
+appearance:
+  build: Tall, hard, and quick.
+abilities:
+  traits: []
+  skill_notes: []

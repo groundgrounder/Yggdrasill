@@ -1,0 +1,7 @@
+id: Rience's Mantle of Beards
+unique: true
+类型: Relic
+简介: King Rience's mantle, trimmed with the beards of eleven kings he has beaten, with one place left empty.
+特点:
+  - Rience wears it at feasts as a boast.
+  - He means the last space for the beard of Arthur.

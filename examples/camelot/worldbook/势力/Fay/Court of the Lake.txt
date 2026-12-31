@@ -1,0 +1,5 @@
+id: Court of the Lake
+类型: Fay
+构成: The Lady of the Lake and her damsels, who keep a palace beneath the water.
+行事特点:
+  - Give great gifts, and later ask a gift in return.

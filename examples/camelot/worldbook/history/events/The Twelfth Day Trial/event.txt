@@ -1,0 +1,30 @@
+event_id: The Twelfth Day Trial
+summary: On Twelfth Day the barons try the sword again and fail; then Arthur draws it before them all, and they are furious that a boy of no known birth should rule them.
+main_type: Court
+tags:
+  - Succession
+  - Omen
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD498-01-06
+  latest: AD498-01-06
+location:
+  - The Great Churchyard
+confirmation_policy: auto
+core_participants:
+  - Arthur
+  - The Archbishop of Canterbury
+prerequisites:
+  event_confirmed:
+    event_id: Ector Kneels to Arthur
+    branch_id: Arthur Takes Up His Claim
+default_branch: The Barons Defer to Candlemas
+branches:
+  - branch_id: The Barons Defer to Candlemas
+    branch_conditions: The lords refuse to accept the sign at once.
+    branch_outcomes: They put off the choice to Candlemas, hoping a greater lord will draw.
+    changes:
+      - path: character.The Archbishop of Canterbury.知识
+        op: add
+        value: The boy Arthur draws the sword whenever it is set back in the stone.

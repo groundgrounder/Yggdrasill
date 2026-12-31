@@ -1,0 +1,7 @@
+id: Torchlight Blade
+类型: Boon
+简介: When the bearer draws Excalibur in earnest, its light dazzles the eyes of his enemies.
+表现:
+  - Foes facing the blade flinch and give ground.
+代价:
+  - The light gives away where the bearer is, even at night.

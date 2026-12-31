@@ -1,0 +1,11 @@
+event_id: The Sally from Caerleon
+character_group_id: King Lot of Orkney
+character_summary: Lot falls back and swears to come again with eleven kings.
+character_role:
+  - Beaten rebel
+trigger_dialogue:
+  - situation: Falling back
+    lines:
+      - This is not ended, boy. I will come back with eleven kings.
+    purpose: Swear revenge.
+    emotion: Furious.

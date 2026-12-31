@@ -1,0 +1,14 @@
+aliases:
+  - Griflet
+pack: The Kings' War
+category: Knights of the Court
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: London
+profiles:
+  - profile_id: Griflet the Eager
+    default: true
+    initial_abilities:
+      Prowess: Able
+      Arts:
+        Lance: Novice

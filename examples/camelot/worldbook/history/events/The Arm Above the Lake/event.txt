@@ -1,0 +1,34 @@
+event_id: The Arm Above the Lake
+summary: Riding with Merlin, Arthur comes to a broad lake and sees an arm clothed in white samite rising from the water, holding a fair sword; a damsel comes walking on the lake.
+main_type: Personal
+tags:
+  - Enchantment
+outcomes:
+  - Relationship Change
+  - Knowledge Change
+trigger_time:
+  earliest: AD500-06-08
+  latest: AD500-06-10
+location:
+  - The Enchanted Lake
+confirmation_policy: conditional
+core_participants:
+  - Arthur
+  - Merlin
+  - The Lady of the Lake
+prerequisites:
+  event_confirmed:
+    event_id: Merlin Casts Pellinore Asleep
+narrative_conditions: Arthur has no sword, and Merlin leads him to the lake.
+default_branch: The Lady Grants the Sword
+branches:
+  - branch_id: The Lady Grants the Sword
+    branch_conditions: Arthur asks the Lady for the sword.
+    branch_outcomes: She gives it in return for a gift she will ask later and tells him to take the barge.
+    changes:
+      - path: character.Arthur.知识
+        op: add
+        value: He owes the Lady of the Lake a gift of her asking.
+      - path: character.The Lady of the Lake.关系.Arthur
+        op: set
+        value: Acquainted

@@ -1,0 +1,12 @@
+event_id: Griflet Rides to the Fountain
+character_group_id: Sir Griflet
+character_summary: Griflet wins his spurs and loses his first fight in one day.
+character_role:
+  - New knight
+  - Challenger
+trigger_dialogue:
+  - situation: Asking the King for knighthood
+    lines:
+      - Make me a knight, my lord, and let me ride against him.
+    purpose: Beg knighthood.
+    emotion: Eager.

@@ -1,0 +1,36 @@
+event_id: The Hallowmass Jousts
+summary: At the Hallowmass feast for Ban and Bors, a great tournament is held, and Kay and young Griflet ride against the knights of Gaul.
+main_type: Personal
+tags:
+  - Chivalry
+  - Feast
+outcomes:
+  - Power Change
+trigger_time:
+  earliest: AD499-11-01
+  latest: AD499-11-02
+location:
+  - The Tourney Field
+confirmation_policy: candidate_only
+core_participants:
+  - Sir Kay
+  - Sir Griflet
+prerequisites:
+  event_confirmed:
+    event_id: The Kings of Gaul Cross the Sea
+default_branch: Kay Wins the Prize
+branches:
+  - branch_id: Kay Wins the Prize
+    branch_conditions: Kay rides the best course of his life.
+    branch_outcomes: The three kings award the prize to Sir Kay.
+    changes:
+      - path: character.Sir Kay.Prowess
+        op: 提升
+        value: Valiant
+  - branch_id: Griflet Wins Renown
+    branch_conditions: Griflet unhorses a knight of Gaul.
+    branch_outcomes: The young squire is praised by all three kings.
+    changes:
+      - path: character.Sir Griflet.Arts.Lance
+        op: 提升
+        value: Adept

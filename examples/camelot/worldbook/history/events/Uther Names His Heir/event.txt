@@ -1,0 +1,42 @@
+event_id: Uther Names His Heir
+summary: Speechless for three days on his sickbed, Uther stirs when Merlin asks before the barons whether his son Arthur shall be king after him.
+main_type: Court
+tags:
+  - Succession
+outcomes:
+  - Knowledge Change
+  - Plot Change
+trigger_time:
+  earliest: AD496-03-10
+  latest: AD496-03-14
+location:
+  - London
+confirmation_policy: auto
+core_participants:
+  - Uther Pendragon
+  - Merlin
+narrative_conditions: The barons crowd the chamber of the dying king, and Merlin speaks the question aloud.
+public_info:
+  - Uther has lain without speech for three days and nights.
+  - Merlin promises the lords he will make the King speak.
+secret_info:
+  - Almost no one in the room knows that Uther has a living son, or where the boy is raised.
+default_branch: Uther Blesses Arthur
+branches:
+  - branch_id: Uther Blesses Arthur
+    branch_conditions: Uther finds his voice one last time.
+    branch_outcomes: He gives Arthur his blessing and bids him claim the crown, and the barons hear it.
+    changes:
+      - path: world.plot_flags.Uther's Last Word
+        op: set
+        value: Arthur Named
+      - path: character.Merlin.知识
+        op: add
+        value: Uther named his son Arthur heir before the barons with his dying breath.
+  - branch_id: Uther Dies Silent
+    branch_conditions: The sickness has gone too deep for any word.
+    branch_outcomes: Uther dies without naming an heir, and the barons are free to quarrel.
+    changes:
+      - path: world.plot_flags.Uther's Last Word
+        op: set
+        value: Died Silent

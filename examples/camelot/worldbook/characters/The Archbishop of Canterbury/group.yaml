@@ -1,0 +1,11 @@
+display_name: The Archbishop
+pack: The Sword in the Stone
+category: The Church
+enabled_by_default: true
+init_mode: on_appearance
+initial_location: Canterbury
+profiles:
+  - profile_id: The Archbishop at London
+    default: true
+    initial_abilities:
+      Prowess: Untried

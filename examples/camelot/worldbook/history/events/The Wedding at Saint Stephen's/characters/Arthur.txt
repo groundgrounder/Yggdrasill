@@ -1,0 +1,11 @@
+event_id: The Wedding at Saint Stephen's
+character_group_id: Arthur
+character_summary: Arthur marries the woman he loves.
+character_role:
+  - Bridegroom
+trigger_dialogue:
+  - situation: Saying his vows
+    lines:
+      - I take you, Guinevere, to be my wife and my queen, and I will love you all my days.
+    purpose: Wed her.
+    emotion: Tender.

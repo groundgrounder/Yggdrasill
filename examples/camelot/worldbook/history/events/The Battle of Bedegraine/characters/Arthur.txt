@@ -1,0 +1,19 @@
+event_id: The Battle of Bedegraine
+character_group_id: Arthur
+character_summary: Arthur fights his greatest battle yet.
+character_role:
+  - Commander
+  - Champion
+by_branch:
+  The Ambush Turns the Day:
+    subjective_memory:
+      - He saw the banners of Benwick come out of the trees like a second dawn.
+  A Bloody Stalemate:
+    subjective_memory:
+      - He watched good men die all day for a field neither side could hold.
+trigger_dialogue:
+  - situation: The battle hangs in the balance
+    lines:
+      - To me! Hold the line and the day is ours!
+    purpose: Rally the host.
+    emotion: Ringing.

@@ -1,0 +1,4 @@
+titles:
+  - King of Logres
+attire:
+  - Wears a plain circlet except on feast days and keeps his harness close.

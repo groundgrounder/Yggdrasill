@@ -1,0 +1,28 @@
+event_id: Igraine Is Summoned to Court
+summary: Arthur sends for Queen Igraine, who comes at once to Caerleon with her daughter Morgan.
+main_type: Court
+tags:
+  - Kinship
+outcomes:
+  - Movement
+trigger_time:
+  earliest: AD500-05-10
+  latest: AD500-05-20
+location:
+  - Caerleon
+confirmation_policy: auto
+core_participants:
+  - Queen Igraine
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: Merlin Proclaims Arthur's Birth
+default_branch: Igraine Comes in Haste
+branches:
+  - branch_id: Igraine Comes in Haste
+    branch_conditions: Igraine longs to see the boy king.
+    branch_outcomes: She is brought into the hall before the whole court.
+    changes:
+      - path: character.Queen Igraine.location
+        op: set
+        value: Caerleon

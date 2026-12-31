@@ -1,0 +1,12 @@
+event_id: Kay Forgets His Sword
+character_group_id: Sir Kay
+character_summary: On the morning of his first great tourney, Kay finds his scabbard empty.
+character_role:
+  - Forgetful knight
+  - Elder brother
+trigger_dialogue:
+  - situation: He finds his sword missing
+    lines:
+      - My sword! Arthur, ride back to the lodging and bring it, and be quick about it.
+    purpose: Send Arthur on the errand.
+    emotion: Flustered and sharp.

@@ -1,0 +1,11 @@
+event_id: Griflet Rides to the Fountain
+character_group_id: King Pellinore
+character_summary: Pellinore spares the boy who rode at him.
+character_role:
+  - Guardian of the fountain
+trigger_dialogue:
+  - situation: Griflet charges at him
+    lines:
+      - Turn back, boy. You are too young to die at my spring.
+    purpose: Warn him off.
+    emotion: Gruff, almost kind.

@@ -1,0 +1,11 @@
+event_id: The Kings of Gaul Cross the Sea
+character_group_id: Arthur
+character_summary: Arthur welcomes his first true allies.
+character_role:
+  - Host
+trigger_dialogue:
+  - situation: Greeting the brothers
+    lines:
+      - You are welcome, kings of Gaul. You have come over the sea for a king you have never seen.
+    purpose: Welcome them.
+    emotion: Moved.

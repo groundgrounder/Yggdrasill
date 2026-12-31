@@ -1,0 +1,12 @@
+event_id: The Hallowmass Jousts
+character_group_id: Sir Kay
+character_summary: Kay rides to prove the seneschal can fight.
+character_role:
+  - Jouster
+entry_conditions: He rides when the herald calls the knights of the household.
+trigger_dialogue:
+  - situation: Before his course
+    lines:
+      - Watch closely, Griflet. This is how it is done.
+    purpose: Show off.
+    emotion: Cocky.

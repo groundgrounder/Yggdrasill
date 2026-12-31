@@ -1,0 +1,12 @@
+event_id: Merlin Counsels the Archbishop
+character_group_id: Merlin
+character_summary: Merlin sets the stage for the sign he has long foreseen.
+character_role:
+  - Counsellor
+  - Prophet
+trigger_dialogue:
+  - situation: Pleading with the Archbishop
+    lines:
+      - Send for every lord and gentleman of arms to come to London by Christmas. Heaven will show, by a miracle, who should be rightwise king.
+    purpose: Win the Archbishop to his plan.
+    emotion: Grave and certain.

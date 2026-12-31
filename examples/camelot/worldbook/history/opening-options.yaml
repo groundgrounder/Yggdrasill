@@ -1,0 +1,14 @@
+free_combination: true
+options:
+  - event_id: Uther Names His Heir
+    question: When Merlin asks the dying Uther before his barons, does the King name an heir?
+    choices:
+      Uther Blesses Arthur: Uther blesses his son Arthur and bids him claim the crown
+      Uther Dies Silent: Uther dies without a word, and no heir is named
+      not_occurred: Merlin never puts the question
+  - event_id: Merlin Counsels the Archbishop
+    question: Does the Archbishop heed Merlin and summon the lords to London for Christmas?
+    choices:
+      The Archbishop Heeds Merlin: The Archbishop calls every lord to London
+      The Archbishop Refuses: The Archbishop sends Merlin away
+      not_occurred: Merlin keeps away from the Church

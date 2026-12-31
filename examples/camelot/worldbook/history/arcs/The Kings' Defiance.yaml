@@ -1,0 +1,7 @@
+summary: The young King holds his first great feast at Caerleon, and the kings of the north and west come armed.
+events:
+  - The Pentecost Feast at Caerleon
+  - Merlin Proclaims Arthur's Birth
+  - The Sally from Caerleon
+endings:
+  - event_id: The Sally from Caerleon

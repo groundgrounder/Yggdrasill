@@ -1,0 +1,4 @@
+id: Crown of Logres
+unique: true
+类型: Regalia
+简介: The crown of Uther Pendragon, kept by the Church while the throne stood empty.

@@ -1,0 +1,12 @@
+id: Hall of the Round Table
+类型: Hall
+概况: A high timbered hall at Camelot, built wide enough to hold a table that seats a whole fellowship.
+风物:
+  - Each seat bears its knight's name in letters of gold.
+  - One seat is kept empty and no one sits in it.
+coords:
+  - 150 yard
+  - 200 yard
+channels:
+  - target: Saint Stephen's Church
+    terrain: Street

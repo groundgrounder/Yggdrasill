@@ -1,0 +1,15 @@
+event_id: Uther Names His Heir
+character_group_id: Uther Pendragon
+character_summary: A dying king spends his last breath on a son he has never raised.
+character_role:
+  - Dying king
+  - Absent father
+subjective_memory:
+  - He remembers handing a newborn child to Merlin at the postern gate of Tintagel.
+trigger_dialogue:
+  - situation: Merlin asks whether Arthur shall be king
+    lines:
+      - I give him God's blessing and mine, and bid him pray for my soul, and righteously and worshipfully that he claim the crown upon forfeiture of my blessing.
+      - My son shall have the crown. Let him claim it rightly, or lose my blessing.
+    purpose: Name his heir before witnesses.
+    emotion: Faint but firm.

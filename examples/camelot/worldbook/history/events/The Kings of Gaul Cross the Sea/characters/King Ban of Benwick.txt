@@ -1,0 +1,11 @@
+event_id: The Kings of Gaul Cross the Sea
+character_group_id: King Ban of Benwick
+character_summary: Ban keeps his promise and sets foot in Logres.
+character_role:
+  - Arriving ally
+trigger_dialogue:
+  - situation: Stepping ashore
+    lines:
+      - We knew your father. That was reason enough.
+    purpose: Answer his thanks.
+    emotion: Quiet.

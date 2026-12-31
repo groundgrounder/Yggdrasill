@@ -1,0 +1,11 @@
+event_id: The Coronation of Arthur
+character_group_id: The Archbishop of Canterbury
+character_summary: The Archbishop crowns the king heaven chose.
+character_role:
+  - Crowner
+trigger_dialogue:
+  - situation: Setting the crown on Arthur's head
+    lines:
+      - God save the King, chosen not by men but by Heaven.
+    purpose: Crown the King.
+    emotion: Ringing.

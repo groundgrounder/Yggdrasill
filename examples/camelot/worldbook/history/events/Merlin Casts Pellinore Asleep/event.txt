@@ -1,0 +1,30 @@
+event_id: Merlin Casts Pellinore Asleep
+summary: Merlin appears and casts Pellinore into a deep sleep; he tells the fearful Arthur that the knight is not dead and will one day do him great service.
+main_type: Personal
+tags:
+  - Enchantment
+outcomes:
+  - Knowledge Change
+trigger_time:
+  earliest: AD500-06-05
+  latest: AD500-06-05
+location:
+  - Pellinore's Fountain
+confirmation_policy: conditional
+core_participants:
+  - Merlin
+  - King Pellinore
+  - Arthur
+prerequisites:
+  event_confirmed:
+    event_id: Arthur Fights Pellinore
+    branch_id: Arthur's Sword Breaks
+default_branch: Pellinore Sleeps
+branches:
+  - branch_id: Pellinore Sleeps
+    branch_conditions: Merlin will not let the King die at a fountain.
+    branch_outcomes: Merlin takes Arthur to a hermit, who heals his wounds in three days.
+    changes:
+      - path: character.Arthur.知识
+        op: add
+        value: Pellinore will serve him well and father two great knights.
