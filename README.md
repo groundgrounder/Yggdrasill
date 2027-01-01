@@ -11,8 +11,6 @@
   <a href="https://groundgrounder.github.io/Yggdrasill/#doc=docs/en/quickstart.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-quickstart-en-dark.svg"><img alt="Quickstart — Install the app, connect models &amp; start" src="docs/assets/card-quickstart-en-light.svg" width="31.8%"></picture></a>&nbsp;<a href="https://groundgrounder.github.io/Yggdrasill/#doc=docs/en/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-docs-en-dark.svg"><img alt="Documentation — Guides, engine mechanics &amp; reference" src="docs/assets/card-docs-en-light.svg" width="31.8%"></picture></a>&nbsp;<a href="https://github.com/groundgrounder/yggdrasill-skills"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-skill-en-dark.svg"><img alt="Skills — Official AI Agent skills library" src="docs/assets/card-skill-en-light.svg" width="31.8%"></picture></a>
 </p>
 
-Yggdrasill is a cross-platform AI writing and roleplay workbench for **macOS**, **Windows**, **Linux**, **Android**, and **iOS**. It runs on an open plain-text Worldbook (*lorebook / story bible*) and a deterministic world-state engine so long-form writing, interactive roleplay, visual views, and AI assistants operate on a single source of truth.
-
 ## Repository Structure
 
 ```text
