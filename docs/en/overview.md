@@ -8,7 +8,7 @@ Yggdrasill is a cross-platform creative application for long-form writing and in
   <img alt="Yggdrasill desktop workbench in Gallery White theme with split writing and roleplay panes" src="../assets/workbench-light.png">
 </picture>
 
-The desktop client defaults to the Gallery White theme. The screenshot shows side-by-side writing and roleplay panes open on the public-domain sample *Romance of the Three Kingdoms (Chapters 1–3)*.
+The desktop client defaults to the Gallery White theme. The screenshot shows side-by-side writing and roleplay panes open on the *Romance of the Three Kingdoms (Chapters 1–3)* sample.
 
 ## Workbench Interface
 
@@ -52,7 +52,7 @@ The desktop **World** panel provides read-only inspection and interactive editin
   <img alt="Yggdrasill desktop Map view in Gallery White theme" src="../assets/map-light.png">
 </picture>
 
-The desktop **Map** view displays the layered static-safe SVG terrain base map, coordinates, and routes from the public-domain sample *Romance of the Three Kingdoms (Chapters 1–3)*.
+The desktop **Map** view displays the layered static-safe SVG terrain base map, coordinates, and routes from the *Romance of the Three Kingdoms (Chapters 1–3)* sample.
 
 ## AI Assistant
 

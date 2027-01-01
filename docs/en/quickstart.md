@@ -40,15 +40,15 @@ After launching the client, connect a model using either option (you can switch 
 - **API Endpoint**: Choose a provider preset and enter an API key. Supports fetching available models and adjusting reasoning effort tiers.
 - **Local CLI (Desktop)**: If Antigravity, Claude Code, Codex, OpenCode, Gemini CLI, or another supported tool is already installed and signed in on your machine, switch to **Local CLI** in **Settings** or at the top of the AI assistant and pick the matching preset. No API key or separate CLI install is required.
 
-Once connected, open the bundled public-domain sample *Romance of the Three Kingdoms (Chapters 1–3)* or create a new project. Worldbook entries are routed dynamically for each scene.
+Once connected, open a bundled sample (*The Rise of Camelot* or *Romance of the Three Kingdoms*) or create a new project. Worldbook entries are routed dynamically for each scene.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/workbench-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="../assets/workbench-light.png">
-  <img alt="Yggdrasill desktop workbench running the public-domain Three Kingdoms sample" src="../assets/workbench-light.png">
+  <img alt="Yggdrasill desktop workbench running the Three Kingdoms sample" src="../assets/workbench-light.png">
 </picture>
 
-The desktop client opens the public-domain sample with writing and roleplay panes side by side in the Gallery White theme. [Light theme](../assets/workbench-light.png) · [Dark theme](../assets/workbench-dark.png)
+The desktop client opens the sample with writing and roleplay panes side by side in the Gallery White theme. [Light theme](../assets/workbench-light.png) · [Dark theme](../assets/workbench-dark.png)
 
 ## Start Creating
 

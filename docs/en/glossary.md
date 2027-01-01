@@ -1,6 +1,6 @@
 # Glossary
 
-This glossary defines the shared terminology used across Yggdrasill documentation. Entries are organized into nine domain groups, moving from foundational concepts to derived ones. Each entry provides a definition and notes the specification chapter or guide where it is covered, with clarifications where meanings differ from SillyTavern or neighboring terms. Field names and enum values are folded into their owning entries. Card-specific fields declared in Layer 2 are omitted except as illustrative references to the public-domain sample *Romance of the Three Kingdoms*. The closing table summarizes unified wording across docs, UI, and underlying disk contracts.
+This glossary defines the shared terminology used across Yggdrasill documentation. Entries are organized into nine domain groups, moving from foundational concepts to derived ones. Each entry provides a definition and notes the specification chapter or guide where it is covered, with clarifications where meanings differ from SillyTavern or neighboring terms. Field names and enum values are folded into their owning entries. Card-specific fields declared in Layer 2 are omitted except as illustrative references to the *Romance of the Three Kingdoms* sample. The closing table summarizes unified wording across docs, UI, and underlying disk contracts.
 
 ## Runtime
 
@@ -60,7 +60,7 @@ This glossary defines the shared terminology used across Yggdrasill documentatio
 
 **Protocol Text** (协议文本): The rules sent as the first section of context, rendered from the three templates with declarations and roleplay guidelines filled in. Separate versions exist for Background State Update enabled vs disabled (see Chapters 1, 5, and 6).
 
-**Sample** (示例): The pure-English public-domain sample Worldbook *The Rise of Camelot* (`examples/camelot/`) and the Chinese sample *Romance of the Three Kingdoms* (`examples/three-kingdoms/`), used to illustrate conventions and tools. Automated test fixtures live separately under `test/fixtures/雾港/`.
+**Sample** (示例): The English sample Worldbook *The Rise of Camelot* (`examples/camelot/`) and the Chinese sample *Romance of the Three Kingdoms* (`examples/three-kingdoms/`), used to illustrate conventions and tools. Automated test fixtures live separately under `test/fixtures/雾港/`.
 
 ## Layers
 

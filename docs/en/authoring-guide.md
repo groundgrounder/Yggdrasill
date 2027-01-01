@@ -16,7 +16,7 @@ Core mechanics, prose rules, and CLI flags stay in their canonical documents for
 
 For first-time users, download the cross-platform client directly (it bundles the pure JS engine and offline `yggdrasill-skills v0.4.1`). Installation and initial setup are covered in [Quickstart](quickstart.md). To install the `ygg` CLI (`Node.js >= 20`) and official skills inside an external AI Agent without the client, see [External Integrations](integrations.md). For client architecture and building from source, see [`client/README.md`](../../client/README.md).
 
-To get familiar with tool feedback first, run two read-only commands against the pure-English public-domain sample *The Rise of Camelot* (`examples/camelot/worldbook`; the Chinese sample *Romance of the Three Kingdoms* lives at `examples/three-kingdoms/worldbook`):
+To get familiar with tool feedback first, run two read-only commands against the English sample *The Rise of Camelot* (`examples/camelot/worldbook`; the Chinese sample *Romance of the Three Kingdoms* lives at `examples/three-kingdoms/worldbook`):
 
 ```sh
 ygg check examples/camelot/worldbook
